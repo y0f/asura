@@ -20,27 +20,27 @@ Generated header declarations carry their upstream notices, including GNU
 library/compiler notices and the referenced exception texts.
 
 Audited modules:
-  github.com/a-h/templ v0.3.1100
+  github.com/a-h/templ v0.3.1118
   github.com/coder/websocket v1.8.15
   github.com/dustin/go-humanize v1.1.0
   github.com/google/uuid v1.6.0
   github.com/jackc/pgpassfile v1.0.0
   github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761
-  github.com/jackc/pgx/v5 v5.12.0
+  github.com/jackc/pgx/v5 v5.13.0
   github.com/jackc/puddle/v2 v2.2.3
   github.com/mattn/go-isatty v0.0.24
   github.com/ncruces/go-strftime v1.1.0
   github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
-  golang.org/x/net v0.62.0
-  golang.org/x/sync v0.24.0
-  golang.org/x/sys v0.49.0
-  golang.org/x/text v0.43.0
+  golang.org/x/net v0.63.0
+  golang.org/x/sync v0.25.0
+  golang.org/x/sys v0.50.0
+  golang.org/x/text v0.44.0
   golang.org/x/time v0.16.0
   gopkg.in/yaml.v3 v3.0.1
-  modernc.org/libc v1.79.0
+  modernc.org/libc v1.80.1
   modernc.org/mathutil v1.7.1
   modernc.org/memory v1.12.1
-  modernc.org/sqlite v1.61.1
+  modernc.org/sqlite v1.63.0
 
 ========================================================================
 Go 1.26.11 and 1.27.4 / LICENSE
@@ -348,8 +348,8 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ========================================================================
-github.com/a-h/templ v0.3.1100 / LICENSE
-Source: github.com/a-h/templ@v0.3.1100/LICENSE
+github.com/a-h/templ v0.3.1118 / LICENSE
+Source: github.com/a-h/templ@v0.3.1118/LICENSE
 ========================================================================
 
 MIT License
@@ -510,8 +510,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
-github.com/jackc/pgx/v5 v5.12.0 / LICENSE
-Source: github.com/jackc/pgx/v5@v5.12.0/LICENSE
+github.com/jackc/pgx/v5 v5.13.0 / LICENSE
+Source: github.com/jackc/pgx/v5@v5.13.0/LICENSE
 ========================================================================
 
 Copyright (c) 2013-2021 Jack Christensen
@@ -641,8 +641,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
-golang.org/x/net v0.62.0 / LICENSE
-Source: golang.org/x/net@v0.62.0/LICENSE
+golang.org/x/net v0.63.0 / LICENSE
+Source: golang.org/x/net@v0.63.0/LICENSE
 ========================================================================
 
 Copyright 2009 The Go Authors.
@@ -674,8 +674,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
-golang.org/x/net v0.62.0 / PATENTS
-Source: golang.org/x/net@v0.62.0/PATENTS
+golang.org/x/net v0.63.0 / PATENTS
+Source: golang.org/x/net@v0.63.0/PATENTS
 ========================================================================
 
 Additional IP Rights Grant (Patents)
@@ -702,8 +702,8 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ========================================================================
-golang.org/x/sync v0.24.0 / LICENSE
-Source: golang.org/x/sync@v0.24.0/LICENSE
+golang.org/x/sync v0.25.0 / LICENSE
+Source: golang.org/x/sync@v0.25.0/LICENSE
 ========================================================================
 
 Copyright 2009 The Go Authors.
@@ -735,8 +735,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
-golang.org/x/sync v0.24.0 / PATENTS
-Source: golang.org/x/sync@v0.24.0/PATENTS
+golang.org/x/sync v0.25.0 / PATENTS
+Source: golang.org/x/sync@v0.25.0/PATENTS
 ========================================================================
 
 Additional IP Rights Grant (Patents)
@@ -763,8 +763,8 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ========================================================================
-golang.org/x/sys v0.49.0 / LICENSE
-Source: golang.org/x/sys@v0.49.0/LICENSE
+golang.org/x/sys v0.50.0 / LICENSE
+Source: golang.org/x/sys@v0.50.0/LICENSE
 ========================================================================
 
 Copyright 2009 The Go Authors.
@@ -796,8 +796,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
-golang.org/x/sys v0.49.0 / PATENTS
-Source: golang.org/x/sys@v0.49.0/PATENTS
+golang.org/x/sys v0.50.0 / PATENTS
+Source: golang.org/x/sys@v0.50.0/PATENTS
 ========================================================================
 
 Additional IP Rights Grant (Patents)
@@ -824,8 +824,8 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 
 ========================================================================
-golang.org/x/text v0.43.0 / LICENSE
-Source: golang.org/x/text@v0.43.0/LICENSE
+golang.org/x/text v0.44.0 / LICENSE
+Source: golang.org/x/text@v0.44.0/LICENSE
 ========================================================================
 
 Copyright 2009 The Go Authors.
@@ -857,8 +857,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
-golang.org/x/text v0.43.0 / PATENTS
-Source: golang.org/x/text@v0.43.0/PATENTS
+golang.org/x/text v0.44.0 / PATENTS
+Source: golang.org/x/text@v0.44.0/PATENTS
 ========================================================================
 
 Additional IP Rights Grant (Patents)
@@ -1021,8 +1021,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ========================================================================
-modernc.org/libc v1.79.0 / LICENSE
-Source: modernc.org/libc@v1.79.0/LICENSE
+modernc.org/libc v1.80.1 / LICENSE
+Source: modernc.org/libc@v1.80.1/LICENSE
 ========================================================================
 
 Copyright (c) 2017 The Libc Authors. All rights reserved.
@@ -1054,8 +1054,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
-modernc.org/libc v1.79.0 / LICENSE-3RD-PARTY.md
-Source: modernc.org/libc@v1.79.0/LICENSE-3RD-PARTY.md
+modernc.org/libc v1.80.1 / LICENSE-3RD-PARTY.md
+Source: modernc.org/libc@v1.80.1/LICENSE-3RD-PARTY.md
 ========================================================================
 
 # Third-Party Software Notices
@@ -1494,8 +1494,8 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
-modernc.org/sqlite v1.61.1 / LICENSE
-Source: modernc.org/sqlite@v1.61.1/LICENSE
+modernc.org/sqlite v1.63.0 / LICENSE
+Source: modernc.org/sqlite@v1.63.0/LICENSE
 ========================================================================
 
 Copyright (c) 2017 The Sqlite Authors. All rights reserved.
@@ -1526,8 +1526,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
-modernc.org/sqlite v1.61.1 / LICENSE-SQLITE
-Source: modernc.org/sqlite@v1.61.1/LICENSE-SQLITE
+modernc.org/sqlite v1.63.0 / LICENSE-SQLITE
+Source: modernc.org/sqlite@v1.63.0/LICENSE-SQLITE
 ========================================================================
 
 SQLite Is Public Domain
@@ -1876,7 +1876,7 @@ This code is a simplified version of the original.
 
 ========================================================================
 modernc libc / uint128
-Source: modernc.org/libc@v1.79.0/int128.go
+Source: modernc.org/libc@v1.80.1/int128.go
 ========================================================================
 
 The MIT License (MIT)
@@ -1903,7 +1903,7 @@ THE SOFTWARE.
 
 ========================================================================
 modernc libc / crypt-md5
-Source: modernc.org/libc@v1.79.0/ccgo_linux_amd64.go
+Source: modernc.org/libc@v1.80.1/ccgo_linux_amd64.go
 ========================================================================
 
 Copyright (c) 2003 Poul-Henning Kamp
@@ -1932,7 +1932,7 @@ SUCH DAMAGE.
 
 ========================================================================
 modernc libc / UUID headers
-Source: modernc.org/libc@v1.79.0/uuid/uuid/uuid_linux_amd64.go
+Source: modernc.org/libc@v1.80.1/uuid/uuid/uuid_linux_amd64.go
 ========================================================================
 
 Public include file for the UUID library
@@ -1969,7 +1969,7 @@ DAMAGE.
 
 ========================================================================
 modernc libc / API documentation
-Source: modernc.org/libc@v1.79.0/libc_musl.go
+Source: modernc.org/libc@v1.80.1/libc_musl.go
 ========================================================================
 
 Package libc provides run time support for programs generated by the
@@ -2024,7 +2024,7 @@ From [Linux man-pages Copyleft]
 
 ========================================================================
 modernc libc / Windows conversion
-Source: modernc.org/libc@v1.79.0/libc_windows.go
+Source: modernc.org/libc@v1.80.1/libc_windows.go
 ========================================================================
 
 Copyright (c) 1990 The Regents of the University of California.
@@ -2056,7 +2056,7 @@ SUCH DAMAGE.
 
 ========================================================================
 modernc libc / musl Windows translation
-Source: modernc.org/libc@v1.79.0/musl_windows_amd64.go
+Source: modernc.org/libc@v1.80.1/musl_windows_amd64.go
 ========================================================================
 
 musl as a whole is licensed under the following standard MIT license:
@@ -2255,7 +2255,7 @@ obstacle to adoption, that text has been removed.
 
 ========================================================================
 modernc libc / mingw-w64 threads
-Source: modernc.org/libc@v1.79.0/pthread/pthread_windows_amd64.go
+Source: modernc.org/libc@v1.80.1/pthread/pthread_windows_amd64.go
 ========================================================================
 
 
@@ -2281,7 +2281,7 @@ Source: modernc.org/libc@v1.79.0/pthread/pthread_windows_amd64.go
 
 ========================================================================
 modernc libc / Lockless threads
-Source: modernc.org/libc@v1.79.0/pthread/pthread_windows_amd64.go
+Source: modernc.org/libc@v1.80.1/pthread/pthread_windows_amd64.go
 ========================================================================
 
 Parts of this library are derived by:
@@ -2321,7 +2321,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 modernc libc / mingw-w64 runtime
-Source: modernc.org/libc@v1.79.0/errno/errno_windows_amd64.go
+Source: modernc.org/libc@v1.80.1/errno/errno_windows_amd64.go
 ========================================================================
 
 *
@@ -2331,7 +2331,7 @@ No warranty is given; refer to the file DISCLAIMER.PD within this package.
 
 ========================================================================
 modernc libc / generated GNU C Library declarations
-Source: modernc.org/libc@v1.79.0/sys/types/types_linux_amd64.go
+Source: modernc.org/libc@v1.80.1/sys/types/types_linux_amd64.go
 ========================================================================
 
 Copyright (C) 1991-2020 Free Software Foundation, Inc.
@@ -2353,7 +2353,7 @@ Copyright (C) 1991-2020 Free Software Foundation, Inc.
 
 ========================================================================
 modernc libc / generated GCC declarations
-Source: modernc.org/libc@v1.79.0/limits/limits_windows_amd64.go
+Source: modernc.org/libc@v1.80.1/limits/limits_windows_amd64.go
 ========================================================================
 
 Copyright (C) 1992-2018 Free Software Foundation, Inc.
@@ -2381,7 +2381,7 @@ see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 
 ========================================================================
 modernc sqlite / generated GCC declarations
-Source: modernc.org/sqlite@v1.61.1/lib/sqlite_g_0000000000060000.go
+Source: modernc.org/sqlite@v1.63.0/lib/sqlite_g_0000000000060000.go
 ========================================================================
 
 Copyright (C) 1989-2022 Free Software Foundation, Inc.
