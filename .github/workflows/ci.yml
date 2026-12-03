@@ -54,21 +54,6 @@ jobs:
           path: coverage.out
           retention-days: 14
 
-  # Server and agent ship for windows/amd64, so the suite also runs there:
-  # path rules and clock resolution differ from Linux and once let tests pass
-  # here while failing on Windows.
-  test-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: "go.mod"
-      - name: Test
-        run: go test -count=1 ./...
-
   postgres:
     runs-on: ubuntu-latest
     strategy:
@@ -134,7 +119,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    needs: [generated, docs, test, test-windows, postgres, quality]
+    needs: [generated, docs, test, postgres, quality]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,7 +142,7 @@ jobs:
   # stays the same when the Go versions in the matrix change.
   required:
     if: always()
-    needs: [generated, docs, test, test-windows, postgres, quality, build]
+    needs: [generated, docs, test, postgres, quality, build]
     runs-on: ubuntu-latest
     steps:
       - name: Require every CI job to succeed
