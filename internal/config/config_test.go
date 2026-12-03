@@ -523,11 +523,15 @@ func TestCheckAPIKeyStrength(t *testing.T) {
 }
 
 func TestDockerSocketsMustBeCleanAbsolutePaths(t *testing.T) {
+	// Built from a real absolute directory, so the cases hold under the host's
+	// path rules: /var/run/docker.sock is not absolute on Windows.
+	dir := t.TempDir()
+	sep := string(filepath.Separator)
 	for sockets, ok := range map[string]bool{
-		"/var/run/docker.sock":        true,
-		"relative/docker.sock":        false,
-		"/var/run/../run/docker.sock": false,
-		"/var/run/docker.sock/":       false,
+		filepath.Join(dir, "docker.sock"):                                 true,
+		filepath.Join("relative", "docker.sock"):                          false,
+		dir + sep + ".." + sep + filepath.Base(dir) + sep + "docker.sock": false,
+		filepath.Join(dir, "docker.sock") + sep:                           false,
 	} {
 		cfg := Defaults()
 		cfg.Auth.APIKeys = []APIKeyConfig{{Name: "admin", Hash: HashAPIKey("k"), SuperAdmin: true}}
