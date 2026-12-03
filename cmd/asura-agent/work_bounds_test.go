@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -103,9 +104,11 @@ func TestAgentWorkRetriesFailedResultsAndNewRevisions(t *testing.T) {
 	}))
 	defer srv.Close()
 	registry := checker.NewRegistry()
+	// Each check reports its own sequence number, so a replayed observation is
+	// detected without relying on the clock advancing between two checks (a
+	// coarse clock, as on Windows, can give both the same CheckedAt).
 	registry.Register(workChecker{check: func(context.Context, *model.Monitor) (*checker.Result, error) {
-		checks.Add(1)
-		return &checker.Result{Status: "up"}, nil
+		return &checker.Result{Status: "up", Message: fmt.Sprintf("check %d", checks.Add(1))}, nil
 	}})
 	a := newAgent(srv.Client(), srv.URL, "fixture", registry, testLogger)
 	for range 3 {
@@ -121,7 +124,7 @@ func TestAgentWorkRetriesFailedResultsAndNewRevisions(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !received[1].CheckedAt.After(received[0].CheckedAt) || received[2].ConfigRevision != 2 {
+	if received[0].Message != "check 1" || received[1].Message != "check 2" || received[1].CheckedAt.Before(received[0].CheckedAt) || received[2].ConfigRevision != 2 {
 		t.Fatalf("retry replayed stale observation or revision: %+v", received)
 	}
 }
