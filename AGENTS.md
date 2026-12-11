@@ -1,39 +1,45 @@
-# Repository guide
+# Asura
 
-Asura is a Go monitoring server with an embedded templ/HTMX/Alpine interface and
-a separate probe agent. SQLite is the default storage backend.
+Asura is a self-hosted uptime monitor for Linux: a Go server with an embedded web interface (templ, HTMX, Alpine.js, Tailwind), SQLite or PostgreSQL, and a small agent that checks from other locations.
+
+## Project Layout
+
+- `cmd/asura`, `cmd/asura-agent` — The server and the agent.
+- `internal/checker` — One checker per monitor type. `internal/monitor` schedules the checks and processes the results.
+- `internal/notifier` — One sender per notification channel, and the worker that delivers saved alerts.
+- `internal/storage` — SQL, schemas and migrations for both databases.
+- `internal/app` — Every change a user can make. The API and the web interface both call it.
+- `internal/api`, `internal/web` — HTTP handlers. Routes are in `internal/server`.
+- `internal/apidocs/openapi.yaml` — The API contract and the source of the API reference.
+- `internal/web/views`, `web/` — Templates, styles and scripts.
+- `docs/` — The public documentation site.
 
 ## Commands
 
-```sh
-make check                 # source tests, vet, server/agent build
-make generate css          # pinned templ and standalone Tailwind
-make docs-check            # Jekyll build, links, anchors, metadata; requires Ruby
-make test                  # full race suite; requires a supported C compiler
-```
+- Check everything: `make check lint`
+- Test with the race detector: `make test`
+- Test PostgreSQL: `go test -tags postgres ./internal/storage` (needs `ASURA_TEST_POSTGRES_DSN`)
+- Rebuild templates and CSS: `make generate css`
+- Build and check the docs: `make docs-check`
 
-Use focused package tests while editing. The checks use temporary databases;
-some tests open loopback listeners. See [CONTRIBUTING.md](CONTRIBUTING.md) for
-Windows commands, prerequisites, UI verification and release checks. Report
-the actual commands and outcomes, including failures or checks that could not run.
+## Conventions
 
-## Boundaries
+- Read the neighbouring code first and match it. Prefer the standard library; a new dependency needs a reason and a licence review.
+- Write direct, idiomatic Go: short functions, clear names, no speculative interfaces. Comment only a *why* the code cannot show.
+- Handlers parse the request and write the response. Validation, permissions, audit and the write itself belong in `internal/app`, so the API and the web interface cannot drift apart.
+- Check a permission on the object, in the transaction that changes it. Hiding a button is not authorization.
+- Never return, log or render a stored credential. When an edit leaves one out, keep it.
+- A failed read is an error, never an empty result.
+- Test with the standard library, a real temporary database and a table of cases. A bug fix comes with a test that failed before it.
 
-- Edit `.templ` and `web/css` sources, then regenerate. Do not hand-edit
-  `*_templ.go` or compiled CSS. Documentation sources are Markdown, Jekyll layouts
-  and plain CSS under `docs`; build output belongs in `.build/docs`, not Git.
-- Keep pure monitor types in `internal/model`. The probe agent and checkers must
-  not import server storage or link either database driver.
-- Enforce each required action against the current object or destination scope.
-  Filter before pagination/counts; check authority and related writes within the
-  same transaction. Navigation visibility is not authorization.
-- Preserve secrets on omitted edits, redact ordinary reads, and keep credentials
-  out of logs, screenshots, examples and error responses.
-- Serialize migration numbering, shared storage contracts, routes and final asset
-  generation through one integration owner. Never renumber an applied migration.
-- Parallel workers use separate worktrees and explicit owned paths. Share the
-  dependency commit, test evidence and unresolved issues before integration.
-- Test changed behavior and meaningful failure paths. Keep the runtime small;
-  justify dependencies and measure performance claims on comparable builds.
-- Follow the contribution policy for the required yes/no PR assistance disclosure.
-  Do not add AI tools or models as commit authors or coauthors.
+## Skills
+
+Load the skill under `.claude/skills/` when working on these areas:
+
+- `changing-the-api` — Operations, permissions, errors and the OpenAPI contract.
+- `changing-the-database` — Migrations and queries for SQLite and PostgreSQL.
+- `adding-a-monitor-type` — A new check or notification channel, from the protocol to the form.
+- `building-the-interface` — Pages, forms, styles and scripts, and how to look at the result.
+- `testing-asura` — What to test, where, and with which helpers.
+- `upgrading-asura` — A running installation: backup, upgrade, check, roll back.
+- `releasing` — Changelog, version and tag.
