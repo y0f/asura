@@ -7,7 +7,7 @@ permalink: "/deployment.html"
 
 # Deployment {#deployment}
 
-Keep the service on a private interface and put an HTTPS reverse proxy in front. The Linux installer binds to `127.0.0.1:8090`. The Docker sample listens on `0.0.0.0:8090` inside its container and publishes only to host loopback. See [getting started](getting-started.html) for installation.
+To reach an [installed Asura](getting-started.html) from elsewhere, keep it on its private address and put an HTTPS reverse proxy in front.
 
 <details class="contents">
 <summary>On this page</summary>
@@ -19,66 +19,47 @@ Keep the service on a private interface and put an HTTPS reverse proxy in front.
 </div>
 </details>
 
-## Optional PostgreSQL build {#optional-postgresql-build}
-
-SQLite remains the default and needs no database service. PostgreSQL is available through an explicit source build, tested against PostgreSQL 18.6. Follow the [source prerequisites](https://github.com/y0f/asura/blob/main/CONTRIBUTING.md#local-setup), then build:
-
-```sh
-make build-postgres
-./asura-postgres -config config.yaml
-```
-
-The target regenerates the embedded interface and writes `asura-postgres`. For unchanged committed assets, `go build -tags postgres -o asura-postgres ./cmd/asura` also builds the optional backend. Standard release binaries, the installer and the default Docker image keep the SQLite-only build.
-
-Provision a dedicated empty database owned by Asura's login role. The role needs ownership to create and migrate its tables, indexes, functions and triggers; it does not need superuser, role-creation or database-creation privileges. Asura uses the `public` schema and rejects unrelated existing objects during first initialization. Configure the [database driver and DSN](configuration.html#database-backend) before starting. Keep PostgreSQL autovacuum enabled.
-
-Run one Asura server per database. Its persistent writer connection holds an advisory ownership lock, while separate read-only connections serve queries and consistent snapshots. A second server fails startup. Loss of the writer session or ownership stops the process instead of reconnecting silently; a configured service supervisor may then restart it. Investigate repeated ownership failures. Do not use a transaction-pooling proxy: ownership requires a persistent database session. The server uses up to `max_read_conns + 2` database connections, including its writer and ownership observer.
-
-Changing `database.driver` does not convert a SQLite file. Transfer portable configuration into the new backend with [export/import](backup.html#json-configuration-export), then re-enroll imported heartbeats and review explicit agent mappings. Historical data, sessions and subscriptions are not transferred. Keep the original database, configuration and encryption key for rollback.
-
 ## Configure the public address {#configure-the-public-address}
 
-For a Linux service behind a proxy on the same host, merge these settings into `/etc/asura/config.yaml`. Keep your existing `auth.api_keys` and database settings:
+Add this to `config.yaml`, then restart Asura:
 
-```
+```yaml
 server:
-  listen: "127.0.0.1:8090"
-  base_path: "/asura"
-  external_url: "https://example.com/asura"
-  trusted_proxies:
-    - "127.0.0.1"
-    - "::1"
+  external_url: "https://monitor.example.com"
+  trusted_proxies: ["127.0.0.1", "::1"]
 auth:
   session:
     cookie_secure: true
 ```
 
-Use your own domain. For a dedicated hostname such as `https://monitor.example.com`, omit `base_path` and use that URL for `external_url`. The reverse proxy must preserve the configured path. Trust only the proxy addresses Asura actually receives connections from; container networking can make these different from the proxy's host-loopback address.
+To serve Asura under a path, set both:
 
-```
-sudo systemctl restart asura
-sudo systemctl status asura
-```
-
-For Docker, edit the mounted `config.yaml`, keep its container listen address and `/app/data/asura.db` path, then run `docker compose restart asura`. If you enable `base_path`, update the Compose healthcheck URL to include it; changes to Compose configuration require `docker compose up -d` to recreate the service.
-
-## Nginx {#nginx}
-
-The repository's [nginx example](https://github.com/y0f/asura/blob/main/deploy/nginx.conf) includes a sub-path configuration and a commented root-hostname alternative. Set up your domain and TLS certificates, then edit the domain, certificate paths and application path before enabling the site:
-
-```
-sudo cp deploy/nginx.conf /etc/nginx/sites-available/asura
-sudoedit /etc/nginx/sites-available/asura
-sudo ln -s /etc/nginx/sites-available/asura /etc/nginx/sites-enabled/asura
-sudo nginx -t
-sudo systemctl reload nginx
+```yaml
+server:
+  base_path: "/asura"
+  external_url: "https://example.com/asura"
 ```
 
-Use `proxy_pass http://127.0.0.1:8090;` without a replacement URI when preserving `/asura/`. Forward the host, client-address and scheme headers as shown in the example. Asura sends `X-Accel-Buffering: no` for live event streams; avoid proxy settings that ignore this header. See the [nginx proxy reference](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass) for URI handling.
+`trusted_proxies` holds the addresses your proxy connects from. Asura believes the client address and HTTPS headers of these only, so never list more than your own proxies.
+
+In Docker, keep the `listen` address and database path of the example. A proxy on the host arrives from the address of the Docker network's gateway, not `127.0.0.1`, so list that one. With a `base_path`, add it to the health check URL in `docker-compose.yml` too.
+
+```sh
+sudo systemctl restart asura    # Linux service
+docker compose restart asura    # Docker
+```
 
 ## Caddy {#caddy}
 
-For a domain pointing at this host, Caddy can manage HTTPS automatically. This configuration preserves the application prefix:
+Caddy obtains the certificate itself.
+
+```
+monitor.example.com {
+    reverse_proxy 127.0.0.1:8090
+}
+```
+
+Under a path:
 
 ```
 example.com {
@@ -87,30 +68,77 @@ example.com {
 }
 ```
 
-For a dedicated hostname with no `base_path`:
+## Nginx {#nginx}
+
+Start from [deploy/nginx.conf](https://github.com/y0f/asura/blob/main/deploy/nginx.conf). It serves Asura under `/asura`; a version for a hostname of its own is at the bottom.
+
+```sh
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/asura
+sudoedit /etc/nginx/sites-available/asura    # domain, certificates, path
+sudo ln -s /etc/nginx/sites-available/asura /etc/nginx/sites-enabled/asura
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Keep the proxy headers, and do not add a path to `proxy_pass`: Asura expects the full path. Live updates need response buffering off, which Asura asks for with `X-Accel-Buffering: no`. Do not make nginx ignore that header.
+
+## Use your own interface {#api-only}
+
+To build your own interface on the [API](api.html), turn Asura's off:
+
+```yaml
+server:
+  web_ui_enabled: false
+```
+
+Asura then serves the API and its reference, and answers every error in JSON. It has no pages of its own, so it serves no status pages either: build those from the [status page operations](api.html#status-pages).
+
+Let your proxy send Asura only what belongs to it. The rest of the address, with its 404 and other error pages, is then yours:
 
 ```
-monitor.example.com {
-    reverse_proxy 127.0.0.1:8090
+example.com {
+    @asura path_regexp ^/(api/.*|metrics|[a-z0-9-]+/(confirm|unsubscribe))$
+    reverse_proxy @asura 127.0.0.1:8090
+    reverse_proxy 127.0.0.1:3000
 }
 ```
 
-See the [Caddy reverse-proxy reference](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) for forwarded headers and streaming behavior.
+The last part of the pattern is for the links in subscription emails.
 
 ## Verify the deployment {#verify-the-deployment}
 
-```
-# For the /asura base path used above
-curl --fail http://127.0.0.1:8090/asura/api/v1/health
-curl --fail https://example.com/asura/api/v1/health
+```sh
+curl --fail https://monitor.example.com/api/v1/health
 ```
 
-Open `https://example.com/asura/` and sign in. Check that navigation, live updates and a permitted write action work. Test a restricted key as well as the administrator key. A health response confirms that the HTTP service is reachable; it does not validate monitor targets, notification credentials or role assignments.
+Include your base path if you have one. Then sign in and make a change.
 
-If the service fails, inspect `journalctl -u asura` or `docker compose logs asura`. Confirm that the process can write to its data directory, the configured credential hash is present, and the public URL and path match the proxy. Secure cookies require browser access over HTTPS.
+| Problem | Likely cause |
+| --- | --- |
+| Asura does not start | `journalctl -u asura` or `docker compose logs asura` says why |
+| You are sent back to the sign-in page | The page is not served over HTTPS while `cookie_secure` is on |
+| Saving gives "Forbidden" | The proxy does not pass on the `Host` header |
+| Links are broken | `base_path` and the proxy's path differ |
+| Everyone shares one rate limit | `trusted_proxies` does not list the proxy |
 
 ## Data and upgrades {#data-and-upgrades}
 
-Keep the SQLite database on persistent local storage and preserve its encryption key. The default systemd unit permits writes under `/var/lib/asura`; changing the database path requires matching directory ownership and service write permissions. Docker stores the default SQLite database in its named data volume. PostgreSQL persistence and backups are managed by its database service.
+To install a new version, follow [Upgrade](upgrade.html).
 
-Use the [backup and restore guide](backup.html) and test a restore before upgrading. A configuration export does not include all database state. Keep the old binary or image together with its matching database backup for rollback.
+Keep the SQLite file on a local disk, not a network share. The systemd service can only write below `/var/lib/asura`; to move the database, change the unit too.
+
+## PostgreSQL {#optional-postgresql-build}
+
+SQLite is the default and needs no setup. Use PostgreSQL if you already run one. It needs a [source build](getting-started.html#build-and-run-locally); release binaries, the installer and the Docker image have SQLite only.
+
+```sh
+make build-postgres
+./asura-postgres --config config.yaml
+```
+
+1. Create an empty database owned by Asura's login role, which needs no other privileges. Asura is tested with PostgreSQL 18.6.
+2. Set the [driver and connection string](configuration.html#database-backend).
+3. Connect directly, not through a transaction-pooling proxy.
+
+Run one Asura per database: a second one refuses to start. Asura opens up to `max_read_conns + 2` connections, and stops if it loses the one it writes with, so let your service manager restart it.
+
+Changing the driver does not move your data. An [export and import](backup.html#json-configuration-export) moves the configuration, but not history, sessions or subscribers.

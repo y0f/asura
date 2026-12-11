@@ -4,14 +4,9 @@
 
 Report vulnerabilities privately to [hi@hu.ci](mailto:hi@hu.ci). **Do not open a public issue.**
 
-Include:
+Say what an attacker can do and how to reproduce it. Suggest a fix if you have one.
 
-- Description of the vulnerability
-- Steps to reproduce
-- Potential impact
-- Suggested fix (if any)
-
-We aim to respond within 48 hours. We will coordinate disclosure and credit you unless you prefer anonymity.
+We aim to respond within 48 hours. We agree on a disclosure date with you, and credit you unless you prefer not.
 
 ## Supported Versions
 

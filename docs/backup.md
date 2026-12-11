@@ -9,102 +9,123 @@ permalink: "/backup.html"
 
 # Backup and restore {#backup-and-restore}
 
-A recoverable Asura backup includes a consistent database backup, the configuration used to open it, and any external secrets or files referenced by that configuration. Use a database backup for disaster recovery and rollback. Use the JSON export in Settings to transfer portable configuration between installations.
-
 <span id="best-practices"></span>
 
-## Back up the database and configuration {#back-up-the-database-and-configuration}
+Back up three things:
 
-For the default SQLite backend:
+1. **The database**, which holds monitors, history and everything else you see in Asura.
+2. **`config.yaml`** and the environment or `.env` file it uses.
+3. **The encryption key**, kept apart from the database. Without it, stored credentials cannot be recovered.
 
-1. Find the database file from `database.path` in your active configuration. For Docker, use the persistent data volume, not the container's disposable filesystem.
-2. Create a consistent database snapshot with SQLite's backup command, or stop Asura cleanly before copying its database files.
-3. Save `config.yaml`, environment or secret files, and any referenced TLS certificates or keys. Preserve `database.encryption_key` when configured: restoring the database without the matching key will not recover encrypted credentials.
-4. Record the Asura version and keep a compatible binary or container image reference with the backup.
+Note the Asura version too: restore with the same one.
 
-With the SQLite CLI installed, this example creates a snapshot while Asura is running. Replace both paths with your actual database and backup destination:
+<details class="contents">
+<summary>On this page</summary>
+<div markdown="1">
 
-```
-sqlite3 /path/to/asura.db ".backup '/backup/asura.db'"
-```
+* Contents
+{:toc}
 
-SQLite's [online backup mechanism](https://sqlite.org/backup.html) produces a consistent snapshot; the [CLI reference](https://sqlite.org/cli.html) documents `.backup`. An ordinary copy of a live database file can miss changes in its WAL. For an offline file copy, stop Asura and preserve any remaining database companion files together with the database.
+</div>
+</details>
 
-## PostgreSQL backups {#postgresql-backups}
+## Back up SQLite {#back-up-the-database-and-configuration}
 
-The [optional PostgreSQL build](deployment.html#optional-postgresql-build) uses PostgreSQL backup tooling. SQLite file-copy, WAL and checkpoint instructions do not apply to it. Preserve the same YAML, encryption key, referenced files and matching Asura binary alongside the database backup.
-
-Use your database operator's backup and recovery policy. For a logical snapshot, PostgreSQL's [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html) can capture a consistent database while it is running. This example uses a preconfigured [connection service](https://www.postgresql.org/docs/18/libpq-pgservice.html) so credentials stay out of command arguments:
+Use SQLite's own backup, which is safe while Asura runs. On a Linux service, with `sqlite3` installed:
 
 ```sh
-pg_dump --dbname=service=asura-backup --format=custom --file=/backup/asura.dump
+sudo mkdir -p /backup
+sudo sqlite3 /var/lib/asura/asura.db ".backup '/backup/asura.db'"
 ```
 
-Provision a separate empty restore database and its owner role. With Asura stopped for that destination, restore the archive as the intended owner:
+In Docker, stop Asura and copy the volume:
+
+```sh
+docker compose stop asura
+docker compose cp asura:/app/data/. ./asura-backup
+docker compose start asura
+```
+
+**Do not just copy the file while Asura runs.** Recent changes are in a second file next to it.
+
+## Back up PostgreSQL {#postgresql-backups}
+
+Use your usual PostgreSQL backups, or `pg_dump`:
+
+```sh
+pg_dump --dbname=service=asura --format=custom --file=/backup/asura.dump
+```
+
+To restore, stop Asura and load the dump into an empty database as its owner:
 
 ```sh
 pg_restore --dbname=service=asura-restore --single-transaction --no-owner --no-privileges /backup/asura.dump
 ```
 
-Review the [pg_restore options](https://www.postgresql.org/docs/18/app-pgrestore.html), backup command exit status and diagnostics. A single-database dump does not provision cluster roles. Test the restored database with its matching key and application version in an isolated environment before using it for recovery. Do not point a running Asura instance at an incomplete restore.
+`service=` names an entry in a [connection service file](https://www.postgresql.org/docs/current/libpq-pgservice.html), which keeps the password off the command line.
 
-## Verify and restore {#verify-and-restore}
+## Restore {#verify-and-restore}
 
-Test the backup in a separate SQLite directory or PostgreSQL database with a copy of the matching configuration and key. Keep the test instance isolated from production check targets, agents and notification destinations until you have reviewed its configuration. Confirm that the database opens, expected monitors and history are present, and stored credentials can be read.
+1. Stop Asura.
+2. Move the old database out of the way, with the `-wal` and `-shm` files next to it.
+3. Put the backup, `config.yaml` and the encryption key in place. The database must belong to Asura's user.
+4. Start the version of Asura that made the backup.
 
-For a production restore, stop Asura first and preserve the current database and configuration separately. For SQLite, restore into a clean data directory with the correct file ownership and encryption key; do not mix the restored database with WAL or shared-memory files from another database. For PostgreSQL, use the restored dedicated database and its intended owner. Start the matching Asura version and verify its logs and state before resuming normal operation.
+On a Linux service:
+
+```sh
+sudo systemctl stop asura
+sudo sh -c 'mkdir -p /var/lib/asura/old && mv /var/lib/asura/asura.db* /var/lib/asura/old/'
+sudo install -o asura -g asura -m 600 /backup/asura.db /var/lib/asura/asura.db
+sudo systemctl start asura    # only if this version made the backup
+```
+
+In Docker, this replaces the current database:
+
+```sh
+docker compose stop asura
+docker compose run --rm --no-deps --user root --entrypoint sh -v ./asura-backup:/backup:ro asura \
+  -c 'rm -f data/asura.db* && install -o asura -g asura -m 600 /backup/asura.db data/asura.db'
+docker compose start asura    # only if this version made the backup
+```
+
+Alerts that were waiting when the backup was made, and are less than a day old, are sent after a restore.
+
+Test this before you need it, on a machine that cannot reach your services: a restored copy runs checks and sends real alerts.
 
 <span id="export"></span>
 
-## JSON configuration export {#json-configuration-export}
+## Move a configuration {#json-configuration-export}
 
-Settings offers full and redacted exports. Both require `super_admin: true`; ordinary resource permissions do not grant configuration transfer access. IDs in an export belong to that file. Import resolves their relationships to the destination's IDs.
+**Settings** can export your configuration to a file and import it elsewhere. **It is not a backup:** it has no history.
 
-| Resource | Portable configuration |
+| Included | Left out |
 | --- | --- |
-| Monitors | Definitions, protocol settings, assertions, groups, tags, channel routing, proxy references, escalation references, and explicit agent references |
-| Shared resources | Groups, tags, proxies, notification channels, escalation policies and their steps |
-| Operations | Maintenance schedules, active state and monitor selections; on-call rotations, cadence anchors and overrides |
-| Status pages | Page settings, branding, password protection, monitor membership and display order |
+| Monitors, groups, tags, channels, proxies | Check history, incidents, the audit log |
+| Escalation policies, on-call rotations, maintenance windows | Status page subscribers |
+| Status pages | API keys, roles and the rest of `config.yaml` |
+| | Agents and heartbeat ping tokens |
 
-History, sessions, audit records and status-page subscribers stay in the database backup. Authentication, roles, server settings and other YAML configuration stay in the configuration backup. Agent enrollment tokens and heartbeat credentials are never portable export data.
+Exporting and importing need a [super administrator](access-control.html#privileged-configuration-and-credentials).
 
-A full export contains credentials for its portable resources, including channel and proxy settings and status-page password hashes. Store it as a secret. A redacted export is for sharing: it removes targets, settings, assertions, channel settings, proxy credentials and page password hashes. Import rejects redacted files. Review names, descriptions, branding and other free-form content before sharing either kind of file.
-
-```
-curl --fail --show-error -H "X-API-Key: ${ASURA_API_KEY}" \
-  https://example.com/api/v1/export > configuration.json
-
-curl --fail --show-error -H "X-API-Key: ${ASURA_API_KEY}" \
-  'https://example.com/api/v1/export?redact_secrets=true' > configuration-redacted.json
-```
-
-Add your configured `server.base_path` before `/api/v1` when Asura is hosted below the domain root.
+**An export contains passwords and tokens.** A redacted export leaves them out and is for sharing, so it cannot be imported. Read through it first: names and descriptions stay in.
 
 <span id="import"></span>
 
-## JSON configuration import {#json-configuration-import}
+### Import {#json-configuration-import}
 
-Import transfers supported configuration, not historical database state. Export and import JSON are limited to 32 MiB. Test the file on an isolated instance and take a database backup before replacing existing configuration.
-
-| Mode | Purpose |
+| Mode | Does |
 | --- | --- |
-| `merge` | Create imported items and retain uniquely matching existing items. Resources match by name; status pages match by slug. Ambiguous existing names cause the import to fail. |
-| `replace` | Delete the existing portable configuration and replace it with the file. This also deletes related monitoring and notification history, and status-page subscribers. Notification history is removed when its channel is deleted, including entries without a monitor. Take a database backup first. |
+| Merge | Adds what is missing. Anything with the same name, or the same slug for a status page, is left as it is. Two things of one kind must not share a name |
+| Replace | **Deletes** the current configuration, with its history and subscribers, then adds the file. Back up first |
 
-```
-curl --fail --show-error -X POST -H "X-API-Key: ${ASURA_API_KEY}" \
-  -H "Content-Type: application/json" --data-binary @configuration.json \
-  'https://example.com/api/v1/import?mode=merge'
-```
+If anything fails, nothing changes.
 
-Import validates and writes the configuration in one transaction. A failure rolls back the import, including a replacement's deletions. The success response reports created and skipped entries. Review the resulting configuration and check targets before allowing normal monitoring and notification delivery. Import requires the same explicit super-admin authority as export.
+<span id="heartbeat-enrollment"></span><span id="agent-references"></span>
 
-### Heartbeat enrollment {#heartbeat-enrollment}
+Afterwards:
 
-Each newly imported heartbeat monitor receives a fresh credential. The web import result shows its new ping URL once; the API response returns `heartbeats` entries containing `monitor_id`, `monitor_name` and the one-time `token`. Update the corresponding job with this new credential. A heartbeat skipped during a merge keeps its existing credential. Exports cannot recover either credential.
+- Give your jobs the new heartbeat URLs, which are shown once.
+- Check which agents run each monitor. An agent is matched by name, so create agents with the same names before importing.
 
-### Agent references {#agent-references}
-
-Agent references resolve to already enrolled destination agents with unique matching names, or to an explicit source-to-destination `agent_mapping` supplied with the import; see [configuration transfer](api.html#export-import) for the request format. Import never creates or enables agents or transfers agent tokens. Review every mapping: assignment delegates eligible monitor data to that agent.
-
+[The API](api-guide.html#export-import) can do this from a script.

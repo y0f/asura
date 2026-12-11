@@ -5,27 +5,35 @@ description: "Open-source uptime monitoring with alerts, incident tracking, SLA 
 permalink: "/"
 ---
 
+<img class="hero" src="assets/logo.png" width="1076" height="732" alt="Asura">
+
 # Self-hosted uptime monitoring for websites, APIs and network services {#self-hosted-uptime-monitoring-for-websites-apis-and-network-services}
 
-Asura runs availability checks, records incidents and sends alerts from infrastructure you control. It runs as a single Go binary with SQLite storage and includes a web interface, an API and public status pages. Reusable roles and scoped permissions control what each API key or web session can see and change.
+Asura checks that your services work, alerts you when they do not, and publishes status pages. It is one Go binary with a web interface and an API. It stores everything in SQLite and needs no other services.
 
-## Start with a guide {#start-with-a-guide}
+Start by [installing Asura](getting-started.html).
 
-| Task | Guide |
+## Guides {#start-with-a-guide}
+
+| To | Read |
 | --- | --- |
-| Install Asura and create your first monitor | [Getting started](getting-started.html) |
-| Define roles and restrict access | [Access control](access-control.html) |
-| Choose checks and define success conditions | [Monitors](monitors.html) |
-| Send alerts to your team | [Notifications](notifications.html) |
-| Escalate unresolved incidents | [Escalation policies](escalation-policies.html) |
-| Publish service availability | [Status pages](status-pages.html) |
-| Run Asura behind a proxy or in Docker | [Deployment](deployment.html) |
-| Protect and restore your data | [Backup and restore](backup.html) |
+| Watch a website, server, database or cron job | [Monitors](monitors.html) |
+| Get alerts by email, chat, pager or webhook | [Notifications](notifications.html) |
+| Alert more people when nobody responds | [Escalation policies](escalation-policies.html) |
+| Show your users what is up | [Status pages](status-pages.html) |
+| Report uptime against a target | [SLA reports](sla.html) |
+| Give your team limited access | [Access control](access-control.html) |
+| Serve Asura over HTTPS | [Deployment](deployment.html) |
+| Install a new version | [Upgrade](upgrade.html) |
+| Protect your data | [Backup and restore](backup.html) |
 
-## Configure and integrate {#configure-and-integrate}
+## Reference {#configure-and-integrate}
 
-The [configuration reference](configuration.html) covers server, storage, authentication and monitoring settings. The [API reference](api.html) describes endpoints and the permissions needed to use them. Read the [architecture guide](architecture.html) for an overview of the application.
+| For | Read |
+| --- | --- |
+| Every setting in `config.yaml` | [Configuration](configuration.html) |
+| Every endpoint of the HTTP API | [API reference](api.html) |
+| Credentials, agents, badges and metrics in the API | [API guide](api-guide.html) |
+| How Asura works inside | [Architecture](architecture.html) |
 
-The web interface is rendered by Go and enhanced with HTMX and Alpine.js. Static assets are included in the binary; no separate frontend server is required.
-
-Asura is available under the [MIT license](https://github.com/y0f/asura/blob/main/LICENSE). Source code and releases are on [GitHub](https://github.com/y0f/asura).
+Asura is free software under the [MIT license](https://github.com/y0f/asura/blob/main/LICENSE). The source is on [GitHub](https://github.com/y0f/asura).
