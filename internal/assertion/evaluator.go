@@ -158,7 +158,7 @@ func evalBodyContains(a Assertion, body string) AssertionDetail {
 	}
 	msg := ""
 	if !pass {
-		msg = fmt.Sprintf("body_contains: %s '%s' failed", a.Operator, truncate(a.Value, 50))
+		msg = fmt.Sprintf("body_contains: %s %q failed", a.Operator, truncate(a.Value, 50))
 	}
 	return AssertionDetail{Assertion: a, Pass: pass, Message: msg}
 }
@@ -180,7 +180,7 @@ func evalBodyRegex(a Assertion, body string) AssertionDetail {
 	}
 	msg := ""
 	if !pass {
-		msg = fmt.Sprintf("body_regex: pattern '%s' %s failed", truncate(a.Value, 50), a.Operator)
+		msg = fmt.Sprintf("body_regex: pattern %q %s failed", truncate(a.Value, 50), a.Operator)
 	}
 	return AssertionDetail{Assertion: a, Pass: pass, Message: msg}
 }
@@ -296,7 +296,7 @@ func evalDNSRecord(a Assertion, dnsRecords []string) AssertionDetail {
 		}
 		return AssertionDetail{
 			Assertion: a, Pass: false, Actual: actual,
-			Message: fmt.Sprintf("dns_record: '%s' not found in records", a.Value),
+			Message: fmt.Sprintf("dns_record: %q not found in records", a.Value),
 		}
 	case "eq":
 		for _, r := range dnsRecords {
@@ -306,7 +306,7 @@ func evalDNSRecord(a Assertion, dnsRecords []string) AssertionDetail {
 		}
 		return AssertionDetail{
 			Assertion: a, Pass: false, Actual: actual,
-			Message: fmt.Sprintf("dns_record: '%s' not found (exact match)", a.Value),
+			Message: fmt.Sprintf("dns_record: %q not found (exact match)", a.Value),
 		}
 	default:
 		return AssertionDetail{
