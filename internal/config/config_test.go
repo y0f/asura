@@ -238,6 +238,8 @@ func TestNormalizeBasePath(t *testing.T) {
 		{"/foo/", "/foo"},
 		{"  /foo  ", "/foo"},
 		{"/foo/bar/", "/foo/bar"},
+		{"//evil.test", "/evil.test"},
+		{`/\evil.test`, "/evil.test"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {

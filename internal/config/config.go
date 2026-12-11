@@ -422,14 +422,12 @@ func (c *Config) LookupAPIKey(key string) (*APIKeyConfig, bool) {
 }
 
 func NormalizeBasePath(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" || s == "/" {
+	// A path that starts with two slashes would name another host.
+	s = strings.Trim(strings.TrimSpace(s), `/\`)
+	if s == "" {
 		return ""
 	}
-	if !strings.HasPrefix(s, "/") {
-		s = "/" + s
-	}
-	return strings.TrimRight(s, "/")
+	return "/" + s
 }
 
 func (c *Config) IsTrustedProxy(ip net.IP) bool {

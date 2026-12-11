@@ -19,7 +19,7 @@ var deliveryReasons = []struct {
 	{regexp.MustCompile(`no route to host|network is unreachable`), "Host unreachable"},
 	{regexp.MustCompile(`x509:|tls:|handshake|^starttls`), "Secure connection failed"},
 	{regexp.MustCompile(`(?i)deadline exceeded|timeout|timed out`), "Timed out"},
-	{regexp.MustCompile(`connection reset|broken pipe|EOF$`), "Connection closed"},
+	{regexp.MustCompile(`connection reset|broken pipe|(EOF$)`), "Connection closed"},
 }
 
 // DeliveryError says why a notification was not delivered. The stored error
