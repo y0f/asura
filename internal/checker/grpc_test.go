@@ -3,9 +3,11 @@ package checker
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -13,9 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestEncodeGRPCFrame(t *testing.T) {
@@ -261,7 +261,8 @@ func TestGRPCCheckerResponseBody(t *testing.T) {
 				}
 				w.Header().Set("Grpc-Status", "0")
 			})
-			srv := httptest.NewServer(h2c.NewHandler(h, &http2.Server{}))
+			srv := newH2CServer(h)
+			srv.Start()
 			defer srv.Close()
 			settings, err := json.Marshal(storage.GRPCSettings{ServiceName: service})
 			if err != nil {
@@ -274,6 +275,74 @@ func TestGRPCCheckerResponseBody(t *testing.T) {
 			}
 			if (tt.shortBody || tt.stall) && !strings.Contains(got.Message, "read failed") {
 				t.Fatalf("body error not reported: %+v", got)
+			}
+		})
+	}
+}
+
+func newH2CServer(h http.Handler) *httptest.Server {
+	srv := httptest.NewUnstartedServer(h)
+	srv.Config.Protocols = new(http.Protocols)
+	srv.Config.Protocols.SetUnencryptedHTTP2(true)
+	return srv
+}
+
+// noALPNListener accepts TLS connections without negotiating a protocol.
+type noALPNListener struct {
+	net.Listener
+	config *tls.Config
+}
+
+func (l noALPNListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	// Hide the TLS connection, or the server would insist on ALPN for HTTP/2.
+	return struct{ net.Conn }{tls.Server(conn, l.config)}, nil
+}
+
+func TestGRPCCheckerTLS(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 || r.Header.Get("TE") != "trailers" {
+			t.Errorf("request: %s, TE %q", r.Proto, r.Header.Get("TE"))
+		}
+		w.Header().Set("Content-Type", "application/grpc")
+		w.Header().Set("Trailer", "Grpc-Status")
+		w.Write(encodeGRPCFrame([]byte{8, 1}))
+		w.Header().Set("Grpc-Status", "0")
+	})
+	alpn := httptest.NewUnstartedServer(h)
+	alpn.EnableHTTP2 = true
+	alpn.StartTLS()
+	defer alpn.Close()
+	noALPN := newH2CServer(h)
+	noALPN.Listener = noALPNListener{noALPN.Listener, &tls.Config{Certificates: alpn.TLS.Certificates}}
+	noALPN.Start()
+	defer noALPN.Close()
+	http1 := httptest.NewTLSServer(h)
+	defer http1.Close()
+
+	for _, tt := range []struct {
+		name       string
+		srv        *httptest.Server
+		skipVerify bool
+		want       string
+	}{
+		{"h2", alpn, true, "up"},
+		{"untrusted certificate", alpn, false, "down"},
+		{"server without ALPN", noALPN, true, "up"},
+		{"HTTP/1.1 server", http1, true, "down"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			settings, err := json.Marshal(storage.GRPCSettings{UseTLS: true, SkipTLSVerify: tt.skipVerify})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mon := &storage.Monitor{Target: tt.srv.Listener.Addr().String(), Timeout: 2, Settings: settings}
+			got, err := (&GRPCChecker{AllowPrivate: true}).Check(t.Context(), mon)
+			if err != nil || got.Status != tt.want {
+				t.Fatalf("check = %+v, %v; want %s", got, err, tt.want)
 			}
 		})
 	}
@@ -292,7 +361,8 @@ func TestGRPCCheckerRejectsRedirect(t *testing.T) {
 		w.Write([]byte{0, 0, 0, 0, 2, 8, 1})
 		w.Header().Set("Grpc-Status", "0")
 	})
-	srv := httptest.NewServer(h2c.NewHandler(h, &http2.Server{}))
+	srv := newH2CServer(h)
+	srv.Start()
 	defer srv.Close()
 	mon := &storage.Monitor{Target: strings.TrimPrefix(srv.URL, "http://"), Timeout: 1}
 	got, err := (&GRPCChecker{AllowPrivate: true}).Check(context.Background(), mon)

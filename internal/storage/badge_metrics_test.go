@@ -15,7 +15,14 @@ func TestResponseSummaryCountsSuccessfulSamplesInSameWindow(t *testing.T) {
 	ctx := context.Background()
 	from := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	to := from.Add(time.Hour)
-	got, err := s.GetResponseTimeSummary(ctx, m.ID, from, to)
+	summary := func(access ...MonitorAccess) (*ResponseTimeSummary, error) {
+		metrics, err := s.GetMonitorMetricsSnapshot(ctx, m.ID, from, to, access...)
+		if err != nil {
+			return nil, err
+		}
+		return metrics.Response, nil
+	}
+	got, err := summary()
 	if err != nil || got.Samples != 0 || got.P50 != 0 {
 		t.Fatalf("empty: %+v %v", got, err)
 	}
@@ -24,22 +31,18 @@ func TestResponseSummaryCountsSuccessfulSamplesInSameWindow(t *testing.T) {
 	insertRollupCheck(t, s, m.ID, from.Add(2*time.Minute), "degraded", 8000)
 	insertRollupCheck(t, s, m.ID, to, "up", 7000)
 	insertRollupCheck(t, s, m.ID, from.Add(-time.Second), "up", 6000)
-	got, err = s.GetResponseTimeSummary(ctx, m.ID, from, to, MonitorAccess{MonitorIDs: []int64{m.ID}})
+	got, err = summary(MonitorAccess{MonitorIDs: []int64{m.ID}})
 	if err != nil || got.Samples != 1 || got.P50 != 0 || got.P95 != 0 || got.P99 != 0 {
 		t.Fatalf("zero duration is measured; failed/outside checks excluded: %+v %v", got, err)
 	}
 	insertRollupCheck(t, s, m.ID, from.Add(3*time.Minute), "up", 20)
 	insertRollupCheck(t, s, m.ID, from.Add(4*time.Minute), "up", 40)
-	got, err = s.GetResponseTimeSummary(ctx, m.ID, from, to)
+	got, err = summary()
 	if err != nil || got.Samples != 3 || got.P50 != 20 || got.P95 != 40 || got.P99 != 40 {
 		t.Fatalf("percentiles: %+v %v", got, err)
 	}
-	if _, err := s.GetResponseTimeSummary(ctx, m.ID, from, to, MonitorAccess{}); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := summary(MonitorAccess{}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("denied scope returned metrics: %v", err)
-	}
-	p50, p95, p99, err := s.GetResponseTimePercentiles(ctx, m.ID, from, to)
-	if err != nil || p50 != got.P50 || p95 != got.P95 || p99 != got.P99 {
-		t.Fatalf("compatible percentile wrapper: %v %v %v %v", p50, p95, p99, err)
 	}
 }
 

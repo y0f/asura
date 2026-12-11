@@ -2,12 +2,11 @@
 
 `go.txt` contains reviewed upstream license texts and additional notices from
 the selected Go runtime and module source. `go-modules.json` records the exact
-runtime module union for Linux amd64/arm64 and Windows amd64, for both server
+runtime module union for Linux amd64/arm64, for both server
 builds and the probe agent with CGO disabled. Both supported compilers, Go
-1.26.11 and 1.27.4, were audited. This is a source inventory, not a
-claim that every listed package survives linker dead-code elimination in every
-binary. Test/tool dependencies and the container's operating-system packages
-are outside this inventory.
+1.26.12 and 1.27.5, were audited. It does not cover test and tool
+dependencies or the container's operating-system packages, and a listed package
+may be absent from a binary.
 
 The audit includes module license files, nested runtime notices, generated
 SQLite/libc header attributions, Go standard-library and vendored notices,
@@ -36,11 +35,10 @@ builds use the same environment: local toolchain, no workspace, no ambient
 `GOFLAGS` or `GOEXPERIMENT`, CGO disabled, and baseline `GOAMD64=v1` /
 `GOARM64=v8.0`. The server's audited build tags are empty or `postgres`; the
 release assets and Docker image use the empty tag. Ordinary developer targets
-remain configurable. Other compilers, platforms, architecture levels or build
-flags require a separate source/graph audit before redistributing their output.
+remain configurable. Audit any other compiler, platform, architecture
+level or build flag before you distribute its output.
 
-The command does not download new license texts or infer license compatibility.
-Release assets include the combined file and Asura's
-own `LICENSE` next to the existing binaries. Container and source-installer
-copies are under `/usr/share/licenses/asura/`; the browser assets also carry
-their embedded frontend notice file.
+It does not download license texts or judge compatibility.
+
+Releases include the combined file and `LICENSE`. The container and the installer
+put both in `/usr/share/licenses/asura/`.

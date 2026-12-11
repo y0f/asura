@@ -106,7 +106,7 @@ func TestCookieRejectsUnprotectedOrInvalidAuthority(t *testing.T) {
 			t.Fatal("invalid page ID accepted")
 		}
 	}
-	for _, invalidTime := range []time.Time{time.Time{}, time.Unix(0, 0), time.Unix(-1, 0)} {
+	for _, invalidTime := range []time.Time{{}, time.Unix(0, 0), time.Unix(-1, 0)} {
 		if value, err := IssueCookie(42, knownHash, invalidTime); err == nil || value != "" || VerifyCookie(valid, 42, knownHash, invalidTime) {
 			t.Fatal("invalid clock accepted")
 		}

@@ -2,14 +2,11 @@ package checker
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net"
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type UDPChecker struct {
@@ -19,18 +16,16 @@ type UDPChecker struct {
 func (c *UDPChecker) Type() string { return "udp" }
 
 func (c *UDPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.UDPSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.UDPSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
-	dialer := &net.Dialer{Timeout: timeout, Control: safenet.MaybeDialControl(c.AllowPrivate)}
+	dialFn := monitorDialer(monitor, c.AllowPrivate)
 
 	start := time.Now()
-	conn, err := dialer.DialContext(ctx, "udp", monitor.Target)
+	conn, err := dialFn(ctx, "udp", monitor.Target)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
 		return &Result{Status: "down", ResponseTime: elapsed, Message: fmt.Sprintf("dial failed: %v", err)}, nil

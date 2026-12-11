@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // Job represents a check to be executed.
@@ -43,22 +43,19 @@ func NewPool(workers int, registry *checker.Registry, jobs <-chan Job, results c
 
 func (p *Pool) Run(ctx context.Context) {
 	var workers sync.WaitGroup
-	for i := 0; i < p.workers; i++ {
-		workers.Go(func() { p.worker(ctx, i) })
+	for range p.workers {
+		workers.Go(func() { p.worker(ctx) })
 	}
 	<-ctx.Done()
 	workers.Wait()
 }
 
-func (p *Pool) worker(ctx context.Context, id int) {
+func (p *Pool) worker(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case job, ok := <-p.jobs:
-			if !ok {
-				return
-			}
+		case job := <-p.jobs:
 			p.executeJob(ctx, job)
 		}
 	}
@@ -81,7 +78,7 @@ func (p *Pool) executeJob(ctx context.Context, job Job) {
 	checkCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	result, err := c.Check(checkCtx, job.Monitor)
+	result, err := checker.Run(checkCtx, c, job.Monitor, p.logger)
 	p.sendResult(ctx, WorkerResult{
 		Monitor: job.Monitor,
 		Result:  result,

@@ -30,9 +30,8 @@ func monitorRelationError(err error) error {
 	return err
 }
 
-// The legacy group_id column has no FK. Call under the writer transaction so
-// deletion cannot race admission; DeleteMonitorGroup clears memberships under
-// that same writer lock before deleting its group.
+// The group_id column has no foreign key. Call under the writer transaction, so
+// that DeleteEmptyMonitorGroup cannot delete the group before the monitor joins.
 func checkMonitorGroup(ctx context.Context, tx *sqlTransaction, groupID *int64) error {
 	if groupID == nil {
 		return nil
@@ -69,7 +68,7 @@ type MonitorUpdate func(current *Monitor) (*Monitor, MonitorRelationChanges, err
 // any new random credential before entering the transaction.
 type MonitorClone func(current *Monitor) (*Monitor, MonitorCreateOptions, error)
 
-func (s *SQLiteStore) CloneMonitorWithRelations(ctx context.Context, id int64, prepare MonitorClone, source, destination []MonitorAccess) (*Monitor, *Heartbeat, error) {
+func (s *SQLStore) CloneMonitorWithRelations(ctx context.Context, id int64, prepare MonitorClone, source, destination []MonitorAccess) (*Monitor, *Heartbeat, error) {
 	if prepare == nil {
 		return nil, nil, fmt.Errorf("monitor clone preparation is required")
 	}
@@ -106,7 +105,7 @@ func (s *SQLiteStore) CloneMonitorWithRelations(ctx context.Context, id int64, p
 // UpdateMonitorWithRelations authorizes and prepares against one current
 // transactional snapshot, then writes fields and selected relationships together.
 // A preparation, encryption, relationship or commit failure returns no monitor.
-func (s *SQLiteStore) UpdateMonitorWithRelations(ctx context.Context, id int64, prepare MonitorUpdate, access ...MonitorAccess) (*Monitor, error) {
+func (s *SQLStore) UpdateMonitorWithRelations(ctx context.Context, id int64, prepare MonitorUpdate, access ...MonitorAccess) (*Monitor, error) {
 	if prepare == nil {
 		return nil, fmt.Errorf("monitor update preparation is required")
 	}

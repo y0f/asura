@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/api"
+	"github.com/y0f/asura/v4/internal/app"
 )
 
 func transferRequest(srv *Server, key string, body []byte, mode string) *httptest.ResponseRecorder {
@@ -22,8 +22,8 @@ func transferRequest(srv *Server, key string, body []byte, mode string) *httptes
 	return w
 }
 
-func transferFileMonitor(id int64, name string) api.ConfigurationMonitor {
-	return api.ConfigurationMonitor{ID: id, Name: name, Type: "http", Target: "https://example.test", Interval: 60, Timeout: 10, Enabled: true, FailureThreshold: 1, SuccessThreshold: 1}
+func transferFileMonitor(id int64, name string) app.ConfigurationMonitor {
+	return app.ConfigurationMonitor{ID: id, Name: name, Type: "http", Target: "https://example.test", Interval: 60, Timeout: 10, Enabled: true, FailureThreshold: 1, SuccessThreshold: 1}
 }
 
 func TestConfigurationHTTPRejectsPartialAndRedactedImports(t *testing.T) {
@@ -31,7 +31,7 @@ func TestConfigurationHTTPRejectsPartialAndRedactedImports(t *testing.T) {
 	t.Cleanup(srv.Close)
 	seedTestData(t, srv, key)
 	before := getExport(t, srv, key, "")
-	invalid := api.ConfigurationFile{Version: 2, MonitorGroups: []api.ConfigurationGroup{{ID: 1, Name: "must roll back"}}, Monitors: []api.ConfigurationMonitor{transferFileMonitor(1, "valid"), transferFileMonitor(2, "invalid")}}
+	invalid := app.ConfigurationFile{Version: 2, MonitorGroups: []app.ConfigurationGroup{{ID: 1, Name: "must roll back"}}, Monitors: []app.ConfigurationMonitor{transferFileMonitor(1, "valid"), transferFileMonitor(2, "invalid")}}
 	invalid.Monitors[1].Timeout = -1
 	for _, mode := range []string{"merge", "replace"} {
 		body, _ := json.Marshal(invalid)
@@ -55,7 +55,7 @@ func TestConfigurationHTTPReplaceClearsAllPortableEntities(t *testing.T) {
 	srv, key := testServer(t)
 	t.Cleanup(srv.Close)
 	seedTestData(t, srv, key)
-	body, _ := json.Marshal(api.ConfigurationFile{Version: 2})
+	body, _ := json.Marshal(app.ConfigurationFile{Version: 2})
 	if w := transferRequest(srv, key, body, "replace"); w.Code != http.StatusOK {
 		t.Fatalf("replace=%d %s", w.Code, w.Body.String())
 	}
@@ -70,7 +70,7 @@ func TestConfigurationHTTPReplaceClearsAllPortableEntities(t *testing.T) {
 func TestConfigurationHTTPImportExceedsNormalSmallRequestLimit(t *testing.T) {
 	srv, key := testServer(t)
 	t.Cleanup(srv.Close)
-	file := api.ConfigurationFile{Version: 2}
+	file := app.ConfigurationFile{Version: 2}
 	settings, _ := json.Marshal(map[string]string{"body": strings.Repeat("x", 1024)})
 	for i := range 1000 {
 		m := transferFileMonitor(int64(i+1), fmt.Sprintf("imported %d", i))
@@ -97,13 +97,13 @@ func TestConfigurationHTTPHeartbeatCredentialsAreOneTime(t *testing.T) {
 	grace := 37
 	m := transferFileMonitor(31, "nightly backup")
 	m.Type, m.Target, m.HeartbeatGrace = "heartbeat", "heartbeat", &grace
-	file := api.ConfigurationFile{Version: 2, Monitors: []api.ConfigurationMonitor{m}}
+	file := app.ConfigurationFile{Version: 2, Monitors: []app.ConfigurationMonitor{m}}
 	body, _ := json.Marshal(file)
 	w := transferRequest(srv, key, body, "merge")
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("heartbeat import=%d %s", w.Code, w.Body.String())
 	}
-	var result api.ImportStats
+	var result app.ImportStats
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Heartbeats) != 1 || len(result.Heartbeats[0].Token) != 64 {
 		t.Fatalf("one-time enrollment missing: %v", err)
 	}

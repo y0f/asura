@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,9 +10,11 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/y0f/asura/v4/internal/assertion"
 )
 
-func (s *SQLiteStore) CreateAgent(ctx context.Context, a *Agent) error {
+func (s *SQLStore) CreateAgent(ctx context.Context, a *Agent) error {
 	token, err := generateToken()
 	if err != nil {
 		return err
@@ -30,23 +33,7 @@ func (s *SQLiteStore) CreateAgent(ctx context.Context, a *Agent) error {
 	return nil
 }
 
-func (s *SQLiteStore) GetAgent(ctx context.Context, id int64) (*Agent, error) {
-	var a Agent
-	var heartbeat sql.NullString
-	var createdAt string
-	err := s.readDB.QueryRowContext(ctx,
-		`SELECT id, name, location, token, last_heartbeat, enabled, created_at
-		 FROM agents WHERE id=?`, id).
-		Scan(&a.ID, &a.Name, &a.Location, &a.Token, &heartbeat, &a.Enabled, &createdAt)
-	if err != nil {
-		return nil, err
-	}
-	a.LastHeartbeat = parseTimePtr(heartbeat)
-	a.CreatedAt = parseTime(createdAt)
-	return &a, nil
-}
-
-func (s *SQLiteStore) GetAgentByToken(ctx context.Context, token string) (*Agent, error) {
+func (s *SQLStore) GetAgentByToken(ctx context.Context, token string) (*Agent, error) {
 	var a Agent
 	var heartbeat sql.NullString
 	var createdAt string
@@ -62,7 +49,7 @@ func (s *SQLiteStore) GetAgentByToken(ctx context.Context, token string) (*Agent
 	return &a, nil
 }
 
-func (s *SQLiteStore) ListAgents(ctx context.Context) ([]*Agent, error) {
+func (s *SQLStore) ListAgents(ctx context.Context) ([]*Agent, error) {
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT id, name, location, token, last_heartbeat, enabled, created_at
 		 FROM agents ORDER BY `+s.readDB.dialect.noCase("name"))
@@ -92,7 +79,7 @@ func (s *SQLiteStore) ListAgents(ctx context.Context) ([]*Agent, error) {
 	return agents, nil
 }
 
-func (s *SQLiteStore) UpdateAgentHeartbeat(ctx context.Context, agentID int64) error {
+func (s *SQLStore) UpdateAgentHeartbeat(ctx context.Context, agentID int64) error {
 	now := formatTime(time.Now())
 	_, err := s.writeDB.ExecContext(ctx,
 		`UPDATE agents SET last_heartbeat=? WHERE id=?`, now, agentID)
@@ -101,7 +88,7 @@ func (s *SQLiteStore) UpdateAgentHeartbeat(ctx context.Context, agentID int64) e
 
 // DeleteAgent deletes agent id and disables agent checks on monitors whose
 // final assignment is removed. It returns the IDs of those monitors.
-func (s *SQLiteStore) DeleteAgent(ctx context.Context, id int64) ([]int64, error) {
+func (s *SQLStore) DeleteAgent(ctx context.Context, id int64) ([]int64, error) {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -138,8 +125,12 @@ func (s *SQLiteStore) DeleteAgent(ctx context.Context, id int64) ([]int64, error
 			return nil, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM agents WHERE id=?", id); err != nil {
+	res, err := tx.ExecContext(ctx, "DELETE FROM agents WHERE id=?", id)
+	if err != nil {
 		return nil, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return nil, cmp.Or(err, sql.ErrNoRows)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -155,9 +146,9 @@ const agentMayCheck = `monitors.proxy_id IS NULL AND EXISTS (
 
 // ListAgentJobs returns only explicitly delegated monitors with settings that
 // the remote checker may receive. Empty assignments never mean all agents.
-func (s *SQLiteStore) ListAgentJobs(ctx context.Context, agentID int64) ([]*AgentJob, error) {
+func (s *SQLStore) ListAgentJobs(ctx context.Context, agentID int64) ([]*AgentJob, error) {
 	rows, err := s.readDB.QueryContext(ctx,
-		`SELECT id, name, type, target, interval_secs, timeout_secs, settings, config_revision
+		`SELECT id, name, type, target, interval_secs, timeout_secs, settings, assertions, config_revision
 		 FROM monitors WHERE enabled=1 AND agent_enabled=1 AND type NOT IN ('heartbeat', 'manual', 'docker', 'command')
 		 AND `+agentMayCheck+`
 		 ORDER BY id`, agentID)
@@ -169,11 +160,14 @@ func (s *SQLiteStore) ListAgentJobs(ctx context.Context, agentID int64) ([]*Agen
 	var jobs []*AgentJob
 	for rows.Next() {
 		var j AgentJob
-		var settings string
-		if err := rows.Scan(&j.ID, &j.Name, &j.Type, &j.Target, &j.Interval, &j.Timeout, &settings, &j.ConfigRevision); err != nil {
+		var settings, assertions string
+		if err := rows.Scan(&j.ID, &j.Name, &j.Type, &j.Target, &j.Interval, &j.Timeout, &settings, &assertions, &j.ConfigRevision); err != nil {
 			return nil, err
 		}
 		settings, err = s.decryptSettings(settings)
+		if s.skipUnreadable(j.ID, err) {
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("decrypt settings: %w", err)
 		}
@@ -183,6 +177,7 @@ func (s *SQLiteStore) ListAgentJobs(ctx context.Context, agentID int64) ([]*Agen
 		if settings != "" && settings != "{}" {
 			j.Settings = sanitizeSettingsForAgent([]byte(settings))
 		}
+		j.Assertions = statusAssertions(assertions)
 		jobs = append(jobs, &j)
 	}
 	if err := rows.Err(); err != nil {
@@ -194,30 +189,38 @@ func (s *SQLiteStore) ListAgentJobs(ctx context.Context, agentID int64) ([]*Agen
 	return jobs, nil
 }
 
-// AgentMayCheckMonitor uses the same enabled/type/assignment/settings boundary
-// as ListAgentJobs. Result persistence must recheck assignment and revision.
-func (s *SQLiteStore) AgentMayCheckMonitor(ctx context.Context, agentID, monitorID int64) (bool, error) {
-	var settings string
-	err := s.readDB.QueryRowContext(ctx,
-		`SELECT settings FROM monitors WHERE id=? AND enabled=1 AND agent_enabled=1
-		 AND type NOT IN ('heartbeat','manual','docker','command') AND `+agentMayCheck,
-		monitorID, agentID).Scan(&settings)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
+// statusAssertions keeps the status_code conditions of an assertion set. The
+// others may compare against private values and do not concern the agent.
+func statusAssertions(raw string) json.RawMessage {
+	set, err := assertion.Parse([]byte(raw))
 	if err != nil {
-		return false, err
+		return nil
 	}
-	settings, err = s.decryptSettings(settings)
+	var groups []assertion.ConditionGroup
+	for _, group := range set.Groups {
+		var conditions []assertion.Assertion
+		for _, c := range group.Conditions {
+			if c.Type == "status_code" {
+				conditions = append(conditions, assertion.Assertion{Type: c.Type, Operator: c.Operator, Value: c.Value, Degraded: c.Degraded})
+			}
+		}
+		if len(conditions) > 0 {
+			groups = append(groups, assertion.ConditionGroup{Operator: group.Operator, Conditions: conditions})
+		}
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	out, err := json.Marshal(assertion.ConditionSet{Operator: set.Operator, Groups: groups})
 	if err != nil {
-		return false, fmt.Errorf("decrypt settings: %w", err)
+		return nil
 	}
-	return agentMayReceiveSettings(settings, true), nil
+	return out
 }
 
 // GetMonitorAgentIDs returns the agents monitorID is assigned to, in id order;
 // empty means no remote agent jobs.
-func (s *SQLiteStore) GetMonitorAgentIDs(ctx context.Context, monitorID int64, access ...MonitorAccess) ([]int64, error) {
+func (s *SQLStore) GetMonitorAgentIDs(ctx context.Context, monitorID int64, access ...MonitorAccess) ([]int64, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err
@@ -242,7 +245,7 @@ func (s *SQLiteStore) GetMonitorAgentIDs(ctx context.Context, monitorID int64, a
 
 // SetMonitorAgentIDs replaces the agent assignment of monitorID. An empty list
 // removes every remote agent job for this monitor.
-func (s *SQLiteStore) SetMonitorAgentIDs(ctx context.Context, monitorID int64, agentIDs []int64) error {
+func (s *SQLStore) SetMonitorAgentIDs(ctx context.Context, monitorID int64, agentIDs []int64) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

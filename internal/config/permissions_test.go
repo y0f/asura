@@ -43,7 +43,7 @@ func TestPermissionRegistry(t *testing.T) {
 		}
 		seen[scope] = true
 		key := &APIKeyConfig{Name: "scope", Hash: "synthetic", Permissions: []string{scope}}
-		if err := validateAPIKeys([]APIKeyConfig{*key}); err != nil {
+		if err := validateRolesAndAPIKeys(nil, []APIKeyConfig{*key}); err != nil {
 			t.Errorf("registered scope rejected: %s: %v", scope, err)
 		}
 		permissions := key.PermissionMap()
@@ -57,7 +57,7 @@ func TestPermissionRegistry(t *testing.T) {
 		}
 	}
 	for _, scope := range []string{"monitors.*", "unknown.read", "monitors.updtae"} {
-		if err := validateAPIKeys([]APIKeyConfig{{Name: "invalid", Hash: "synthetic", Permissions: []string{scope}}}); err == nil {
+		if err := validateRolesAndAPIKeys(nil, []APIKeyConfig{{Name: "invalid", Hash: "synthetic", Permissions: []string{scope}}}); err == nil {
 			t.Errorf("unknown scope accepted: %s", scope)
 		}
 	}
@@ -73,7 +73,7 @@ func TestPermissionIntersectionAndLegacyReadonly(t *testing.T) {
 		t.Fatal("explicit clone plus source read rejected")
 	}
 	keys := []APIKeyConfig{{Name: "legacy", Hash: "synthetic", Role: "readonly"}}
-	if err := validateAPIKeys(keys); err != nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err != nil {
 		t.Fatal(err)
 	}
 	if !keys[0].HasPermission("agents.read") || keys[0].HasPermission("subscribers.read") || keys[0].HasPermission("monitors.create") {

@@ -1,11 +1,15 @@
 package server
 
 import (
+	"io/fs"
 	"log/slog"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/y0f/asura/v4/internal/validate"
+	webfs "github.com/y0f/asura/v4/web"
 )
 
 func TestEventBrokerSubscribeUnsubscribe(t *testing.T) {
@@ -16,23 +20,23 @@ func TestEventBrokerSubscribeUnsubscribe(t *testing.T) {
 	if c1 == nil {
 		t.Fatal("expected non-nil client")
 	}
-	if broker.ClientCount() != 1 {
-		t.Fatalf("expected 1 client, got %d", broker.ClientCount())
+	if broker.clientCount() != 1 {
+		t.Fatalf("expected 1 client, got %d", broker.clientCount())
 	}
 
 	c2 := broker.Subscribe()
-	if broker.ClientCount() != 2 {
-		t.Fatalf("expected 2 clients, got %d", broker.ClientCount())
+	if broker.clientCount() != 2 {
+		t.Fatalf("expected 2 clients, got %d", broker.clientCount())
 	}
 
 	broker.Unsubscribe(c1)
-	if broker.ClientCount() != 1 {
-		t.Fatalf("expected 1 client after unsubscribe, got %d", broker.ClientCount())
+	if broker.clientCount() != 1 {
+		t.Fatalf("expected 1 client after unsubscribe, got %d", broker.clientCount())
 	}
 
 	broker.Unsubscribe(c2)
-	if broker.ClientCount() != 0 {
-		t.Fatalf("expected 0 clients, got %d", broker.ClientCount())
+	if broker.clientCount() != 0 {
+		t.Fatalf("expected 0 clients, got %d", broker.clientCount())
 	}
 }
 
@@ -81,8 +85,8 @@ func TestEventBrokerMaxClients(t *testing.T) {
 		clients = append(clients, c)
 	}
 
-	if broker.ClientCount() != maxSSEClients {
-		t.Fatalf("expected %d clients, got %d", maxSSEClients, broker.ClientCount())
+	if broker.clientCount() != maxSSEClients {
+		t.Fatalf("expected %d clients, got %d", maxSSEClients, broker.clientCount())
 	}
 
 	extra := broker.Subscribe()
@@ -127,4 +131,24 @@ done:
 	}
 
 	broker.Unsubscribe(c)
+}
+
+func (b *EventBroker) clientCount() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.clients)
+}
+
+// The page must listen for every event that the stream sends.
+func TestPagesListenForEveryEvent(t *testing.T) {
+	script, err := fs.ReadFile(webfs.FS, "static/sse-refresh.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range validate.NotificationEventTypes() {
+		sent, heard := SSEEvent{Type: event}.permission() != "", strings.Contains(string(script), "'"+event+"'")
+		if sent != heard {
+			t.Errorf("%s: sent %v, listened for %v", event, sent, heard)
+		}
+	}
 }

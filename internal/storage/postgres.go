@@ -22,8 +22,22 @@ var postgresSchema string
 //go:embed postgres_migration_41.sql
 var postgresMigration41 string
 
+//go:embed postgres_migration_42.sql
+var postgresMigration42 string
+
+// postgresMigrations upgrades released PostgreSQL schemas in order, ending at
+// postgresBaselineVersion. Append here and fold the change into
+// postgres_schema.sql; never edit an entry that has shipped.
+var postgresMigrations = []struct {
+	version int
+	sql     *string
+}{
+	{41, &postgresMigration41},
+	{42, &postgresMigration42},
+}
+
 const (
-	postgresBaselineVersion = 41
+	postgresBaselineVersion = 42
 	postgresLockNamespace   = 0x41535552 // ASUR, scoped to the connected database.
 	postgresRuntimeLock     = 1
 	postgresMigrationLock   = 2
@@ -39,7 +53,7 @@ func (err postgresSchemaVersionError) Error() string {
 
 func init() { postgresOpener = openPostgres }
 
-func openPostgres(ctx context.Context, options Options) (_ initializableStore, err error) {
+func openPostgres(ctx context.Context, options Options) (_ *SQLStore, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	config, err := pgx.ParseConfig(options.DSN)
@@ -62,18 +76,18 @@ func openPostgres(ctx context.Context, options Options) (_ initializableStore, e
 			stdlib.OptionBeforeConnect(owner.beforeConnect),
 			stdlib.OptionAfterConnect(owner.afterConnect))
 	}
-	writer := postgresDB(*config, writerOptions...)
+	writer := postgresDB(*config, true, writerOptions...)
 	writer.SetMaxOpenConns(1)
 	writer.SetMaxIdleConns(1)
 	// No idle/lifetime expiry: the sole writer session holds runtime ownership.
 	readConfig := config.Copy()
 	readConfig.RuntimeParams["default_transaction_read_only"] = "on"
-	reader := postgresDB(*readConfig)
+	reader := postgresDB(*readConfig, false)
 	reader.SetMaxOpenConns(options.MaxReadConns)
 	reader.SetMaxIdleConns(options.MaxReadConns)
 	store := &SQLStore{
 		readDB:  &sqlPool{DB: reader, dialect: postgresDialect},
-		writeDB: &sqlPool{DB: writer, dialect: postgresDialect},
+		writeDB: &sqlPool{DB: writer, dialect: postgresDialect, writer: true},
 	}
 	defer func() {
 		if err != nil {
@@ -93,7 +107,7 @@ func openPostgres(ctx context.Context, options Options) (_ initializableStore, e
 		return nil, postgresStartupError("initialize schema", err)
 	}
 	if options.RuntimeOwner {
-		observer := postgresDB(*readConfig)
+		observer := postgresDB(*readConfig, false)
 		observer.SetMaxOpenConns(1)
 		observer.SetMaxIdleConns(1)
 		store.beforeClose = observer.Close
@@ -146,54 +160,69 @@ func migratePostgres(ctx context.Context, db *sqlPool) error {
 	if err := tx.QueryRowContext(ctx, "SELECT to_regclass('public.schema_version') IS NOT NULL").Scan(&exists); err != nil {
 		return err
 	}
-	if !exists {
-		var occupied bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
-			SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace
-			UNION ALL SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace
-			UNION ALL SELECT 1 FROM pg_type WHERE typnamespace='public'::regnamespace
-		)`).Scan(&occupied); err != nil {
-			return err
-		}
-		if occupied {
-			return errPostgresDatabaseNotEmpty
-		}
-		if _, err := tx.ExecContext(ctx, postgresSchema); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_version (version) VALUES (?)", postgresBaselineVersion); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO meta (key,value) VALUES ('tokens_hashed','1')"); err != nil {
-			return err
-		}
+	if exists {
+		err = upgradePostgresSchema(ctx, tx)
 	} else {
-		var version, count int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(MAX(version),0) FROM schema_version").Scan(&count, &version); err != nil {
-			return err
-		}
-		if count != 1 || (version != 40 && version != postgresBaselineVersion) {
-			return postgresSchemaVersionError{version: version}
-		}
-		if version == 40 {
-			// The runtime owner already holds this key on this same writer
-			// session. A maintenance CLI must not upgrade beneath another owner.
-			var canMigrate bool
-			if err := tx.QueryRowContext(ctx, "SELECT pg_try_advisory_xact_lock(?,?)", postgresLockNamespace, postgresRuntimeLock).Scan(&canMigrate); err != nil {
-				return err
-			}
-			if !canMigrate {
-				return ErrDatabaseOwned
-			}
-			if _, err := tx.ExecContext(ctx, postgresMigration41); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, "UPDATE schema_version SET version=?", postgresBaselineVersion); err != nil {
-				return err
-			}
-		}
+		err = createPostgresSchema(ctx, tx)
+	}
+	if err != nil {
+		return err
 	}
 	return tx.Commit()
+}
+
+func createPostgresSchema(ctx context.Context, tx *sqlTransaction) error {
+	var occupied bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace
+		UNION ALL SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace
+		UNION ALL SELECT 1 FROM pg_type WHERE typnamespace='public'::regnamespace
+	)`).Scan(&occupied); err != nil {
+		return err
+	}
+	if occupied {
+		return errPostgresDatabaseNotEmpty
+	}
+	if _, err := tx.ExecContext(ctx, postgresSchema); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO schema_version (version) VALUES (?)", postgresBaselineVersion); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO meta (key,value) VALUES ('tokens_hashed','1')")
+	return err
+}
+
+// upgradePostgresSchema applies every pending migration in the caller's
+// transaction, so an interrupted upgrade leaves the previous schema intact.
+func upgradePostgresSchema(ctx context.Context, tx *sqlTransaction) error {
+	var version, count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(MAX(version),0) FROM schema_version").Scan(&count, &version); err != nil {
+		return err
+	}
+	oldest := postgresMigrations[0].version - 1
+	if count != 1 || version < oldest || version > postgresBaselineVersion {
+		return postgresSchemaVersionError{version: version}
+	}
+	if version == postgresBaselineVersion {
+		return nil
+	}
+	// The runtime owner already holds this key on this same writer
+	// session. A maintenance CLI must not upgrade beneath another owner.
+	var canMigrate bool
+	if err := tx.QueryRowContext(ctx, "SELECT pg_try_advisory_xact_lock(?,?)", postgresLockNamespace, postgresRuntimeLock).Scan(&canMigrate); err != nil {
+		return err
+	}
+	if !canMigrate {
+		return ErrDatabaseOwned
+	}
+	for _, migration := range postgresMigrations[version-oldest:] {
+		if _, err := tx.ExecContext(ctx, *migration.sql); err != nil {
+			return fmt.Errorf("migration %d: %w", migration.version, err)
+		}
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE schema_version SET version=?", postgresBaselineVersion)
+	return err
 }
 
 type postgresOwnership struct {

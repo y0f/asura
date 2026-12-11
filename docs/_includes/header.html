@@ -1,0 +1,11 @@
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <nav aria-label="Main navigation">
+        <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/favicon.svg' | relative_url }}" alt="" width="24" height="24">Asura</a>
+        <div class="site-links">
+          <a href="{{ '/getting-started.html' | relative_url }}"{% if page.url != '/api.html' %} aria-current="true"{% endif %}>Docs</a>
+          <a href="{{ '/api.html' | relative_url }}"{% if page.url == '/api.html' %} aria-current="page"{% endif %}>API</a>
+          <a href="https://github.com/y0f/asura">GitHub</a>
+        </div>
+      </nav>
+    </header>

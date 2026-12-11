@@ -1,147 +1,126 @@
 package web
 
 import (
-	"database/sql"
+	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
 func (h *Handler) EscalationPolicies(w http.ResponseWriter, r *http.Request) {
+	h.renderEscalationPolicies(w, r, nil, views.Rejection{})
+}
+
+// renderEscalationPolicies lists the policies. A draft is a rejected
+// submission, shown again in the form with the reason.
+func (h *Handler) renderEscalationPolicies(w http.ResponseWriter, r *http.Request, draft *storage.EscalationPolicy, rejected views.Rejection) {
 	policies, err := h.store.ListEscalationPolicies(r.Context())
 	if err != nil {
-		h.logger.Error("web: list escalation policies", "error", err)
-		http.Error(w, "Failed to load escalation policies", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load escalation policies")
 		return
 	}
-
-	var channels []*storage.NotificationChannel
-	if httputil.GetAPIKey(r.Context()).HasPermission("notifications.read") {
-		channels, err = h.store.ListNotificationChannels(r.Context())
-		if err != nil {
-			h.logger.Error("web: escalation channel choices", "error", err)
-			http.Error(w, "Failed to load notification channels", http.StatusInternalServerError)
-			return
-		}
+	channels, err := h.readableChannels(r)
+	if err != nil {
+		h.failRead(w, r, err, "failed to load notification channels")
+		return
 	}
-
-	lp := h.newLayoutParams(r, "Escalation Policies", "escalation-policies")
 	h.renderComponent(w, r, views.EscalationPolicyListPage(views.EscalationPolicyListParams{
-		LayoutParams: lp,
+		LayoutParams: h.newLayoutParams(w, r, "Escalation policies", "escalation-policies"),
 		Policies:     policies,
 		Channels:     channels,
+		Draft:        draft,
+		Rejection:    rejected,
 	}))
 }
 
 func (h *Handler) EscalationPolicyCreate(w http.ResponseWriter, r *http.Request) {
-	h.saveEscalationPolicy(w, r, 0)
+	input, err := parseEscalationPolicyForm(r)
+	if err == nil {
+		_, err = h.app.Escalations.Create(r.Context(), actor(r), input)
+	}
+	if err != nil {
+		h.rejectPolicy(w, r, 0, input, err)
+		return
+	}
+	h.done(w, r, "Escalation policy created", "/escalation-policies")
 }
 
 func (h *Handler) EscalationPolicyUpdate(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		http.Error(w, "Invalid policy ID", http.StatusBadRequest)
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
-	h.saveEscalationPolicy(w, r, id)
-}
-
-func (h *Handler) saveEscalationPolicy(w http.ResponseWriter, r *http.Request, id int64) {
 	input, err := parseEscalationPolicyForm(r)
+	if err == nil {
+		_, err = h.app.Escalations.Update(r.Context(), actor(r), id, input)
+	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		h.rejectPolicy(w, r, id, input, err)
 		return
 	}
-	key := httputil.GetAPIKey(r.Context())
-	saved, err := h.store.SaveEscalationPolicy(r.Context(), id, func(current *storage.EscalationPolicy) (*storage.EscalationPolicy, error) {
-		return input.Apply(current, key.HasPermission("notifications.read"))
-	})
-	if err != nil {
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			http.NotFound(w, r)
-		case errors.Is(err, httputil.ErrEscalationChannelPermission):
-			http.Error(w, err.Error(), http.StatusForbidden)
-		case errors.Is(err, httputil.ErrInvalidEscalationPolicy), errors.Is(err, storage.ErrInvalidEscalationChannels):
-			http.Error(w, err.Error(), http.StatusBadRequest)
-		default:
-			h.logger.Error("web: save escalation policy", "error", err)
-			http.Error(w, "Failed to save escalation policy", http.StatusInternalServerError)
-		}
-		return
-	}
-	if id == 0 {
-		h.audit(r, "create", "escalation_policy", saved.ID, "")
-		h.setFlash(w, "Escalation policy created")
-	} else {
-		h.audit(r, "update", "escalation_policy", saved.ID, "")
-		h.setFlash(w, "Escalation policy updated")
-	}
-	h.escalationRedirect(w, r)
+	h.done(w, r, "Escalation policy updated", "/escalation-policies")
 }
 
 func (h *Handler) EscalationPolicyDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		http.Error(w, "Invalid policy ID", http.StatusBadRequest)
-		return
-	}
-	if err := h.store.DeleteEscalationPolicy(r.Context(), id); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		h.logger.Error("web: delete escalation policy", "error", err)
-		http.Error(w, "Failed to delete escalation policy", http.StatusInternalServerError)
-		return
-	}
-	h.audit(r, "delete", "escalation_policy", id, "")
-	h.setFlash(w, "Escalation policy deleted")
-	h.escalationRedirect(w, r)
+	h.remove(w, r, h.app.Escalations.Delete, "Escalation policy deleted", "/escalation-policies")
 }
 
-func (h *Handler) escalationRedirect(w http.ResponseWriter, r *http.Request) {
-	lp := h.newLayoutParams(r, "", "")
-	if lp.Can("escalation_policies.read") {
-		h.redirect(w, r, "/escalation-policies")
+// rejectPolicy shows an invalid submission again, so that it can be corrected.
+func (h *Handler) rejectPolicy(w http.ResponseWriter, r *http.Request, id int64, input app.EscalationPolicyInput, err error) {
+	if input.Name == nil || !h.correctable(r, "/escalation-policies", err) {
+		h.fail(w, r, err)
 		return
 	}
-	lp.BasePath = ""
-	h.redirect(w, r, lp.HomePath())
+	draft := &storage.EscalationPolicy{
+		ID: id, Name: *input.Name, Description: *input.Description,
+		Enabled: *input.Enabled, Repeat: *input.Repeat,
+	}
+	if input.Steps != nil {
+		draft.Steps = *input.Steps
+	}
+	h.renderEscalationPolicies(w, r, draft, rejection(err))
 }
 
-func parseEscalationPolicyForm(r *http.Request) (httputil.EscalationPolicyInput, error) {
-	var input httputil.EscalationPolicyInput
-	if err := r.ParseForm(); err != nil {
-		return input, fmt.Errorf("invalid form")
+func parseEscalationPolicyForm(r *http.Request) (app.EscalationPolicyInput, error) {
+	var input app.EscalationPolicyInput
+	if err := parseForm(r); err != nil {
+		return input, err
 	}
 	name, description := r.FormValue("name"), r.FormValue("description")
 	enabled, repeat := r.FormValue("enabled") == "on", r.FormValue("repeat") == "on"
 	input.Name, input.Description, input.Enabled, input.Repeat = &name, &description, &enabled, &repeat
-	delays, channels := r.Form["step_delay_minutes[]"], r.Form["step_channels[]"]
-	if r.Form.Has("steps_present") || r.Form.Has("step_delay_minutes[]") || r.Form.Has("step_channels[]") {
-		if len(delays) != len(channels) {
-			return input, fmt.Errorf("each escalation step must include a delay and channel selection")
-		}
-		steps := make([]*storage.EscalationPolicyStep, len(delays))
-		for i, value := range delays {
-			delay, err := strconv.Atoi(value)
-			if err != nil {
-				return input, fmt.Errorf("step %d has an invalid delay", i+1)
-			}
-			var ids []int64
-			if err := json.Unmarshal([]byte(channels[i]), &ids); err != nil {
-				return input, fmt.Errorf("step %d has invalid channel IDs", i+1)
-			}
-			steps[i] = &storage.EscalationPolicyStep{DelayMinutes: delay, NotificationChannelIDs: ids}
-		}
-		input.Steps = &steps
+	steps, err := escalationStepsForm(r)
+	input.Steps = steps
+	return input, err
+}
+
+// escalationStepsForm returns nil when the form has no step editor. It also
+// returns the steps it rejects.
+func escalationStepsForm(r *http.Request) (*[]*storage.EscalationPolicyStep, error) {
+	if !r.Form.Has("steps_present") && !r.Form.Has("step_delay_minutes[]") && !r.Form.Has("step_channels[]") {
+		return nil, nil
 	}
-	return input, nil
+	delays, channels := r.Form["step_delay_minutes[]"], r.Form["step_channels[]"]
+	if len(delays) != len(channels) {
+		return nil, app.InvalidInput("each escalation step must include a delay and channel selection")
+	}
+	steps := make([]*storage.EscalationPolicyStep, len(delays))
+	var rejected error
+	for i, value := range delays {
+		delay, err := strconv.Atoi(value)
+		if err != nil {
+			rejected = cmp.Or(rejected, app.InvalidInput(fmt.Sprintf("enter how many minutes step %d waits", i+1)))
+		}
+		ids := []int64{}
+		if err := json.Unmarshal([]byte(channels[i]), &ids); err != nil {
+			rejected = cmp.Or(rejected, app.InvalidInput(fmt.Sprintf("step %d has invalid channel IDs", i+1)))
+		}
+		steps[i] = &storage.EscalationPolicyStep{DelayMinutes: delay, NotificationChannelIDs: ids}
+	}
+	return &steps, rejected
 }

@@ -12,15 +12,6 @@ type ResponseTimeSummary struct {
 	P50, P95, P99 float64
 }
 
-func (s *SQLiteStore) GetResponseTimeSummary(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) (*ResponseTimeSummary, error) {
-	reader, release, err := s.monitorReader(ctx, monitorID, access...)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	return responseTimeSummaryQuery(ctx, reader, monitorID, from, to)
-}
-
 func responseTimeSummaryQuery(ctx context.Context, reader monitorReadQuery, monitorID int64, from, to time.Time) (*ResponseTimeSummary, error) {
 	result := &ResponseTimeSummary{}
 	sampled, err := sampledMonitor(ctx, reader, monitorID)

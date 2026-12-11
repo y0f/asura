@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 )
 
 // Notification routing includes the credential's server, account and recipients.
@@ -37,7 +38,7 @@ func MergeNotificationSecrets(kind string, submitted, old json.RawMessage, clear
 	}
 	changed := false
 	for _, field := range notificationDestinations[kind] {
-		if !reflect.DeepEqual(previous[field], next[field]) {
+		if !reflect.DeepEqual(destinationValue(kind, field, previous), destinationValue(kind, field, next)) {
 			changed = true
 			break
 		}
@@ -57,4 +58,49 @@ func MergeNotificationSecrets(kind string, submitted, old json.RawMessage, clear
 		}
 	}
 	return merged, nil
+}
+
+// destinationValue is a field as its sender reads it, so that filling in a
+// default is not a change of destination.
+func destinationValue(kind, field string, settings map[string]any) any {
+	value := settings[field]
+	switch list := value.(type) {
+	case string:
+		if list == "" {
+			value = nil
+		}
+	case []any:
+		if len(list) == 0 {
+			value = nil
+		}
+	}
+	switch kind + "." + field {
+	case "email.tls_mode":
+		if value == nil {
+			return "starttls"
+		}
+	case "email.port":
+		if value == nil || value == json.Number("0") {
+			return emailPort(destinationValue(kind, "tls_mode", settings))
+		}
+	case "opsgenie.region":
+		if value == nil {
+			return "us"
+		}
+	case "matrix.homeserver", "gotify.server_url":
+		if address, ok := value.(string); ok {
+			return strings.TrimRight(address, "/")
+		}
+	}
+	return value
+}
+
+func emailPort(tlsMode any) json.Number {
+	switch tlsMode {
+	case "smtps":
+		return "465"
+	case "none":
+		return "25"
+	}
+	return "587"
 }

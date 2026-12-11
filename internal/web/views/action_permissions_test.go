@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
-	"github.com/y0f/asura/v3/internal/sla"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/sla"
+	"github.com/y0f/asura/v4/internal/storage"
 	"golang.org/x/net/html"
 )
 
@@ -39,28 +39,28 @@ func TestGlobalActionsUseIndependentGrants(t *testing.T) {
 	}{
 		{"agents", func(p LayoutParams) templ.Component {
 			return AgentListPage(AgentListParams{LayoutParams: p, Agents: []*storage.Agent{{ID: 1, Name: "Agent"}}})
-		}, []action{{"create", "New agent"}, {"delete", "Delete"}}},
+		}, []action{{"create", "New agent"}, {"delete", "Delete Agent"}}},
 		{"groups", func(p LayoutParams) templ.Component {
 			return GroupListPage(GroupListParams{LayoutParams: p, Groups: []*storage.MonitorGroup{{ID: 1, Name: "Group"}}})
-		}, []action{{"create", "New group"}, {"update", "Edit Group"}, {"delete", "Delete"}}},
+		}, []action{{"create", "New group"}, {"update", "Edit Group"}, {"delete", "Delete Group"}}},
 		{"tags", func(p LayoutParams) templ.Component {
 			return TagListPage(TagListParams{LayoutParams: p, Tags: []*storage.Tag{{ID: 1, Name: "Tag"}}})
-		}, []action{{"create", "New tag"}, {"update", "Edit Tag"}, {"delete", "Delete"}}},
+		}, []action{{"create", "New tag"}, {"update", "Edit Tag"}, {"delete", "Delete Tag"}}},
 		{"proxies", func(p LayoutParams) templ.Component {
 			return ProxyListPage(ProxyListParams{LayoutParams: p, Proxies: []*storage.Proxy{{ID: 1, Name: "Proxy"}}})
-		}, []action{{"create", "New proxy"}, {"update", "Edit Proxy"}, {"delete", "Delete"}}},
+		}, []action{{"create", "New proxy"}, {"update", "Edit Proxy"}, {"delete", "Delete Proxy"}}},
 		{"status_pages", func(p LayoutParams) templ.Component {
 			return StatusPageListPage(StatusPageListParams{LayoutParams: p, Pages: []*storage.StatusPage{{ID: 1, Title: "Status"}}})
-		}, []action{{"create", "New status page"}, {"update", "Edit"}, {"delete", "Delete"}}},
+		}, []action{{"create", "New status page"}, {"update", "Edit Status"}, {"delete", "Delete Status"}}},
 		{"notifications", func(p LayoutParams) templ.Component {
 			return NotificationListPage(NotificationListParams{LayoutParams: p, Channels: []*storage.NotificationChannel{{ID: 1, Name: "Channel", Type: "webhook"}}})
-		}, []action{{"create", "New channel"}, {"update", "Edit"}, {"test", "Send test"}, {"delete", "Delete"}}},
+		}, []action{{"create", "New channel"}, {"update", "Edit Channel"}, {"test", "Send test to Channel"}, {"delete", "Delete Channel"}}},
 		{"escalation_policies", func(p LayoutParams) templ.Component {
 			return EscalationPolicyListPage(EscalationPolicyListParams{LayoutParams: p, Policies: []*storage.EscalationPolicy{{ID: 1, Name: "Policy"}}})
-		}, []action{{"create", "New policy"}, {"update", "Edit Policy"}, {"delete", "Delete"}}},
+		}, []action{{"create", "New policy"}, {"update", "Edit Policy"}, {"delete", "Delete Policy"}}},
 		{"on_call", func(p LayoutParams) templ.Component {
 			return OnCallListPage(OnCallListParams{LayoutParams: p, Rotations: []*storage.OnCallRotation{{ID: 1, Name: "Rotation"}}})
-		}, []action{{"create", "New rotation"}, {"override", "Override"}, {"delete", "Delete"}}},
+		}, []action{{"create", "New rotation"}, {"override", "Override for Rotation"}, {"delete", "Delete Rotation"}}},
 	}
 	for _, tc := range tests {
 		for _, grant := range append([]action{{scope: "read"}}, tc.actions...) {
@@ -104,12 +104,12 @@ func TestOnCallAssignmentNeedsChannelReadButClearingDoesNot(t *testing.T) {
 		Channels:     []*storage.NotificationChannel{{ID: 7, Name: "hidden-channel"}},
 	}
 	doc := render(t, OnCallListPage(p))
-	if namedControl(doc, "New rotation") || namedControl(doc, "Override") || !namedControl(doc, "Clear override") || strings.Contains(textOf(doc), "hidden-channel") {
+	if namedControl(doc, "New rotation") || namedControl(doc, "Override for Primary") || !namedControl(doc, "Clear override for Primary") || strings.Contains(textOf(doc), "hidden-channel") {
 		t.Fatal("channel assignment/name leaked, or clearing was hidden")
 	}
 	p.Perms["notifications.read"] = true
 	doc = render(t, OnCallListPage(p))
-	if !namedControl(doc, "New rotation") || !namedControl(doc, "Override") || !strings.Contains(textOf(doc), "hidden-channel") {
+	if !namedControl(doc, "New rotation") || !namedControl(doc, "Override for Primary") || !strings.Contains(textOf(doc), "hidden-channel") {
 		t.Fatal("authorized channel assignment is unavailable")
 	}
 }

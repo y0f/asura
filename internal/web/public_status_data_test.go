@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type publicReadStore struct {
@@ -44,7 +44,7 @@ func TestPublicStatusMissingDataAndReadErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrapped := &publicReadStore{Store: store}
-	h.store = wrapped
+	h.useStore(wrapped)
 	w := httptest.NewRecorder()
 	h.StatusPageByID(w, httptest.NewRequest("GET", "/services", nil), sp.ID)
 	body := w.Body.String()

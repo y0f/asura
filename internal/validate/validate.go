@@ -6,19 +6,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
-	"github.com/y0f/asura/v3/internal/cron"
+	"github.com/y0f/asura/v4/internal/cron"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 var ValidMonitorTypes = map[string]bool{
@@ -52,18 +55,29 @@ func NotificationEventTypes() []string {
 	}
 }
 
+// MaxName is the most characters a monitor's name may have.
+const MaxName = 255
+
+// longer reports whether s has more than limit characters.
+func longer(s string, limit int) bool {
+	return utf8.RuneCountInString(s) > limit
+}
+
 func ValidateEscalationPolicy(ep *storage.EscalationPolicy) error {
 	if ep == nil || strings.TrimSpace(ep.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if len(ep.Name) > 255 {
+	if longer(ep.Name, 255) {
 		return fmt.Errorf("name must be at most 255 characters")
 	}
-	if len(ep.Description) > 5000 {
+	if longer(ep.Description, 5000) {
 		return fmt.Errorf("description must be at most 5000 characters")
 	}
 	if len(ep.Steps) == 0 {
 		return fmt.Errorf("at least one step is required")
+	}
+	if len(ep.Steps) > 1000 {
+		return fmt.Errorf("at most 1000 steps are allowed")
 	}
 	for i, step := range ep.Steps {
 		if step == nil {
@@ -90,10 +104,10 @@ func ValidateMonitor(m *storage.Monitor) error {
 	if strings.TrimSpace(m.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if len(m.Name) > 255 {
+	if longer(m.Name, MaxName) {
 		return fmt.Errorf("name must be at most 255 characters")
 	}
-	if len(m.Description) > 5000 {
+	if longer(m.Description, 5000) {
 		return fmt.Errorf("description must be at most 5000 characters")
 	}
 	if !ValidMonitorTypes[m.Type] {
@@ -108,7 +122,7 @@ func ValidateMonitor(m *storage.Monitor) error {
 	if strings.TrimSpace(m.Target) == "" {
 		return fmt.Errorf("target is required")
 	}
-	if len(m.Target) > 2048 {
+	if longer(m.Target, 2048) {
 		return fmt.Errorf("target must be at most 2048 characters")
 	}
 	return validateMonitorLimits(m)
@@ -182,19 +196,19 @@ func validateHTTPSettings(m *storage.Monitor) error {
 		if s.OAuth2ClientID == "" {
 			return fmt.Errorf("oauth2 client ID is required")
 		}
-		if len(s.OAuth2ClientID) > 1024 {
+		if longer(s.OAuth2ClientID, 1024) {
 			return fmt.Errorf("oauth2 client ID must be at most 1024 characters")
 		}
 		if s.OAuth2ClientSecret == "" {
 			return fmt.Errorf("oauth2 client secret is required")
 		}
-		if len(s.OAuth2ClientSecret) > 4096 {
+		if longer(s.OAuth2ClientSecret, 4096) {
 			return fmt.Errorf("oauth2 client secret must be at most 4096 characters")
 		}
-		if len(s.OAuth2Scopes) > 1024 {
+		if longer(s.OAuth2Scopes, 1024) {
 			return fmt.Errorf("oauth2 scopes must be at most 1024 characters")
 		}
-		if len(s.OAuth2Audience) > 1024 {
+		if longer(s.OAuth2Audience, 1024) {
 			return fmt.Errorf("oauth2 audience must be at most 1024 characters")
 		}
 	}
@@ -248,7 +262,7 @@ func ValidateNotificationChannel(ch *storage.NotificationChannel) error {
 	if strings.TrimSpace(ch.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if len(ch.Name) > 255 {
+	if longer(ch.Name, 255) {
 		return fmt.Errorf("name must be at most 255 characters")
 	}
 	if !_validNotificationTypes[ch.Type] {
@@ -271,7 +285,7 @@ func ValidateTag(t *storage.Tag) error {
 	if strings.TrimSpace(t.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if len(t.Name) > 50 {
+	if longer(t.Name, 50) {
 		return fmt.Errorf("name must be at most 50 characters")
 	}
 	if t.Color == "" {
@@ -288,7 +302,7 @@ func ValidateMonitorTags(tags []storage.MonitorTag) error {
 		return fmt.Errorf("at most 20 tags allowed")
 	}
 	for _, t := range tags {
-		if len(t.Value) > 50 {
+		if longer(t.Value, 50) {
 			return fmt.Errorf("tag value must be at most 50 characters")
 		}
 	}
@@ -299,61 +313,100 @@ func ValidateMonitorGroup(g *storage.MonitorGroup) error {
 	if strings.TrimSpace(g.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if len(g.Name) > 255 {
+	if longer(g.Name, 255) {
 		return fmt.Errorf("name must be at most 255 characters")
+	}
+	if g.SortOrder < 0 {
+		return fmt.Errorf("sort_order must be nonnegative")
 	}
 	return nil
 }
 
-func ValidateStatusPage(sp *storage.StatusPage) error {
+// ValidateStatusPage checks the page and cleans its branding. Branding that
+// saved holds already may be longer than the limit, which it was not checked
+// against after cleaning; saved is nil for a new page.
+func ValidateStatusPage(sp, saved *storage.StatusPage) error {
 	if strings.TrimSpace(sp.Title) == "" {
 		return fmt.Errorf("title is required")
 	}
-	if len(sp.Title) > 200 {
+	if longer(sp.Title, 200) {
 		return fmt.Errorf("title must be at most 200 characters")
 	}
 	if strings.TrimSpace(sp.Slug) == "" {
 		return fmt.Errorf("slug is required")
 	}
-	sp.Slug = ValidateSlug(sp.Slug)
-	if len(sp.Description) > 1000 {
+	slug, err := ValidateSlug(sp.Slug)
+	if err != nil {
+		return err
+	}
+	sp.Slug = slug
+	if longer(sp.Description, 1000) {
 		return fmt.Errorf("description must be at most 1000 characters")
-	}
-	sp.CustomCSS = sanitizeCSS(sp.CustomCSS)
-	if len(sp.LogoURL) > 2048 {
-		return fmt.Errorf("logo_url must be at most 2048 characters")
-	}
-	if len(sp.FaviconURL) > 2048 {
-		return fmt.Errorf("favicon_url must be at most 2048 characters")
-	}
-	var imageErr error
-	sp.LogoURL, _, imageErr = StatusPageImageURL(sp.LogoURL)
-	if imageErr != nil {
-		return fmt.Errorf("logo_url: %w", imageErr)
-	}
-	sp.FaviconURL, _, imageErr = StatusPageImageURL(sp.FaviconURL)
-	if imageErr != nil {
-		return fmt.Errorf("favicon_url: %w", imageErr)
 	}
 	if sp.SortOrder < 0 {
 		return fmt.Errorf("sort_order must be nonnegative")
 	}
-	if len(sp.CustomHeaderHTML) > 5000 {
-		return fmt.Errorf("custom_header_html must be at most 5000 characters")
+	if saved == nil {
+		saved = &storage.StatusPage{}
 	}
-	sp.CustomHeaderHTML = sanitizeHTML(sp.CustomHeaderHTML)
-	if len(sp.AnalyticsScript) > 5000 {
-		return fmt.Errorf("analytics_script must be at most 5000 characters")
+	return cleanBranding(sp, saved)
+}
+
+// maxCleaningGrowth bounds what cleaning can make of a value: at worst one
+// character of an image URL becomes twelve.
+const maxCleaningGrowth = 12
+
+func cleanBranding(sp, saved *storage.StatusPage) error {
+	for _, field := range []struct {
+		name  string
+		value *string
+		saved string
+		limit int
+		clean func(string) (string, error)
+	}{
+		{"custom_css", &sp.CustomCSS, saved.CustomCSS, 10000, always(sanitizeCSS)},
+		{"logo_url", &sp.LogoURL, saved.LogoURL, 2048, cleanImageURL},
+		{"favicon_url", &sp.FaviconURL, saved.FaviconURL, 2048, cleanImageURL},
+		{"custom_header_html", &sp.CustomHeaderHTML, saved.CustomHeaderHTML, 5000, always(sanitizeHTML)},
+		{"analytics_script", &sp.AnalyticsScript, saved.AnalyticsScript, 5000, always(sanitizeAnalyticsScript)},
+	} {
+		raw := *field.value
+		value, err := field.clean(raw)
+		if err != nil {
+			return fmt.Errorf("%s: %w", field.name, err)
+		}
+		limit := field.limit
+		if sameText(raw, field.saved) {
+			limit *= maxCleaningGrowth
+		}
+		if longer(raw, limit) || longer(value, limit) {
+			return fmt.Errorf("%s must be at most %d characters, including what cleaning it adds", field.name, field.limit)
+		}
+		*field.value = value
 	}
-	sp.AnalyticsScript = sanitizeAnalyticsScript(sp.AnalyticsScript)
 	return nil
+}
+
+// sameText ignores what a browser changes in text it submits.
+func sameText(a, b string) bool {
+	plain := func(text string) string { return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n")) }
+	return plain(a) == plain(b)
+}
+
+func always(clean func(string) string) func(string) (string, error) {
+	return func(value string) (string, error) { return clean(value), nil }
+}
+
+func cleanImageURL(raw string) (string, error) {
+	value, _, err := StatusPageImageURL(raw)
+	return value, err
 }
 
 func ValidateProxy(p *storage.Proxy) error {
 	if strings.TrimSpace(p.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if len(p.Name) > 255 {
+	if longer(p.Name, 255) {
 		return fmt.Errorf("name must be at most 255 characters")
 	}
 	if p.Protocol != "http" && p.Protocol != "socks5" {
@@ -362,14 +415,49 @@ func ValidateProxy(p *storage.Proxy) error {
 	if strings.TrimSpace(p.Host) == "" {
 		return fmt.Errorf("host is required")
 	}
-	if len(p.Host) > 255 {
+	if longer(p.Host, 255) {
 		return fmt.Errorf("host must be at most 255 characters")
+	}
+	if !validProxyHost(p.Host) {
+		return fmt.Errorf("host must be a host name or IP address, without a scheme, port or path")
 	}
 	if p.Port < 1 || p.Port > 65535 {
 		return fmt.Errorf("port must be between 1 and 65535")
 	}
-	if len(p.AuthUser) > 1024 || len(p.AuthPass) > 16384 {
+	if longer(p.AuthUser, 1024) || longer(p.AuthPass, 16384) {
 		return fmt.Errorf("proxy credentials exceed the supported length")
+	}
+	return nil
+}
+
+func validProxyHost(host string) bool {
+	if address := strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"); net.ParseIP(address) != nil {
+		return true
+	}
+	return !strings.ContainsFunc(host, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-._", r)
+	})
+}
+
+func ValidateAgent(a *storage.Agent) error {
+	if strings.TrimSpace(a.Name) == "" {
+		return fmt.Errorf("name is required")
+	}
+	if longer(a.Name, 255) {
+		return fmt.Errorf("name must be at most 255 characters")
+	}
+	if longer(a.Location, 255) {
+		return fmt.Errorf("location must be at most 255 characters")
+	}
+	return nil
+}
+
+func ValidateOnCallRotation(r *storage.OnCallRotation) error {
+	if strings.TrimSpace(r.Name) == "" {
+		return fmt.Errorf("name is required")
+	}
+	if longer(r.Name, 255) {
+		return fmt.Errorf("name must be at most 255 characters")
 	}
 	return nil
 }
@@ -377,6 +465,12 @@ func ValidateProxy(p *storage.Proxy) error {
 func ValidateMaintenanceWindow(mw *storage.MaintenanceWindow) error {
 	if strings.TrimSpace(mw.Name) == "" {
 		return fmt.Errorf("name is required")
+	}
+	if longer(mw.Name, 255) {
+		return fmt.Errorf("name must be at most 255 characters")
+	}
+	if longer(mw.CronExpr, 255) {
+		return fmt.Errorf("cron_expr must be at most 255 characters")
 	}
 	seenIDs := make(map[int64]bool, len(mw.MonitorIDs))
 	for _, id := range mw.MonitorIDs {
@@ -423,24 +517,22 @@ var _reservedSlugs = map[string]bool{
 	"groups": true, "settings": true, "metrics": true, "events": true,
 	"proxies": true, "agents": true, "on-call": true, "tags": true,
 	"sla": true, "audit": true, "escalation-policies": true, "totp": true,
-	"status": true, "health": true, "badge": true,
+	"health": true, "badge": true,
 }
 
-func ValidateSlug(slug string) string {
+// ValidateSlug returns the canonical form of a status page slug.
+func ValidateSlug(slug string) (string, error) {
 	slug = strings.ToLower(strings.TrimSpace(slug))
-	if slug == "" {
-		return "status"
-	}
-	if len(slug) > 50 {
-		slug = slug[:50]
+	if longer(slug, 50) {
+		return "", fmt.Errorf("slug must be at most 50 characters")
 	}
 	if !_slugPattern.MatchString(slug) {
-		return "status"
+		return "", fmt.Errorf("slug must contain only lowercase letters, digits and hyphens, and start and end with a letter or digit")
 	}
 	if _reservedSlugs[slug] {
-		return "status"
+		return "", fmt.Errorf("slug %q is reserved", slug)
 	}
-	return slug
+	return slug, nil
 }
 
 var _safeCSSProperties = map[string]bool{
@@ -473,10 +565,6 @@ var _dangerousValuePattern = regexp.MustCompile(`(?i)(javascript|vbscript|expres
 var _cssCommentPattern = regexp.MustCompile(`/\*[\s\S]*?\*/`)
 
 func sanitizeCSS(css string) string {
-	if len(css) > 10000 {
-		css = css[:10000]
-	}
-
 	css = strings.ReplaceAll(css, "<", "")
 	css = strings.ReplaceAll(css, ">", "")
 	css = strings.ReplaceAll(css, "\\", "")
@@ -567,7 +655,7 @@ func sanitizeHTML(input string) string {
 			t := tokenizer.Token()
 			tag := t.DataAtom
 			if !_safeHTMLTags[tag] {
-				if tt == html.StartTagToken {
+				if tt == html.StartTagToken && !_voidHTMLTags[tag] {
 					skipDepth++
 				}
 				continue
@@ -621,7 +709,7 @@ func sanitizeHTML(input string) string {
 		case html.EndTagToken:
 			t := tokenizer.Token()
 			if !_safeHTMLTags[t.DataAtom] {
-				if skipDepth > 0 {
+				if skipDepth > 0 && !_voidHTMLTags[t.DataAtom] {
 					skipDepth--
 				}
 				continue
@@ -645,6 +733,13 @@ var _safeHTMLTags = map[atom.Atom]bool{
 	atom.Blockquote: true, atom.Code: true, atom.Pre: true,
 	atom.Table: true, atom.Thead: true, atom.Tbody: true, atom.Tr: true, atom.Th: true, atom.Td: true,
 	atom.Figure: true, atom.Figcaption: true,
+}
+
+// _voidHTMLTags have no content and no end tag, so a dropped one must not
+// drop what follows it.
+var _voidHTMLTags = map[atom.Atom]bool{
+	atom.Area: true, atom.Base: true, atom.Col: true, atom.Embed: true, atom.Input: true,
+	atom.Link: true, atom.Meta: true, atom.Param: true, atom.Source: true, atom.Track: true, atom.Wbr: true,
 }
 
 var _safeHTMLAttrs = map[string]bool{

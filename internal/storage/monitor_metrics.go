@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 var ErrNoMetricSamples = errors.New("no scheduled check samples available")
@@ -20,7 +20,7 @@ type MonitorSLASnapshot struct {
 // GetMonitorSLASnapshot binds the current monitor type, target, authority and
 // both uptime windows to one database snapshot. A zero rollingFrom skips the
 // second window for alert evaluation and monthly reports.
-func (s *SQLiteStore) GetMonitorSLASnapshot(ctx context.Context, id int64, from, to, rollingFrom time.Time, access ...MonitorAccess) (*MonitorSLASnapshot, error) {
+func (s *SQLStore) GetMonitorSLASnapshot(ctx context.Context, id int64, from, to, rollingFrom time.Time, access ...MonitorAccess) (*MonitorSLASnapshot, error) {
 	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -74,7 +74,7 @@ type MonitorMetricsSnapshot struct {
 
 // Read current type, authority and observations from one snapshot, without
 // loading target credentials or combining raw counts with retained rollup rates.
-func (s *SQLiteStore) GetMonitorMetricsSnapshot(ctx context.Context, id int64, from, to time.Time, access ...MonitorAccess) (*MonitorMetricsSnapshot, error) {
+func (s *SQLStore) GetMonitorMetricsSnapshot(ctx context.Context, id int64, from, to time.Time, access ...MonitorAccess) (*MonitorMetricsSnapshot, error) {
 	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err

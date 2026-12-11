@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestSSHIdentificationPreamble(t *testing.T) {
@@ -25,6 +25,9 @@ func TestSSHIdentificationPreamble(t *testing.T) {
 		{"legal preamble", "up", "", []string{"Welcome to the server\r\n" + banner + "\r\n"}},
 		{"fragmented preamble", "up", "", []string{"Welcome", "\r\n\r\nSSH-2.0-", "fixture\r\n"}},
 		{"preamble fingerprint", "up", hex.EncodeToString(sum[:]), []string{"Welcome\r\n" + banner + "\r\n"}},
+		{"software version with a dash", "up", "", []string{"SSH-2.0-GitLab-SSHD\r\n"}},
+		{"software version with a dash and version", "up", "", []string{"SSH-2.0-Cisco-1.25\n"}},
+		{"software version with comments", "up", "", []string{"SSH-2.0-OpenSSH_9.6p1 Debian-4\r\n"}},
 		{"fingerprint mismatch", "down", "wrong", []string{banner + "\r\n"}},
 		{"missing identification", "down", "", []string{"Welcome\r\n"}},
 		{"unterminated identification", "down", "", []string{banner}},
@@ -70,7 +73,7 @@ func TestSSHIdentificationPreamble(t *testing.T) {
 			if err != nil || got.Status != tc.status {
 				t.Fatalf("result=%+v, error=%v; want %s", got, err, tc.status)
 			}
-			if tc.status == "up" && tc.name != "maximum identification" && got.Message != banner {
+			if strings.Contains(strings.Join(tc.parts, ""), banner) && tc.status == "up" && got.Message != banner {
 				t.Fatalf("identification=%q, want %q", got.Message, banner)
 			}
 		})

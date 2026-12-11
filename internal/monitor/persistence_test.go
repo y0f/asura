@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type checkFailureStore struct {
-	*storage.SQLiteStore
+	*storage.SQLStore
 	readError, writeError error
 	writes                int
 }
@@ -22,27 +22,27 @@ func (s *checkFailureStore) GetMonitorStatus(ctx context.Context, id int64) (*st
 	if s.readError != nil {
 		return nil, s.readError
 	}
-	return s.SQLiteStore.GetMonitorStatus(ctx, id)
+	return s.SQLStore.GetMonitorStatus(ctx, id)
 }
 
-func (s *checkFailureStore) RecordMonitorCheck(ctx context.Context, mon *storage.Monitor, result *storage.CheckResult, status *storage.MonitorStatus) error {
+func (s *checkFailureStore) RecordMonitorCheck(ctx context.Context, mon *storage.Monitor, result *storage.CheckResult, status *storage.MonitorStatus, effects *storage.CheckEffects) error {
 	s.writes++
 	if s.writeError != nil {
 		return s.writeError
 	}
-	return s.SQLiteStore.RecordMonitorCheck(ctx, mon, result, status)
+	return s.SQLStore.RecordMonitorCheck(ctx, mon, result, status, effects)
 }
 
 func TestFailedCheckCommitDoesNotAdvanceState(t *testing.T) {
 	for _, source := range []string{"local", "agent"} {
 		t.Run(source, func(t *testing.T) {
-			s := &checkFailureStore{SQLiteStore: testStore(t)}
+			s := &checkFailureStore{SQLStore: testStore(t)}
 			logger := discardLogger()
 			p := NewPipeline(s, checker.NewRegistry(), incident.NewManager(s, logger), 1, false, logger)
 			m := createTestMonitor(t, s, &storage.Monitor{FailureThreshold: 2, AgentEnabled: true})
 			agentID := assignTestAgents(t, s, m, 1)[0]
 			ctx := context.Background()
-			if err := s.UpsertMonitorStatus(ctx, &storage.MonitorStatus{MonitorID: m.ID, ConfigRevision: m.ConfigRevision, Status: "pending", LastCertFingerprint: "previous", ObservationKind: storage.ObservationProbe}); err != nil {
+			if err := s.UpsertMonitorStatus(ctx, &storage.MonitorStatus{MonitorID: m.ID, ConfigRevision: m.ConfigRevision, Status: "pending", ObservationKind: storage.ObservationProbe}); err != nil {
 				t.Fatal(err)
 			}
 			now := time.Now()
@@ -77,8 +77,8 @@ func TestFailedCheckCommitDoesNotAdvanceState(t *testing.T) {
 			if err != nil || st.ConsecFails != 1 {
 				t.Fatalf("failed result counted or blocked retry: %+v %v", st, err)
 			}
-			if events := drainEvents(p); len(events) != 1 || countEvents(events, "cert.changed") != 1 {
-				t.Fatalf("first commit should notify only the certificate change: %v", events)
+			if events := drainEvents(p); len(events) != 0 {
+				t.Fatalf("first failure below the threshold notified: %v", events)
 			}
 			apply(now, false)
 			if events := drainEvents(p); countEvents(events, "incident.created") != 1 {
@@ -89,7 +89,7 @@ func TestFailedCheckCommitDoesNotAdvanceState(t *testing.T) {
 }
 
 func TestStatusReadErrorDoesNotInventDefaultState(t *testing.T) {
-	s := &checkFailureStore{SQLiteStore: testStore(t), readError: errors.New("injected read failure")}
+	s := &checkFailureStore{SQLStore: testStore(t), readError: errors.New("injected read failure")}
 	logger := discardLogger()
 	p := NewPipeline(s, checker.NewRegistry(), incident.NewManager(s, logger), 1, false, logger)
 	m := createTestMonitor(t, s, &storage.Monitor{AgentEnabled: true})

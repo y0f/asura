@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/pageauth"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/pageauth"
 )
 
 func TestStatusPagePasswordLegacyLoginAndSaltedResetAcrossAPIAndWeb(t *testing.T) {

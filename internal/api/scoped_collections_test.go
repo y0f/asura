@@ -4,21 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/api"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
-func collectionFixture(t *testing.T) (*api.Handler, storage.Store, []*storage.MonitorGroup, []*storage.Monitor) {
+func collectionFixture(t *testing.T) (*api.Handler, *storage.SQLStore, []*storage.MonitorGroup, []*storage.Monitor) {
 	t.Helper()
 	env := newTestEnv(t, nil, false, nil)
 	ctx := context.Background()
@@ -33,7 +31,7 @@ func collectionFixture(t *testing.T) (*api.Handler, storage.Store, []*storage.Mo
 			t.Fatal(err)
 		}
 	}
-	h := api.New(config.Defaults(), env.store, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h := newHandler(config.Defaults(), env.store, nil, nil)
 	return h, env.store, groups, monitors
 }
 

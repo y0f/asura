@@ -25,7 +25,7 @@ func TestOpenSQLiteInitializesEncryptionBeforeReturning(t *testing.T) {
 				t.Fatal(err)
 			}
 			var encoded string
-			if err := store.(*SQLiteStore).readDB.QueryRow("SELECT secret FROM totp_keys WHERE api_key_name='test'").Scan(&encoded); err != nil || !strings.HasPrefix(encoded, encPrefix) || strings.Contains(encoded, key.Secret) {
+			if err := store.readDB.QueryRow("SELECT secret FROM totp_keys WHERE api_key_name='test'").Scan(&encoded); err != nil || !strings.HasPrefix(encoded, encPrefix) || strings.Contains(encoded, key.Secret) {
 				store.Close()
 				t.Fatalf("Open returned before encryption was installed: %v", err)
 			}
@@ -90,7 +90,7 @@ func TestOpenSanitizesExistingRequestHistoryBeforeReturning(t *testing.T) {
 	}
 	defer store.Close()
 	var path, referer string
-	if err := store.(*SQLStore).readDB.QueryRow("SELECT path, referer FROM request_logs").Scan(&path, &referer); err != nil {
+	if err := store.readDB.QueryRow("SELECT path, referer FROM request_logs").Scan(&path, &referer); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(path, "legacy-private-token") || strings.Contains(referer, "legacy-private-token") {
@@ -99,9 +99,9 @@ func TestOpenSanitizesExistingRequestHistoryBeforeReturning(t *testing.T) {
 }
 
 type startupTestStore struct {
-	Store
 	events      []string
 	saltErr     error
+	verifyErr   error
 	finalizeErr error
 	privacyErr  error
 	closeErr    error
@@ -114,6 +114,21 @@ func (s *startupTestStore) EnsureKDFSalt(context.Context) ([]byte, error) {
 
 func (s *startupTestStore) SetEncryptor(*Encryptor) {
 	s.events = append(s.events, "encryptor")
+}
+
+func (s *startupTestStore) VerifyEncryptionKey(context.Context) error {
+	s.events = append(s.events, "verify")
+	return s.verifyErr
+}
+
+func (s *startupTestStore) SyncHeartbeatGraces(context.Context) error {
+	s.events = append(s.events, "sync")
+	return nil
+}
+
+func (s *startupTestStore) CleanReferences(context.Context) error {
+	s.events = append(s.events, "references")
+	return nil
 }
 
 func (s *startupTestStore) FinalizeLegacyAgentAssignments(context.Context) error {
@@ -135,27 +150,98 @@ func TestOpenInitializationOrderingAndFailureCleanup(t *testing.T) {
 	failure := errors.New("injected startup failure")
 	closeFailure := errors.New("injected close failure")
 	for _, tc := range []struct {
-		name  string
-		store startupTestStore
-		want  []string
+		name    string
+		store   startupTestStore
+		offline bool
+		want    []string
 	}{
-		{"success", startupTestStore{}, []string{"salt", "encryptor", "finalize", "privacy"}},
-		{"salt failure", startupTestStore{saltErr: failure}, []string{"salt", "close"}},
-		{"migration failure", startupTestStore{finalizeErr: failure, closeErr: closeFailure}, []string{"salt", "encryptor", "finalize", "close"}},
-		{"privacy failure", startupTestStore{privacyErr: failure, closeErr: closeFailure}, []string{"salt", "encryptor", "finalize", "privacy", "close"}},
+		{"offline command", startupTestStore{}, true, []string{"salt", "encryptor", "verify", "finalize", "sync", "privacy"}},
+		{"success", startupTestStore{}, false, []string{"salt", "encryptor", "verify", "finalize", "sync", "references", "privacy"}},
+		{"salt failure", startupTestStore{saltErr: failure}, false, []string{"salt", "close"}},
+		{"key failure", startupTestStore{verifyErr: failure}, false, []string{"salt", "encryptor", "verify", "close"}},
+		{"migration failure", startupTestStore{finalizeErr: failure, closeErr: closeFailure}, false, []string{"salt", "encryptor", "verify", "finalize", "close"}},
+		{"privacy failure", startupTestStore{privacyErr: failure, closeErr: closeFailure}, false, []string{"salt", "encryptor", "verify", "finalize", "sync", "references", "privacy", "close"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := initializeStore(context.Background(), &tc.store, "synthetic-key")
-			if tc.store.saltErr != nil || tc.store.finalizeErr != nil || tc.store.privacyErr != nil {
-				if store != nil || !errors.Is(err, failure) || tc.store.closeErr != nil && !errors.Is(err, closeFailure) {
-					t.Fatalf("failed startup returned a store or lost its errors: %v", err)
+			err := initializeStore(context.Background(), &tc.store, Options{EncryptionKey: "synthetic-key", RuntimeOwner: !tc.offline})
+			if tc.store.saltErr != nil || tc.store.verifyErr != nil || tc.store.finalizeErr != nil || tc.store.privacyErr != nil {
+				if !errors.Is(err, failure) || tc.store.closeErr != nil && !errors.Is(err, closeFailure) {
+					t.Fatalf("failed startup lost its errors: %v", err)
 				}
-			} else if err != nil || store != &tc.store {
-				t.Fatalf("successful initialization lost its store: %v", err)
+			} else if err != nil {
+				t.Fatalf("initialization: %v", err)
 			}
 			if !reflect.DeepEqual(tc.store.events, tc.want) {
 				t.Fatalf("startup ordering: %v, want %v", tc.store.events, tc.want)
 			}
 		})
 	}
+}
+
+func TestOpenRequiresTheKeyOfStoredSecrets(t *testing.T) {
+	secrets := map[string]string{
+		"monitors":              `INSERT INTO monitors (name,type,target,settings) VALUES ('m','http','https://example.test',?)`,
+		"notification_channels": `INSERT INTO notification_channels (name,type,settings) VALUES ('c','webhook',?)`,
+		"proxies":               `INSERT INTO proxies (name,protocol,host,port,auth_pass) VALUES ('p','http','proxy.test',8080,?)`,
+		"totp_keys":             `INSERT INTO totp_keys (api_key_name,secret) VALUES ('k',?)`,
+	}
+	for table, insert := range secrets {
+		for _, tc := range []struct {
+			name, stored, key string
+			ok                bool
+		}{
+			{"same key", "key-one", "key-one", true},
+			{"other key", "key-one", "key-two", false},
+			{"key removed", "key-one", "", false},
+			{"never encrypted", "", "", true},
+			{"newly encrypted", "", "key-one", true},
+		} {
+			t.Run(table+"/"+tc.name, func(t *testing.T) {
+				options := Options{Path: filepath.Join(t.TempDir(), "asura.db"), MaxReadConns: 1, EncryptionKey: tc.stored}
+				s, err := Open(t.Context(), options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				secret, err := s.encryptSettings(`{"password":"do-not-log"}`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.writeDB.Exec(insert, secret); err != nil {
+					t.Fatal(err)
+				}
+				s.Close()
+				options.EncryptionKey = tc.key
+				s, err = Open(t.Context(), options)
+				if err == nil {
+					s.Close()
+				}
+				if (err == nil) != tc.ok || (err != nil && !strings.Contains(err.Error(), "encryption_key")) {
+					t.Fatalf("open: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestOpenToleratesOneUnreadableSecret(t *testing.T) {
+	options := Options{Path: filepath.Join(t.TempDir(), "asura.db"), MaxReadConns: 1, EncryptionKey: "key"}
+	s, err := Open(t.Context(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readable, err := s.encryptSettings("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, secret := range map[string]string{"broken": "enc:broken", "readable": readable} {
+		if _, err := s.writeDB.Exec("INSERT INTO totp_keys (api_key_name,secret) VALUES (?,?)", name, secret); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	s, err = Open(t.Context(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
 }

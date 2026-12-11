@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type PushoverSettings struct {
@@ -28,13 +27,13 @@ func (s *PushoverSender) Type() string { return "pushover" }
 func (s *PushoverSender) Send(ctx context.Context, channel *storage.NotificationChannel, payload *Payload) error {
 	var settings PushoverSettings
 	if err := json.Unmarshal(channel.Settings, &settings); err != nil {
-		return fmt.Errorf("invalid pushover settings: %w", err)
+		return permanent(fmt.Errorf("invalid pushover settings: %w", err))
 	}
 	if settings.UserKey == "" {
-		return fmt.Errorf("pushover user_key is required")
+		return permanent(fmt.Errorf("pushover user_key is required"))
 	}
 	if settings.AppToken == "" {
-		return fmt.Errorf("pushover app_token is required")
+		return permanent(fmt.Errorf("pushover app_token is required"))
 	}
 
 	form := pushoverForm(&settings, payload)
@@ -43,22 +42,11 @@ func (s *PushoverSender) Send(ctx context.Context, channel *storage.Notification
 		"https://api.pushover.net/1/messages.json",
 		strings.NewReader(form.Encode()))
 	if err != nil {
-		return err
+		return permanent(err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	client := newHTTPClient(false)
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("pushover request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("pushover returned status %d", resp.StatusCode)
-	}
-	return nil
+	return post(newHTTPClient(false), req, "pushover")
 }
 
 func pushoverForm(settings *PushoverSettings, payload *Payload) url.Values {
@@ -90,7 +78,7 @@ func pushoverPriority(configured int, eventType string) int {
 		return configured
 	}
 	switch eventType {
-	case "incident.created":
+	case "incident.created", "incident.escalated":
 		return 1
 	case "incident.reminder":
 		return 0

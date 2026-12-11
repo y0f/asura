@@ -100,11 +100,7 @@ func TestRateLimiterAllow(t *testing.T) {
 
 func TestRateLimiterMiddleware(t *testing.T) {
 	rl := NewRateLimiter(1, 1)
-	errWriter := func(w http.ResponseWriter, status int, msg string) {
-		w.WriteHeader(status)
-	}
-
-	handler := rl.Middleware(nil, errWriter)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := rl.Middleware(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -140,7 +136,7 @@ func TestParsePagination(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
 			r := httptest.NewRequest("GET", "/"+tt.query, nil)
-			p := ParsePagination(r)
+			p := ParsePagination(r, 20)
 			if p.Page != tt.page {
 				t.Errorf("page = %d, want %d", p.Page, tt.page)
 			}

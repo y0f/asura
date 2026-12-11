@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type settingsNoReads struct{ storage.Store }
@@ -19,7 +19,7 @@ func TestSettingsSkipsUnavailableInventory(t *testing.T) {
 	h := testWebHandler(t)
 	// Calling any store method would panic. A settings-only reader has no
 	// authority to query either database size or the monitor inventory.
-	h.store = settingsNoReads{}
+	h.useStore(settingsNoReads{})
 	r := httptest.NewRequest(http.MethodGet, "/settings", nil)
 	r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, &config.APIKeyConfig{Permissions: []string{"settings.read"}}))
 	w := httptest.NewRecorder()

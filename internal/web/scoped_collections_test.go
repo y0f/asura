@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func scopedCollectionKey(t *testing.T, groupID int64, actions ...string) *config.APIKeyConfig {
@@ -29,7 +30,7 @@ func scopedCollectionKey(t *testing.T, groupID int64, actions ...string) *config
 	return &cfg.Auth.APIKeys[0]
 }
 
-func webCollectionFixture(t *testing.T) (*Handler, *storage.SQLiteStore, []*storage.MonitorGroup, []*storage.Monitor) {
+func webCollectionFixture(t *testing.T) (*Handler, *storage.SQLStore, []*storage.MonitorGroup, []*storage.Monitor) {
 	t.Helper()
 	h, store := storeHandler(t)
 	h.cfg.Server.BasePath = "/console"
@@ -192,16 +193,16 @@ func TestScopedCollectionFailuresDoNotRenderHealthyEmptyPages(t *testing.T) {
 		fail, action string
 		handler      http.HandlerFunc
 	}{{"incidents", "incidents.read", h.Dashboard}, {"history", "notification_history.read", h.NotificationHistory}, {"stats", "request_logs.read", h.RequestLogs}, {"maintenance", "maintenance.read", h.Maintenance}} {
-		h.store = failingCollectionStore{Store: store, fail: tc.fail}
+		h.useStore(failingCollectionStore{Store: store, fail: tc.fail})
 		r := httptest.NewRequest("GET", "/console/", nil)
 		r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, scopedCollectionKey(t, groups[0].ID, "monitors.read", tc.action)))
 		w := httptest.NewRecorder()
 		tc.handler(w, r)
-		if w.Code != 500 || strings.Contains(w.Body.String(), "<!doctype") {
-			t.Fatalf("%s failure rendered success: %d %s", tc.fail, w.Code, w.Body)
+		if w.Code != 500 || !strings.Contains(w.Body.String(), "<h1>Something went wrong</h1>") {
+			t.Fatalf("%s failure rendered success: %d", tc.fail, w.Code)
 		}
 	}
-	h.store = failingCollectionStore{Store: store, fail: "incidents"}
+	h.useStore(failingCollectionStore{Store: store, fail: "incidents"})
 	r := httptest.NewRequest("GET", "/console/", nil)
 	r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, scopedCollectionKey(t, groups[0].ID, "monitors.read")))
 	w := httptest.NewRecorder()
@@ -254,17 +255,14 @@ func TestMaintenanceToggleNotificationUsesCommittedCurrentWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	sender := maintenanceCaptureSender{received: make(chan *notifier.Payload, 1)}
-	h.notifier = notifier.NewDispatcher(store, h.logger, true)
-	h.notifier.RegisterSender(sender)
-	defer func() {
-		stop, done := context.WithTimeout(context.Background(), time.Second)
-		defer done()
-		if err := h.notifier.Shutdown(stop); err != nil {
-			t.Error(err)
-		}
-	}()
+	dispatcher := notifier.NewDispatcher(store, h.logger, true)
+	dispatcher.RegisterSender(sender)
+	runCtx, stop := context.WithCancel(ctx)
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); dispatcher.Run(runCtx) }()
+	defer func() { stop(); <-stopped }()
 	held := heldMaintenanceFlipStore{Store: store, entered: make(chan struct{}), resume: make(chan struct{})}
-	h.store = held
+	h.useServices(app.Deps{Store: held, Notifier: dispatcher})
 	request := adminRequest("POST", "/console/maintenance/1/toggle", url.Values{})
 	request.SetPathValue("id", fmt.Sprint(window.ID))
 	key := &config.APIKeyConfig{Name: "operator", Permissions: []string{"maintenance.toggle", "notification_history.read"}}
@@ -280,7 +278,9 @@ func TestMaintenanceToggleNotificationUsesCommittedCurrentWindow(t *testing.T) {
 	window.Name = "current-window"
 	window.MonitorIDs = []int64{monitors[1].ID}
 	window.Active = true
-	err := store.UpdateMaintenanceWindow(ctx, window)
+	all := []storage.MonitorAccess{{All: true}}
+	_, err := store.UpdateMaintenanceWindowWithActions(ctx, window.ID, func(*storage.MaintenanceWindow) (*storage.MaintenanceWindow, error) { return window, nil },
+		storage.MaintenanceUpdateAccess{Update: all, Toggle: all})
 	close(held.resume)
 	select {
 	case <-done:
@@ -295,7 +295,15 @@ func TestMaintenanceToggleNotificationUsesCommittedCurrentWindow(t *testing.T) {
 	}
 	select {
 	case payload := <-sender.received:
-		if payload.EventType != "maintenance.ended" || payload.Monitor == nil || !strings.Contains(payload.Monitor.Name, "current-window") || strings.Contains(payload.Monitor.Name, "old-window") {
+		if payload.EventType != "maintenance.started" {
+			t.Fatalf("the edit switched the window on: %+v", payload)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case payload := <-sender.received:
+		if payload.EventType != "maintenance.ended" || !strings.Contains(payload.Message, "current-window") || strings.Contains(payload.Message, "old-window") {
 			t.Fatalf("notification used stale row: %+v", payload)
 		}
 	case <-ctx.Done():

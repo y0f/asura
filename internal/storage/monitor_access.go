@@ -101,10 +101,14 @@ func scopedMutationResult(result sql.Result, err error, access []MonitorAccess) 
 	return err
 }
 
+// monitorSetPreparation runs in the transaction of mutateMonitorSet, before its
+// statement and for the same monitors.
+type monitorSetPreparation func(ctx context.Context, tx *sqlTransaction, where string, args []any) error
+
 // mutateMonitorSet checks the complete set and writes inside the same SQLite
 // transaction. A missing or inaccessible ID prevents every requested mutation.
 // statement and its initial arguments come only from the fixed callers below.
-func (s *SQLiteStore) mutateMonitorSet(ctx context.Context, ids []int64, access []MonitorAccess, destination *monitorDestination, statement string, args []any) (int64, error) {
+func (s *SQLStore) mutateMonitorSet(ctx context.Context, ids []int64, access []MonitorAccess, destination *monitorDestination, prepare monitorSetPreparation, statement string, args []any) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -118,8 +122,7 @@ func (s *SQLiteStore) mutateMonitorSet(ctx context.Context, ids []int64, access 
 	accessClause, accessArgs := monitorAccessSQL("", access)
 	destinationClause, destinationArgs := monitorDestinationSQL(destination, access)
 	where := "id IN (" + placeholders + ")" + accessClause + destinationClause
-	whereArgs := append(idArgs, accessArgs...)
-	whereArgs = append(whereArgs, destinationArgs...)
+	whereArgs := slices.Concat(idArgs, accessArgs, destinationArgs)
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -134,6 +137,11 @@ func (s *SQLiteStore) mutateMonitorSet(ctx context.Context, ids []int64, access 
 	}
 	if destination != nil {
 		if err := checkMonitorGroup(ctx, tx, destination.groupID); err != nil {
+			return 0, err
+		}
+	}
+	if prepare != nil {
+		if err := prepare(ctx, tx, where, whereArgs); err != nil {
 			return 0, err
 		}
 	}

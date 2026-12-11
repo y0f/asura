@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type passiveNoMetricsStore struct{ storage.Store }
@@ -26,14 +26,15 @@ func TestPassiveDetailUsesReportedStateWithoutSampleQueries(t *testing.T) {
 			h, s := storeHandler(t)
 			ctx := context.Background()
 			m := &storage.Monitor{Name: "state", Type: kind, Target: kind, Interval: 60, Timeout: 10, Enabled: true, SLATarget: 99.9}
-			if err := s.CreateMonitor(ctx, m); err != nil {
+			secret := "synthetic-private-ping-token"
+			options := storage.MonitorCreateOptions{}
+			if kind == "heartbeat" {
+				options.Heartbeat = &storage.Heartbeat{Token: secret, Grace: 27, Status: "pending"}
+			}
+			if err := s.CreateMonitorWithRelations(ctx, m, options); err != nil {
 				t.Fatal(err)
 			}
-			secret := "synthetic-private-ping-token"
 			if kind == "heartbeat" {
-				if err := s.CreateHeartbeat(ctx, &storage.Heartbeat{MonitorID: m.ID, Token: secret, Grace: 27, Status: "pending"}); err != nil {
-					t.Fatal(err)
-				}
 				if err := s.UpdateHeartbeatPing(ctx, m.ID, secret); err != nil {
 					t.Fatal(err)
 				}
@@ -42,7 +43,7 @@ func TestPassiveDetailUsesReportedStateWithoutSampleQueries(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			h.store = passiveNoMetricsStore{s}
+			h.useStore(passiveNoMetricsStore{s})
 			r := adminRequest("GET", "/monitors/"+strconvI(m.ID), nil)
 			r.SetPathValue("id", strconvI(m.ID))
 			w := httptest.NewRecorder()

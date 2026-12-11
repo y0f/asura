@@ -3,15 +3,12 @@ package checker
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type RedisChecker struct {
@@ -37,23 +34,18 @@ func readRedisReply(reader *bufio.Reader) (string, error) {
 }
 
 func (c *RedisChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.RedisSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.RedisSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
-	target := monitor.Target
-	if !strings.Contains(target, ":") {
-		target += ":6379"
-	}
+	target := withDefaultPort(monitor.Target, "6379")
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
-	dialer := &net.Dialer{Timeout: timeout, Control: safenet.MaybeDialControl(c.AllowPrivate)}
+	dialFn := monitorDialer(monitor, c.AllowPrivate)
 
 	start := time.Now()
-	conn, err := dialer.DialContext(ctx, "tcp", target)
+	conn, err := dialFn(ctx, "tcp", target)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
 		return &Result{Status: "down", ResponseTime: elapsed, Message: fmt.Sprintf("connection failed: %v", err)}, nil

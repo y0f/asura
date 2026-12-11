@@ -44,10 +44,10 @@ func TestLoginFormsRequireSameOrigin(t *testing.T) {
 			t.Errorf("totp login with origin=%q referer=%q: %d", tc.origin, tc.referer, w.Code)
 		}
 	}
-	if w := post("/login", login, "http://example.com", ""); w.Code != http.StatusSeeOther || len(w.Result().Cookies()) != 1 {
+	if w := post("/login", login, "https://example.com", ""); w.Code != http.StatusSeeOther || len(w.Result().Cookies()) != 1 {
 		t.Fatalf("same-origin login failed: %d", w.Code)
 	}
-	if w := post("/login", login, "", "http://example.com/login"); w.Code != http.StatusSeeOther {
+	if w := post("/login", login, "", "https://example.com/login"); w.Code != http.StatusSeeOther {
 		t.Fatalf("same-origin login with only a Referer failed: %d", w.Code)
 	}
 }

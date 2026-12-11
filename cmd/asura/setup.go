@@ -3,15 +3,17 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/totp"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/totp"
 )
 
 func generateAPIKey() (key, hash string, err error) {
@@ -71,7 +73,11 @@ func handleSetupTOTP(ctx context.Context, store storage.Store, cfg *config.Confi
 	if !apiKey.TOTP {
 		return fmt.Errorf("API key %q does not have totp: true in config", name)
 	}
-	if existing, _ := store.GetTOTPKey(ctx, name); existing != nil {
+	switch _, err := store.GetTOTPKey(ctx, name); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("read TOTP key: %w", err)
+	default:
 		return fmt.Errorf("TOTP already configured for %q — remove first with --remove-totp %s", name, name)
 	}
 
@@ -103,8 +109,11 @@ func handleVerifyTOTP(ctx context.Context, store storage.Store, name string, arg
 		return fmt.Errorf("usage: asura --verify-totp %s CODE", name)
 	}
 	totpKey, err := store.GetTOTPKey(ctx, name)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("no TOTP key found for %q", name)
+	}
+	if err != nil {
+		return fmt.Errorf("read TOTP key: %w", err)
 	}
 	secret, err := totp.DecodeSecret(totpKey.Secret)
 	if err != nil {
@@ -119,8 +128,12 @@ func handleVerifyTOTP(ctx context.Context, store storage.Store, name string, arg
 }
 
 func handleRemoveTOTP(ctx context.Context, store storage.Store, name string) error {
-	if err := store.DeleteTOTPKey(ctx, name); err != nil {
-		return err
+	err := store.DeleteTOTPKey(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("no TOTP key found for %q", name)
+	}
+	if err != nil {
+		return fmt.Errorf("remove TOTP key: %w", err)
 	}
 	fmt.Printf("TOTP removed for %q\n", name)
 	return nil

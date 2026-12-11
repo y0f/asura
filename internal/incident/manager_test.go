@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 	"log/slog"
 )
 
@@ -43,12 +43,12 @@ func TestIncidentLifecycle(t *testing.T) {
 		FailureThreshold: 3,
 		SuccessThreshold: 1,
 	}
-	store.CreateMonitor(ctx, m)
+	store.CreateMonitorWithRelations(ctx, m, storage.MonitorCreateOptions{})
 
 	mgr := NewManager(store, logger)
 
 	// First failure should create incident
-	inc, created, err := mgr.ProcessFailure(ctx, m.ID, m.Name, "down", "connection timeout")
+	inc, created, err := mgr.ProcessFailure(ctx, m.ID, "down", "connection timeout")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestIncidentLifecycle(t *testing.T) {
 	}
 
 	// Second failure should add event, not create new incident
-	inc2, created2, err := mgr.ProcessFailure(ctx, m.ID, m.Name, "down", "connection timeout again")
+	inc2, created2, err := mgr.ProcessFailure(ctx, m.ID, "down", "connection timeout again")
 	if err != nil {
 		t.Fatal(err)
 	}

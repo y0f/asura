@@ -7,11 +7,12 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"golang.org/x/net/proxy"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
+	"github.com/y0f/asura/v4/internal/safenet"
 )
 
 func validateMonitorProxy(m *model.Monitor) error {
@@ -106,7 +107,7 @@ func validateProxyTarget(ctx context.Context, addr string, allowPrivate bool) er
 	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		host = addr
+		host = strings.Trim(addr, "[]")
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		if safenet.IsPrivateIP(ip) {
@@ -125,6 +126,17 @@ func validateProxyTarget(ctx context.Context, addr string, allowPrivate bool) er
 		if safenet.IsPrivateIP(ip) {
 			return fmt.Errorf("blocked: proxied target %s resolves to a private/reserved IP", host)
 		}
+	}
+	return nil
+}
+
+// validateProxiedHost rejects a custom Host header on a plain-HTTP request
+// through an HTTP proxy. Such a proxy connects to whatever Host names, so the
+// header would change the destination and bypass validateProxyTarget.
+func validateProxiedHost(target *url.URL, host string) error {
+	plain := target.Scheme == "http" || target.Scheme == "ws"
+	if plain && host != "" && !strings.EqualFold(host, target.Host) {
+		return errors.New("a custom Host header is not supported for plain HTTP through an HTTP proxy")
 	}
 	return nil
 }

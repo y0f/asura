@@ -1,0 +1,136 @@
+package views
+
+import "strconv"
+
+templ StatusPageFormPage(p StatusPageFormParams) {
+	@Layout(p.LayoutParams) {
+		@PageHeader(p.header())
+		<form method="POST" action={ templ.SafeURL(p.action()) } class="form-page">
+			@FormError(p.Rejection)
+			@statusPageIdentity(p)
+			@statusPageVisibility(p)
+			@FormSection(Section{ID: "monitors-title", Title: "Monitors", Intro: "What visitors see, in the order they see it."}) {
+				if p.CanManageMonitors {
+					@statusMonitorPicker(p)
+				} else {
+					<p>Monitor selection is preserved. Read access to every current member is required to change the selection, public URL or password protection, or to enable publication. Publishing incidents also requires incident read access for those members.</p>
+				}
+			}
+			@statusPageBranding(p)
+			@statusPageAccess(p)
+			@FormActions(p.BasePath+"/status-pages", p.submitLabel())
+		</form>
+	}
+}
+
+templ statusPageIdentity(p StatusPageFormParams) {
+	{{ page := p.page() }}
+	@FormSection(Section{ID: "identity-title", Title: "Page", Intro: "The name and address visitors know."}) {
+		@InputField("text", Field{ID: "title", Label: "Title", Width: "half", Attrs: templ.Attributes{"value": page.Title, "required": true, "placeholder": "Service status"}})
+		@field(Field{ID: "slug", Label: "URL", Hint: "Lowercase letters, numbers and hyphens.", Width: "quarter"}) {
+			<div class="input-group">
+				<span>{ p.BasePath }/</span>
+				<input
+					id="slug"
+					type="text"
+					name="slug"
+					value={ page.Slug }
+					required
+					placeholder="status"
+					pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
+					aria-describedby="slug-help"
+					class="form-input"
+				/>
+			</div>
+		}
+		@InputField("number", Field{ID: "sort_order", Label: "Position", Hint: "Lower numbers are listed first.", Width: "quarter", Attrs: templ.Attributes{"value": strconv.Itoa(page.SortOrder), "min": "0"}})
+		@TextAreaField(Field{ID: "description", Label: "Description", Optional: true, Attrs: templ.Attributes{"rows": "2", "placeholder": "Current status of our services"}}, page.Description)
+	}
+}
+
+templ statusPageVisibility(p StatusPageFormParams) {
+	{{ page := p.page() }}
+	@FormSection(Section{ID: "visibility-title", Title: "Visibility", Intro: "Who can read the page, and what it reveals."}) {
+		<div class="switch-list">
+			@SwitchField(Field{ID: "enabled", Label: "Public", Hint: "Anyone with the address can open the page.", Attrs: templ.Attributes{"checked": page.Enabled}})
+			@SwitchField(Field{ID: "api_enabled", Label: "JSON API", Hint: "A public page always serves its status as JSON. This also does so while the page is not public, and lets visitors subscribe through the API.", Attrs: templ.Attributes{"checked": page.APIEnabled}})
+			if p.HasCapability("incidents.read") || (p.StatusPage != nil && page.ShowIncidents) {
+				@SwitchField(Field{ID: "show_incidents", Label: "Incidents", Hint: "List current and past incidents.", Attrs: templ.Attributes{"checked": page.ShowIncidents}})
+			}
+		</div>
+	}
+}
+
+// statusMonitorPicker posts the shown monitors only, numbered in the order
+// they are listed.
+templ statusMonitorPicker(p StatusPageFormParams) {
+	<input type="hidden" name="monitors_present" value="1"/>
+	if len(p.Monitors) == 0 {
+		<p>No readable monitors.</p>
+	} else {
+		<div x-data="statusMonitors" data-monitors={ p.monitorChoices() } x-cloak class="stack">
+			<div class="picker" x-show="shown.length">
+				<div class="picker-row picker-head" aria-hidden="true"><span>Monitor</span><span>Group</span><span>Order</span></div>
+				<template x-for="(monitor, index) in shown" :key="monitor.id">
+					<div>
+						<h3 class="picker-group" x-show="startsGroup(index)" x-text="monitor.group || 'No group'"></h3>
+						<div class="picker-row">
+							<input type="hidden" :name="`monitor_${monitor.id}_enabled`" value="on"/>
+							<input type="hidden" :name="`monitor_${monitor.id}_sort`" :value="index"/>
+							<span class="picker-name"><span class="row-title" x-text="monitor.name"></span> <span class="text-muted" x-text="monitor.type"></span></span>
+							<input type="text" :name="`monitor_${monitor.id}_group`" x-model.lazy="monitor.group" @change="regroup($el)" maxlength="255" list="status-groups" placeholder="None" :aria-label="`Group for ${monitor.name}`" class="form-input"/>
+							<span class="row-actions">
+								<button type="button" :disabled="index === 0" @click="move(monitor, -1, $el)" :aria-label="`Move ${monitor.name} up`" title="Move up" class="row-action">
+									@Icon("chevron-up")
+								</button>
+								<button type="button" :disabled="index === shown.length - 1" @click="move(monitor, 1, $el)" :aria-label="`Move ${monitor.name} down`" title="Move down" class="row-action">
+									@Icon("chevron-down")
+								</button>
+								<button type="button" @click="hide(monitor)" :aria-label="`Remove ${monitor.name}`" title="Remove" class="row-action row-action-danger">
+									@Icon("x")
+								</button>
+							</span>
+						</div>
+					</div>
+				</template>
+				<datalist id="status-groups">
+					<template x-for="name in groups" :key="name"><option :value="name"></option></template>
+				</datalist>
+			</div>
+			<p x-show="!shown.length">No monitors on this page yet.</p>
+			@monitorPickerChoices("`Not shown (${hidden.length})`")
+		</div>
+	}
+}
+
+templ statusPageBranding(p StatusPageFormParams) {
+	{{ page := p.page() }}
+	@FormSection(Section{ID: "appearance-title", Title: "Appearance", Intro: "Match the page to your brand."}) {
+		@InputField("text", Field{ID: "logo_url", Label: "Logo URL", Hint: "An HTTPS URL, or a path starting with /.", Width: "half", Optional: true, Attrs: templ.Attributes{"value": page.LogoURL, "inputmode": "url", "placeholder": "https://example.com/logo.png"}})
+		@InputField("text", Field{ID: "favicon_url", Label: "Favicon URL", Hint: "An HTTPS URL, or a path starting with /.", Width: "half", Optional: true, Attrs: templ.Attributes{"value": page.FaviconURL, "inputmode": "url", "placeholder": "https://example.com/favicon.ico"}})
+		@CodeField(Field{ID: "custom_header_html", Label: "Header HTML", Hint: "Headings, text, links and images are kept. Scripts, forms and event handlers are removed.", Optional: true, Attrs: templ.Attributes{"rows": "3"}}, page.CustomHeaderHTML)
+		@CodeField(Field{ID: "custom_css", Label: "CSS", Hint: "Presentation styles are kept. External resources and at-rules are removed.", Optional: true, Attrs: templ.Attributes{"rows": "4"}}, page.CustomCSS)
+	}
+}
+
+templ statusPageAccess(p StatusPageFormParams) {
+	{{ page := p.page() }}
+	@FormSection(Section{ID: "access-title", Title: "Access", Intro: "Protect the page with a password."}) {
+		@InputField("password", Field{ID: "password", Label: "Password", Hint: "Visitors enter it to open the page. The JSON API needs it too.", Width: "half", Optional: true, Attrs: statusPagePasswordAttrs(page.PasswordEnabled)}) {
+			if page.PasswordEnabled {
+				@clearSecret("password", "Remove password protection")
+			}
+		}
+		if p.SuperAdmin && p.HasAnalytics {
+			@CodeField(Field{ID: "analytics_script", Label: "Analytics script", Hint: "The content policy blocks this script. Clear it to remove it.", Optional: true, Attrs: templ.Attributes{"rows": "3"}}, page.AnalyticsScript)
+		}
+	}
+}
+
+func statusPagePasswordAttrs(saved bool) templ.Attributes {
+	attrs := templ.Attributes{"autocomplete": "new-password"}
+	if saved {
+		attrs["placeholder"] = "Saved. Leave blank to keep it."
+	}
+	return attrs
+}

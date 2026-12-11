@@ -4,12 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type maintenanceErrorStore struct {
@@ -24,15 +22,6 @@ func (s *maintenanceErrorStore) IsMonitorInMaintenance(ctx context.Context, id i
 	return s.Store.IsMonitorInMaintenance(ctx, id, now)
 }
 
-type maintenanceRecordingSender struct{ sent atomic.Int64 }
-
-func (*maintenanceRecordingSender) Type() string { return "webhook" }
-
-func (s *maintenanceRecordingSender) Send(context.Context, *storage.NotificationChannel, *notifier.Payload) error {
-	s.sent.Add(1)
-	return nil
-}
-
 func TestEscalationMaintenanceReadFailureRetainsStepAndRecovers(t *testing.T) {
 	for _, repeat := range []bool{false, true} {
 		name := "single"
@@ -42,24 +31,20 @@ func TestEscalationMaintenanceReadFailureRetainsStepAndRecovers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store := testStore(t)
 			ctx := context.Background()
-			_, inc, _ := escalationFixture(t, store, 0, repeat)
-			before, err := store.GetEscalationStateByIncident(ctx, inc.ID)
+			_, inc := escalationFixture(t, store, 0, repeat)
+			before, err := escalationState(ctx, store, inc.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			fault := &maintenanceErrorStore{Store: store, err: errors.New("maintenance lookup unavailable")}
-			dispatcher := notifier.NewDispatcher(store, testLogger(), false)
-			sender := &maintenanceRecordingSender{}
-			dispatcher.RegisterSender(sender) // No external delivery, even in the failure baseline.
-			t.Cleanup(func() { dispatcher.Shutdown(context.Background()) })
-			runner := NewRunner(fault, dispatcher, testLogger())
+			runner := NewRunner(fault, testLogger())
 
 			for attempt := 0; attempt < 2; attempt++ {
 				runner.Tick(ctx)
-				if stats := dispatcher.Stats(); stats.Accepted != 0 || stats.Rejected != 0 {
-					t.Errorf("unreadable maintenance attempted notification admission: %+v", stats)
+				if got := alerts(t, store); got != 0 {
+					t.Errorf("unreadable maintenance queued %d alerts", got)
 				}
-				after, err := store.GetEscalationStateByIncident(ctx, inc.ID)
+				after, err := escalationState(ctx, store, inc.ID)
 				if err != nil {
 					t.Fatalf("unreadable maintenance consumed durable step: %v", err)
 				}
@@ -71,15 +56,10 @@ func TestEscalationMaintenanceReadFailureRetainsStepAndRecovers(t *testing.T) {
 			fault.err = nil
 			runner.Tick(ctx)
 			runner.Tick(ctx) // Recovery must not deliver the already-consumed step twice.
-			drainCtx, cancel := context.WithTimeout(ctx, time.Second)
-			defer cancel()
-			if err := dispatcher.Shutdown(drainCtx); err != nil {
-				t.Fatal(err)
+			if got := alerts(t, store); got != 1 {
+				t.Fatalf("recovered step was queued %d times", got)
 			}
-			if stats := dispatcher.Stats(); stats.Accepted != 1 || stats.Delivered != 1 || sender.sent.Load() != 1 {
-				t.Fatalf("recovered step was not delivered exactly once in this run: stats=%+v sent=%d", stats, sender.sent.Load())
-			}
-			after, err := store.GetEscalationStateByIncident(ctx, inc.ID)
+			after, err := escalationState(ctx, store, inc.ID)
 			if repeat {
 				if err != nil || after.CurrentStep != 0 || !after.NextFireAt.After(before.NextFireAt) {
 					t.Fatalf("recovered repeat was not rescheduled: %+v %v", after, err)

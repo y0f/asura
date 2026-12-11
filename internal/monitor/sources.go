@@ -1,14 +1,16 @@
 package monitor
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strconv"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/assertion"
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/assertion"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // A monitor can be checked from several locations: the local worker and any
@@ -36,12 +38,7 @@ type sourceState struct {
 
 type monitorSources map[string]*sourceState
 
-func agentSource(cr *storage.CheckResult) string {
-	if cr.AgentID == nil {
-		return "agent"
-	}
-	return "agent:" + strconv.FormatInt(*cr.AgentID, 10)
-}
+func agentSource(id int64) string { return "agent:" + strconv.FormatInt(id, 10) }
 
 func sourceStaleAfter(mon *storage.Monitor) time.Duration {
 	d := 3 * time.Duration(mon.Interval) * time.Second
@@ -59,28 +56,25 @@ func statusSeverity(status string) int {
 	}
 }
 
-// staleSourceResult reports whether a result source checked at checkedAt must
-// not drive the monitor's status because it was checked before the newest
-// result already applied from that same source. Staleness is judged only per
-// location and only by order: results from other locations say nothing about
-// the order of this one's observations, and a result that took long to arrive
-// (an agent posting at the end of a long cycle) is not stale by age alone.
+// lastSourceResult returns when source checked the newest result applied from
+// it, or the zero time. A result not checked after that must not drive the
+// monitor's status. Only results of the same location are compared: others say
+// nothing about the order of this one's observations, and a result that took
+// long to arrive (an agent posting at the end of a long cycle) is still news.
 // The caller must hold the monitor's status lock.
-func (p *Pipeline) staleSourceResult(mon *storage.Monitor, source string, checkedAt time.Time) bool {
+func (p *Pipeline) lastSourceResult(mon *storage.Monitor, source string) time.Time {
 	if revision, ok := p.sourceRevision.Load(mon.ID); !ok || revision.(int64) != mon.ConfigRevision {
-		return false
+		return time.Time{}
 	}
-	v, ok := p.sourceCheckedAt.Load(mon.ID)
-	if !ok {
-		return false
-	}
-	last, ok := v.(map[string]time.Time)[source]
-	return ok && checkedAt.Before(last)
+	checkedAt, _ := p.sourceCheckedAt.Load(mon.ID)
+	times, _ := checkedAt.(map[string]time.Time)
+	return times[source]
 }
 
 type preparedSourceResult struct {
 	sources   monitorSources
 	checkedAt map[string]time.Time
+	inherited time.Time // when an outage seen by forgotten locations was taken over
 	message   string
 }
 
@@ -90,12 +84,18 @@ type preparedSourceResult struct {
 // and ordering from old configurations, including revoked agent assignments.
 func (p *Pipeline) prepareSourceResult(mon *storage.Monitor, status *storage.MonitorStatus, source, result, message string, checkedAt, now time.Time) preparedSourceResult {
 	prepared := preparedSourceResult{sources: monitorSources{}, checkedAt: map[string]time.Time{}, message: message}
+	if status.Status == "down" || status.Status == "degraded" {
+		prepared.inherited = now
+	}
 	if revision, ok := p.sourceRevision.Load(mon.ID); ok && revision.(int64) == mon.ConfigRevision {
 		if v, ok := p.sources.Load(mon.ID); ok {
 			prepared.sources = maps.Clone(v.(monitorSources))
 		}
 		if v, ok := p.sourceCheckedAt.Load(mon.ID); ok {
 			prepared.checkedAt = maps.Clone(v.(map[string]time.Time))
+		}
+		if v, ok := p.sourceInherited.Load(mon.ID); ok {
+			prepared.inherited = v.(time.Time)
 		}
 	}
 	if checkedAt.After(prepared.checkedAt[source]) {
@@ -168,6 +168,28 @@ func (p *Pipeline) commitSourceResult(mon *storage.Monitor, prepared preparedSou
 	p.sources.Store(mon.ID, prepared.sources)
 	p.sourceCheckedAt.Store(mon.ID, prepared.checkedAt)
 	p.sourceRevision.Store(mon.ID, mon.ConfigRevision)
+	p.sourceInherited.Store(mon.ID, prepared.inherited)
+}
+
+// holdRecovery keeps status at previous when a restart or an edit made Asura
+// forget which location saw the outage, until each of them has reported or had
+// the time to. It reports whether it did.
+func (p *Pipeline) holdRecovery(ctx context.Context, mon *storage.Monitor, previous, status *storage.MonitorStatus, prepared preparedSourceResult, now time.Time) (bool, error) {
+	if previous.Status == "up" || status.Status != "up" || now.Sub(prepared.inherited) > sourceStaleAfter(mon) {
+		return false, nil
+	}
+	waiting := prepared.sources[localSource] == nil
+	if !waiting && mon.AgentEnabled {
+		agents, err := p.store.GetMonitorAgentIDs(ctx, mon.ID)
+		if err != nil {
+			return false, err
+		}
+		waiting = slices.ContainsFunc(agents, func(id int64) bool { return prepared.sources[agentSource(id)] == nil })
+	}
+	if waiting {
+		status.Status, status.ConsecFails, status.ConsecSuccesses = previous.Status, previous.ConsecFails, previous.ConsecSuccesses
+	}
+	return waiting, nil
 }
 
 // evaluateAgentResult applies assertions, upside_down and anomaly detection
@@ -193,7 +215,7 @@ func evaluateAgentResult(mon *storage.Monitor, cr *storage.CheckResult, status *
 	}
 
 	cr.Status = finalStatus
-	cr.Message = result.Message
+	cr.Message = clipMessage(result.Message)
 	return finalStatus
 }
 

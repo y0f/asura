@@ -6,11 +6,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/logsafe"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/logsafe"
 )
 
 func recovery(logger *slog.Logger) func(http.Handler) http.Handler {
@@ -18,8 +19,9 @@ func recovery(logger *slog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if err := recover(); err != nil {
-					logger.Error("panic recovered", "panic_type", fmt.Sprintf("%T", err), "path", logsafe.Path(r.URL.Path))
-					writeError(w, http.StatusInternalServerError, "internal server error")
+					// The panic's value may quote a credential; a stack does not.
+					logger.Error("panic recovered", "panic_type", fmt.Sprintf("%T", err), "path", logsafe.Path(r.URL.Path), "stack", string(debug.Stack()))
+					httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
 				}
 			}()
 			next.ServeHTTP(w, r)
@@ -124,7 +126,7 @@ func cors(allowedOrigins []string) func(http.Handler) http.Handler {
 			if origin != "" && isAllowedOrigin(origin, allowedOrigins) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-API-Key")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-API-Key, X-Status-Page-Password")
 				w.Header().Set("Access-Control-Max-Age", "86400")
 				w.Header().Set("Vary", "Origin")
 			}

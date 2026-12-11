@@ -15,13 +15,10 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/checker"
 )
 
 var version = "dev"
@@ -35,6 +32,9 @@ type job struct {
 	Interval       int             `json:"interval"`
 	Timeout        int             `json:"timeout"`
 	Settings       json.RawMessage `json:"settings"`
+	// Assertions holds the status_code assertions, which decide whether the
+	// check accepts codes outside 2xx and 3xx. The server evaluates them.
+	Assertions json.RawMessage `json:"assertions,omitempty"`
 }
 
 type result struct {
@@ -47,8 +47,8 @@ type result struct {
 	BodyHash        string `json:"body_hash"`
 	CertFingerprint string `json:"cert_fingerprint"`
 	DNSRecords      string `json:"dns_records,omitempty"`
-	// CheckedAt is when the check started. Results are posted in bounded batches,
-	// so the server uses it to ignore results older than its latest check.
+	// CheckedAt is when the check started. Results are posted in batches, so
+	// the server uses it to ignore results older than its latest check.
 	CheckedAt time.Time `json:"checked_at"`
 }
 
@@ -95,24 +95,15 @@ func main() {
 	logger.Info("starting asura-agent", "version", version, "server", a.server, "interval", interval.String(),
 		"allow_private", *allowPrivate)
 
-	// A signal cancels ctx, which aborts the in-flight cycle as well as the loop.
+	// A signal cancels ctx, which aborts checks and requests in flight.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
 
-	a.runCycle(ctx)
-
-	for {
-		select {
-		case <-ctx.Done():
-			logger.Info("shutting down")
-			return
-		case <-ticker.C:
-			a.runCycle(ctx)
-		}
-	}
+	a.run(ctx, ticker.C)
+	logger.Info("shutting down")
 }
 
 const tokenEnv = "ASURA_AGENT_TOKEN"
@@ -171,181 +162,6 @@ func isLoopbackHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
-}
-
-// agent polls the server for jobs and runs each one when its monitor interval
-// has elapsed.
-type agent struct {
-	client      *http.Client
-	server      string
-	token       string
-	registry    *checker.Registry
-	logger      *slog.Logger
-	concurrency int
-
-	lastRun map[int64]checkRun // monitor ID -> last acknowledged check
-	now     func() time.Time
-}
-
-type checkRun struct {
-	started  time.Time
-	revision int64
-}
-
-func newAgent(client *http.Client, server, token string, registry *checker.Registry, logger *slog.Logger) *agent {
-	// The control-plane token belongs to the configured endpoint. Copy the
-	// client so enforcing this boundary does not change a caller's transport.
-	controlClient := *client
-	controlClient.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return errors.New("agent server redirects are not allowed")
-	}
-	return &agent{
-		client:      &controlClient,
-		server:      server,
-		token:       token,
-		registry:    registry,
-		logger:      logger,
-		concurrency: 10,
-		lastRun:     make(map[int64]checkRun),
-		now:         time.Now,
-	}
-}
-
-// dueSlack absorbs poll jitter, so a monitor whose interval equals the poll
-// interval is not skipped every other cycle.
-const dueSlack = 2 * time.Second
-
-const (
-	maxJobsBytes        = 32 << 20
-	maxResultBatchBytes = 8 << 20 // Below the server's 10 MiB request limit.
-)
-
-// due reports whether j should be checked now, given its interval.
-func (a *agent) due(j job, now time.Time) bool {
-	last, ok := a.lastRun[j.ID]
-	return !ok || last.revision != j.ConfigRevision || j.Interval <= 0 || now.Sub(last.started)+dueSlack >= time.Duration(j.Interval)*time.Second
-}
-
-func (a *agent) runCycle(ctx context.Context) {
-	jobs, err := fetchJobs(ctx, a.client, a.server, a.token)
-	if err != nil {
-		if ctx.Err() == nil {
-			a.logger.Error("fetch jobs failed", "error", err)
-		}
-		return
-	}
-
-	now := a.now()
-	var due []job
-	seen := make(map[int64]bool, len(jobs))
-	for _, j := range jobs {
-		seen[j.ID] = true
-		if a.due(j, now) {
-			due = append(due, j)
-			// Only successfully acknowledged fresh observations restore a due
-			// job's schedule. Failures and cancellation retry on the next poll.
-			delete(a.lastRun, j.ID)
-		}
-	}
-	for id := range a.lastRun {
-		if !seen[id] {
-			delete(a.lastRun, id)
-		}
-	}
-	if len(due) == 0 {
-		return
-	}
-
-	a.logger.Info("running checks", "count", len(due))
-
-	cycleCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	workers := min(max(a.concurrency, 1), len(due))
-	results := make(chan *result, workers)
-	// Bound active checks, waiting goroutines and completed results. Slow result
-	// submissions apply backpressure instead of retaining the whole cycle.
-	var next atomic.Int64
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for cycleCtx.Err() == nil {
-				i := int(next.Add(1)) - 1
-				if i >= len(due) {
-					return
-				}
-				j := due[i]
-				c, err := a.registry.Get(j.Type)
-				if err != nil {
-					a.logger.Warn("unsupported monitor type", "type", j.Type, "monitor", j.ID)
-					continue
-				}
-				r := runCheck(cycleCtx, c, j, a.now().UTC())
-				select {
-				case results <- r:
-				case <-cycleCtx.Done():
-					return
-				}
-			}
-		}()
-	}
-	go func() { wg.Wait(); close(results) }()
-	batch := newResultBatches(cycleCtx, a.client, a.server, a.token, func(receipt resultReceipt) {
-		a.lastRun[receipt.monitorID] = receipt.checkRun
-	})
-	var postErr error
-	for r := range results {
-		if cycleCtx.Err() == nil {
-			if postErr = batch.add(*r, 0); postErr != nil {
-				// Stop unfinished checks and join all senders before returning.
-				cancel()
-			}
-		}
-	}
-	if ctx.Err() != nil {
-		return // Never submit checks cut short by shutdown.
-	}
-	if err := batch.finish(postErr); err != nil {
-		a.logger.Error("post results failed", "error", err)
-	} else if batch.posted > 0 {
-		a.logger.Info("results posted", "count", batch.posted)
-	}
-}
-
-func runCheck(ctx context.Context, c checker.Checker, j job, started time.Time) *result {
-	mon := &model.Monitor{
-		ID:       j.ID,
-		Name:     j.Name,
-		Type:     j.Type,
-		Target:   j.Target,
-		Timeout:  j.Timeout,
-		Settings: j.Settings,
-	}
-
-	checkCtx, cancel := context.WithTimeout(ctx, time.Duration(j.Timeout)*time.Second+5*time.Second)
-	defer cancel()
-	res, err := c.Check(checkCtx, mon)
-	if err != nil {
-		return &result{MonitorID: j.ID, ConfigRevision: j.ConfigRevision, Status: "down", Message: err.Error(), CheckedAt: started}
-	}
-	out := &result{
-		ConfigRevision:  j.ConfigRevision,
-		MonitorID:       j.ID,
-		Status:          res.Status,
-		ResponseTime:    res.ResponseTime,
-		StatusCode:      res.StatusCode,
-		Message:         res.Message,
-		BodyHash:        res.BodyHash,
-		CertFingerprint: res.CertFingerprint,
-		CheckedAt:       started,
-	}
-	// The server evaluates dns_record assertions against these records.
-	if len(res.DNSRecords) > 0 {
-		b, _ := json.Marshal(res.DNSRecords)
-		out.DNSRecords = string(b)
-	}
-	return out
 }
 
 func fetchJobs(ctx context.Context, client *http.Client, server, token string) ([]job, error) {
@@ -409,117 +225,34 @@ func decodeJobs(body io.Reader, limit int64) ([]job, error) {
 	return response.Jobs, nil
 }
 
-type resultReceipt struct {
-	index     int
-	monitorID int64
-	checkRun
-}
-
-// A batch is acknowledged only when every result is accepted. An oversized
-// result is reported and skipped without starving the other monitors. Failures
-// leave that batch and subsequent results unacknowledged for fresh checks.
-type resultBatches struct {
-	ctx           context.Context
-	client        *http.Client
-	server, token string
-	body          []byte
-	pending       []resultReceipt
-	acknowledge   func(resultReceipt)
-	posted        int
-	skipped       int
-}
-
-func newResultBatches(ctx context.Context, client *http.Client, server, token string, acknowledge func(resultReceipt)) *resultBatches {
-	batch := &resultBatches{ctx: ctx, client: client, server: server, token: token,
-		body: make([]byte, 1, 64<<10), acknowledge: acknowledge}
-	batch.body[0] = '['
-	return batch
-}
-
-func (b *resultBatches) flush() error {
-	if len(b.pending) == 0 {
-		return nil
-	}
-	if err := postResultBatch(b.ctx, b.client, b.server, b.token, append(b.body, ']'), len(b.pending)); err != nil {
-		return err
-	}
-	for _, receipt := range b.pending {
-		b.acknowledge(receipt)
-	}
-	b.posted += len(b.pending)
-	b.body = b.body[:1]
-	b.pending = b.pending[:0]
-	return nil
-}
-
-func (b *resultBatches) add(r result, index int) error {
-	// JSON may expand each byte by up to six characters. Reject raw values
-	// already beyond the budget before allocating their encoded form.
-	if len(r.Message)+len(r.DNSRecords)+len(r.BodyHash)+len(r.CertFingerprint)+len(r.Status) > maxResultBatchBytes {
-		b.skipped++
-		return nil
-	}
-	encoded, err := json.Marshal(r)
-	if err != nil || len(encoded)+2 > maxResultBatchBytes {
-		b.skipped++
-		return nil
-	}
-	separator := 0
-	if len(b.pending) > 0 {
-		separator = 1
-	}
-	if len(b.body)+separator+len(encoded)+1 > maxResultBatchBytes {
-		if err := b.flush(); err != nil {
-			return err
-		}
-		separator = 0
-	}
-	if separator != 0 {
-		b.body = append(b.body, ',')
-	}
-	b.body = append(b.body, encoded...)
-	b.pending = append(b.pending, resultReceipt{index: index, monitorID: r.MonitorID,
-		checkRun: checkRun{started: r.CheckedAt, revision: r.ConfigRevision}})
-	return nil
-}
-
-func (b *resultBatches) finish(postErr error) error {
-	if postErr == nil {
-		postErr = b.flush()
-	}
-	if b.skipped > 0 {
-		postErr = errors.Join(postErr, fmt.Errorf("%d results could not be encoded within the %d-byte batch limit", b.skipped, maxResultBatchBytes))
-	}
-	return postErr
-}
-
-func postResultBatch(ctx context.Context, client *http.Client, server, token string, body []byte, count int) error {
+// postResultBatch posts count results. It returns how many of them the server
+// refused, such as those of monitors that were edited meanwhile, and the
+// monitors whose results it failed to store.
+func postResultBatch(ctx context.Context, client *http.Client, server, token string, body []byte, count int) (rejected int, failed []int64, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+"/api/v1/agent/results", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
 	req.Header.Set("X-Agent-Token", token)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("server returned %d", resp.StatusCode)
+		return 0, nil, fmt.Errorf("server returned %d", resp.StatusCode)
 	}
 	var response struct {
-		Accepted *int `json:"accepted"`
+		Accepted *int    `json:"accepted"`
+		Failed   []int64 `json:"failed_monitors"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&response); err != nil {
-		return fmt.Errorf("decode result acknowledgement: %w", err)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&response); err != nil {
+		return 0, nil, fmt.Errorf("decode result acknowledgement: %w", err)
 	}
-	if response.Accepted == nil || *response.Accepted < 0 || *response.Accepted > count {
-		return fmt.Errorf("server returned an invalid result acknowledgement")
+	if response.Accepted == nil || *response.Accepted < 0 || *response.Accepted+len(response.Failed) > count {
+		return 0, nil, fmt.Errorf("server returned an invalid result acknowledgement")
 	}
-	if *response.Accepted != count {
-		return fmt.Errorf("server accepted %d of %d results; obsolete jobs are discarded, fetch current jobs on the next poll", *response.Accepted, count)
-	}
-	return nil
+	return count - *response.Accepted - len(response.Failed), response.Failed, nil
 }

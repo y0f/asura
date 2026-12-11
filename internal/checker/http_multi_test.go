@@ -62,7 +62,7 @@ func TestInterpolateVarsBoundariesAndLiteralValues(t *testing.T) {
 }
 
 func TestExtractVariable(t *testing.T) {
-	body := `{"data":{"token":"secret123","count":5},"status":"ok"}`
+	body := `{"data":{"token":"secret123","count":5,"id":9007199254740993,"total":1234567.0},"status":"ok"}`
 
 	tests := []struct {
 		name  string
@@ -73,6 +73,8 @@ func TestExtractVariable(t *testing.T) {
 		{"json simple", "", "status", "ok"},
 		{"json nested", "", "data.token", "secret123"},
 		{"json number", "", "data.count", "5"},
+		{"json large number", "", "data.total", "1234567"},
+		{"json large id", "", "data.id", "9007199254740993"},
 		{"regex capture group", `"token":"([^"]+)"`, "", "secret123"},
 		{"regex no group", `secret\d+`, "", "secret123"},
 		{"json missing path", "", "data.missing", ""},

@@ -3,7 +3,7 @@ package views
 import (
 	"fmt"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type ProxyListParams struct {
@@ -14,9 +14,9 @@ type ProxyListParams struct {
 type ProxyFormParams struct {
 	LayoutParams
 	Proxy *storage.Proxy
-	// PasswordStored is true when the proxy already has a password on the
-	// server. Proxy.AuthPass then only ever holds a freshly submitted value.
+	// PasswordStored is true when the proxy already has a password.
 	PasswordStored bool
+	Rejection      Rejection
 }
 
 templ ProxyListPage(p ProxyListParams) {
@@ -27,38 +27,36 @@ templ ProxyListPage(p ProxyListParams) {
 			}
 		}
 		if len(p.Proxies) > 0 {
-			<div class="panel overflow-x-auto">
-				<table class="w-full min-w-[560px]">
+			<div class="panel">
+				<table class="data-table table-stacked">
 					<thead>
-						<tr class="border-b border-line">
-							<th class="th">Name</th>
-							<th class="th">Address</th>
-							<th class="th w-px">Status</th>
-							<th class="th w-px"><span class="sr-only">Actions</span></th>
+						<tr>
+							<th scope="col">Name</th>
+							<th scope="col">Address</th>
+							<th scope="col" class="w-px">Status</th>
+							<th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-line">
+					<tbody>
 						for _, proxy := range p.Proxies {
 							<tr>
-								<td class="px-4 py-3 text-sm text-white font-medium">{ proxy.Name }</td>
-								<td class="px-4 py-3 text-sm text-muted-light font-mono">{ fmt.Sprintf("%s://%s:%d", proxy.Protocol, proxy.Host, proxy.Port) }</td>
-								<td class="px-4 py-3">
+								<td class="row-title">{ proxy.Name }</td>
+								<td class="num">{ fmt.Sprintf("%s://%s:%d", proxy.Protocol, proxy.Host, proxy.Port) }</td>
+								<td>
 									if proxy.Enabled {
-										<span class="inline-flex items-center gap-1.5 text-sm text-ok"><span class="dot bg-ok"></span>Enabled</span>
+										@StateDot("Enabled", "ok")
 									} else {
-										<span class="inline-flex items-center gap-1.5 text-sm text-muted"><span class="dot bg-muted"></span>Disabled</span>
+										@StateDot("Disabled", "muted")
 									}
 								</td>
-								<td class="px-4 py-3">
+								<td>
 									if p.Can("proxies.update") || p.Can("proxies.delete") {
-										<div class="flex items-center justify-end gap-0.5">
+										<div class="row-actions">
 											if p.Can("proxies.update") {
-												<a href={ templ.SafeURL(fmt.Sprintf("%s/proxies/%d/edit", p.BasePath, proxy.ID)) } class="row-action" title="Edit" aria-label={ "Edit " + proxy.Name }>
-													@iconEdit()
-												</a>
+												@EditIconLink(proxy.Name, fmt.Sprintf("%s/proxies/%d/edit", p.BasePath, proxy.ID))
 											}
 											if p.Can("proxies.delete") {
-												@DeleteButton(fmt.Sprintf("%s/proxies/%d/delete", p.BasePath, proxy.ID), "Delete this proxy? Monitors using it will connect directly.")
+												@DeleteButton(proxy.Name, fmt.Sprintf("%s/proxies/%d/delete", p.BasePath, proxy.ID), "Monitors using it connect directly.")
 											}
 										</div>
 									}
@@ -68,10 +66,8 @@ templ ProxyListPage(p ProxyListParams) {
 					</tbody>
 				</table>
 			</div>
-		} else if p.Can("proxies.create") {
-			@EmptyState("No proxies yet.", p.BasePath+"/proxies/new", "Add a proxy")
 		} else {
-			@EmptyState("No proxies yet.", "", "")
+			@EmptyState("No proxies yet.")
 		}
 	}
 }
@@ -90,73 +86,39 @@ func (p ProxyFormParams) header() PageHeaderParams {
 templ ProxyFormPage(p ProxyFormParams) {
 	@Layout(p.LayoutParams) {
 		@PageHeader(p.header())
-		<form method="POST" action={ templ.SafeURL(proxyFormAction(p.BasePath, p.Proxy)) } class="max-w-3xl space-y-6">
-			<div class="card card-pad space-y-4">
-				<div>
-					<label class="form-label" for="name">Name</label>
-					<input id="name" type="text" name="name" value={ p.Proxy.Name } required class="form-input" placeholder="Office proxy"/>
+		<form method="POST" action={ templ.SafeURL(proxyFormAction(p.BasePath, p.Proxy)) } class="form-page">
+			@FormError(p.Rejection)
+			@FormSection(Section{ID: "proxy-title", Title: "Proxy", Intro: "Where checks are sent through."}) {
+				@InputField("text", Field{ID: "name", Label: "Name", Attrs: templ.Attributes{"value": p.Proxy.Name, "required": true, "placeholder": "Office proxy"}})
+				@SelectField(Field{ID: "protocol", Label: "Protocol", Width: "quarter"}) {
+					@Option("http", "HTTP", p.Proxy.Protocol == "http")
+					@Option("socks5", "SOCKS5", p.Proxy.Protocol == "socks5")
+				}
+				@InputField("text", Field{ID: "host", Label: "Host", Width: "half", Attrs: templ.Attributes{"value": p.Proxy.Host, "required": true, "placeholder": "proxy.example.com"}})
+				@InputField("number", Field{ID: "port", Label: "Port", Width: "quarter", Attrs: templ.Attributes{"value": fmt.Sprint(p.Proxy.Port), "min": "1", "max": "65535", "required": true}})
+				<div class="switch-list">
+					@SwitchField(Field{ID: "enabled", Label: "Enabled", Hint: "Checks fail while their proxy is disabled.", Attrs: templ.Attributes{"checked": p.Proxy.Enabled}})
 				</div>
-				<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-					<div>
-						<label class="form-label" for="protocol">Protocol</label>
-						<select id="protocol" name="protocol" class="form-select">
-							<option value="http" selected?={ p.Proxy.Protocol == "http" }>HTTP</option>
-							<option value="socks5" selected?={ p.Proxy.Protocol == "socks5" }>SOCKS5</option>
-						</select>
-					</div>
-					<div>
-						<label class="form-label" for="host">Host</label>
-						<input id="host" type="text" name="host" value={ p.Proxy.Host } required class="form-input" placeholder="proxy.example.com"/>
-					</div>
-					<div>
-						<label class="form-label" for="port">Port</label>
-						<input id="port" type="number" name="port" value={ fmt.Sprint(p.Proxy.Port) } min="1" max="65535" required class="form-input tabular-nums"/>
-					</div>
-				</div>
-				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-					<div>
-						<label class="form-label" for="auth_user">Username <span class="text-muted font-normal">(optional)</span></label>
-						<input id="auth_user" type="text" name="auth_user" value={ p.Proxy.AuthUser } autocomplete="off" class="form-input"/>
-					</div>
-					<div>
-						<label class="form-label" for="auth_pass">Password <span class="text-muted font-normal">(optional)</span></label>
-						<input
-							id="auth_pass"
-							type="password"
-							name="auth_pass"
-							value={ p.Proxy.AuthPass }
-							autocomplete="new-password"
-							if p.PasswordStored && p.Proxy.AuthPass == "" {
-								placeholder="Saved. Leave blank to keep it."
-							}
-							class="form-input"
-						/>
-						if p.PasswordStored {
-							<p class="form-hint">When changing the host, port, protocol or username, enter a replacement password or remove the saved value.</p>
-							<label class="mt-1.5 inline-flex items-center gap-2 cursor-pointer text-xs text-muted">
-								<input type="checkbox" name="clear_auth_pass" class="form-checkbox"/>
-								Remove saved value
-							</label>
-						}
-					</div>
-				</div>
-				<label class="flex items-center gap-2 cursor-pointer">
-					<input type="checkbox" name="enabled" checked?={ p.Proxy.Enabled } class="form-checkbox"/>
-					<span class="text-sm text-muted-light">Enabled</span>
-				</label>
-			</div>
-			<div class="flex items-center gap-2">
-				<button type="submit" class="btn-primary">
-					if p.Proxy.ID > 0 {
-						Save changes
-					} else {
-						Create proxy
+			}
+			@FormSection(Section{ID: "sign-in-title", Title: "Sign-in", Intro: "Leave blank when the proxy needs none."}) {
+				@InputField("text", Field{ID: "auth_user", Label: "Username", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.Proxy.AuthUser, "autocomplete": "off"}})
+				@InputField("password", Field{ID: "auth_pass", Label: "Password", Width: "half", Optional: true}.withSavedHint(p.PasswordStored)) {
+					if p.PasswordStored {
+						<p class="form-hint">When changing the host, port, protocol or username, enter a replacement password or remove the saved value.</p>
+						@clearSecret("password", "Remove saved value")
 					}
-				</button>
-				<a href={ templ.SafeURL(p.header().BackHref) } class="btn-secondary">Cancel</a>
-			</div>
+				}
+			}
+			@FormActions(p.header().BackHref, p.submitLabel())
 		</form>
 	}
+}
+
+func (p ProxyFormParams) submitLabel() string {
+	if p.Proxy.ID > 0 {
+		return "Save changes"
+	}
+	return "Create proxy"
 }
 
 func proxyFormAction(basePath string, p *storage.Proxy) string {

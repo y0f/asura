@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestConfigurationTransferRequiresSuperAdmin(t *testing.T) {
@@ -69,7 +69,7 @@ func TestConfigurationTransferRequiresSuperAdmin(t *testing.T) {
 				req := httptest.NewRequest(tc.method, tc.path, body)
 				req.Header.Set("Content-Type", contentType)
 				if tc.web {
-					req.Header.Set("Origin", "http://example.com")
+					req.Header.Set("Origin", "https://example.com")
 					if role == "monitor writer" {
 						// Exercise a surviving session after its read permission is removed.
 						srv.cfg.Auth.APIKeys[len(srv.cfg.Auth.APIKeys)-1].Permissions = []string{"monitors.read", "monitors.write"}

@@ -14,12 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/monitor"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/monitor"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestAgentResultsRequireCurrentJobRevision(t *testing.T) {
@@ -100,7 +99,7 @@ func TestAgentResultCommitRechecksDelegationAndRevision(t *testing.T) {
 				if pipeline {
 					p = monitor.NewPipeline(held, checker.DefaultRegistry(nil, false), incident.NewManager(held, logger), 1, false, logger)
 				}
-				h := api.New(config.Defaults(), held, p, nil, logger, nil)
+				h := newHandler(config.Defaults(), held, p, nil)
 				body := fmt.Sprintf(`[{"monitor_id":%d,"config_revision":%d,"status":"down"}]`, m.ID, current.ConfigRevision)
 				r := httptest.NewRequest("POST", "/api/v1/agent/results", strings.NewReader(body)).WithContext(ctx)
 				r.Header.Set("X-Agent-Token", a.Token)
@@ -136,6 +135,82 @@ func TestAgentResultCommitRechecksDelegationAndRevision(t *testing.T) {
 				}
 				assertNoAgentObservation(t, env.store, m.ID)
 			})
+		}
+	}
+}
+
+func TestAgentResultsAreBounded(t *testing.T) {
+	env := newTestEnv(t, nil, true, nil)
+	a, m := agentMonitor(t, env)
+	m, err := env.store.GetMonitor(t.Context(), m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(results ...map[string]any) string {
+		t.Helper()
+		for _, result := range results {
+			result["monitor_id"], result["config_revision"], result["status"] = m.ID, m.ConfigRevision, "down"
+		}
+		body, _ := json.Marshal(results)
+		return env.do("POST", "/api/v1/agent/results", string(body), map[string]string{"X-Agent-Token": a.Token}).Body.String()
+	}
+	huge := strings.Repeat("x", 1<<20)
+	for _, field := range []string{"body_hash", "cert_fingerprint", "dns_records"} {
+		if got := post(map[string]any{field: huge}); !strings.Contains(got, `"accepted":0`) {
+			t.Errorf("accepted a huge %s: %s", field, got)
+		}
+	}
+	for _, result := range []map[string]any{{"response_time": int64(1) << 62}, {"response_time": -1}, {"status_code": 1 << 40}, {"status_code": -1}} {
+		if got := post(result); !strings.Contains(got, `"accepted":0`) {
+			t.Errorf("accepted %v: %s", result, got)
+		}
+	}
+	got := post(map[string]any{"message": huge}, map[string]any{}, map[string]any{})
+	if !strings.Contains(got, `"accepted":1`) || !strings.Contains(got, `"rejected":2`) {
+		t.Errorf("several results for one monitor: %s", got)
+	}
+	inc, err := env.store.GetOpenIncident(t.Context(), m.ID)
+	if err != nil || len(inc.Cause) > 4<<10 {
+		t.Errorf("incident: %v", err)
+	}
+}
+
+type unstorableResultStore struct {
+	storage.Store
+	monitorID int64
+}
+
+func (s unstorableResultStore) RecordMonitorCheck(ctx context.Context, m *storage.Monitor, r *storage.CheckResult, st *storage.MonitorStatus, e *storage.CheckEffects) error {
+	if m.ID == s.monitorID {
+		return errors.New("database is locked")
+	}
+	return s.Store.RecordMonitorCheck(ctx, m, r, st, e)
+}
+
+func TestAgentLearnsWhichResultsWereNotStored(t *testing.T) {
+	env := newTestEnv(t, nil, false, nil)
+	a, m := agentMonitor(t, env)
+	m, err := env.store.GetMonitor(t.Context(), m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, failing := range []bool{true, false} {
+		store := unstorableResultStore{Store: env.store}
+		if failing {
+			store.monitorID = m.ID
+		}
+		h := newHandler(config.Defaults(), store, nil, nil)
+		body := fmt.Sprintf(`[{"monitor_id":%d,"config_revision":%d,"status":"up"},{"monitor_id":999,"config_revision":1,"status":"up"}]`, m.ID, m.ConfigRevision)
+		r := httptest.NewRequest("POST", "/api/v1/agent/results", strings.NewReader(body))
+		r.Header.Set("X-Agent-Token", a.Token)
+		w := httptest.NewRecorder()
+		h.AgentAuth(http.HandlerFunc(h.AgentPostResults)).ServeHTTP(w, r)
+		want := `"failed_monitors":[]`
+		if failing {
+			want = fmt.Sprintf(`"failed_monitors":[%d]`, m.ID)
+		}
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) || !strings.Contains(w.Body.String(), `"stale":1`) {
+			t.Errorf("failing %v: %d %s", failing, w.Code, w.Body.String())
 		}
 	}
 }

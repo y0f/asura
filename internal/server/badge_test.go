@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func assertBadgeResponse(t *testing.T, w *httptest.ResponseRecorder, status int, value string) {
@@ -43,7 +43,7 @@ func createMonitorOnStatusPage(t *testing.T, srv *Server, adminKey string) int64
 		SuccessThreshold: 1,
 		Enabled:          true,
 	}
-	if err := srv.store.CreateMonitor(ctx, mon); err != nil {
+	if err := srv.store.(*storage.SQLStore).CreateMonitor(ctx, mon); err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,11 +52,11 @@ func createMonitorOnStatusPage(t *testing.T, srv *Server, adminKey string) int64
 		Slug:    "test",
 		Enabled: true,
 	}
-	if err := srv.store.CreateStatusPage(ctx, sp); err != nil {
+	if err := srv.store.(*storage.SQLStore).CreateStatusPage(ctx, sp); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.store.SetStatusPageMonitors(ctx, sp.ID, []storage.StatusPageMonitor{
+	if err := srv.store.(*storage.SQLStore).SetStatusPageMonitors(ctx, sp.ID, []storage.StatusPageMonitor{
 		{PageID: sp.ID, MonitorID: mon.ID, SortOrder: 0},
 	}); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestBadgeStatus(t *testing.T) {
 			SuccessThreshold: 1,
 			Enabled:          true,
 		}
-		if err := srv.store.CreateMonitor(ctx, mon); err != nil {
+		if err := srv.store.(*storage.SQLStore).CreateMonitor(ctx, mon); err != nil {
 			t.Fatal(err)
 		}
 

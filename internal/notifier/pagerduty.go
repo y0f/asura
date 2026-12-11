@@ -1,15 +1,12 @@
 package notifier
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type PagerDutySettings struct {
@@ -23,14 +20,14 @@ func (s *PagerDutySender) Type() string { return "pagerduty" }
 func (s *PagerDutySender) Send(ctx context.Context, channel *storage.NotificationChannel, payload *Payload) error {
 	var settings PagerDutySettings
 	if err := json.Unmarshal(channel.Settings, &settings); err != nil {
-		return fmt.Errorf("invalid pagerduty settings: %w", err)
+		return permanent(fmt.Errorf("invalid pagerduty settings: %w", err))
 	}
 	if settings.RoutingKey == "" {
-		return fmt.Errorf("pagerduty routing_key is required")
+		return permanent(fmt.Errorf("pagerduty routing_key is required"))
 	}
 
 	action, severity := pagerdutyAction(payload.EventType)
-	dedupKey := pagerdutyDedupKey(payload)
+	dedupKey := payload.dedupKey()
 
 	event := map[string]any{
 		"routing_key":  settings.RoutingKey,
@@ -43,35 +40,16 @@ func (s *PagerDutySender) Send(ctx context.Context, channel *storage.Notificatio
 			"summary":   FormatMessage(payload),
 			"source":    "asura",
 			"severity":  severity,
-			"timestamp": time.Now().UTC().Format(time.RFC3339),
+			"timestamp": payload.occurredAt().Format(time.RFC3339),
 		}
 	}
 
-	body, _ := json.Marshal(event)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"https://events.pagerduty.com/v2/enqueue", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	client := newHTTPClient(false)
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("pagerduty request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("pagerduty returned status %d", resp.StatusCode)
-	}
-	return nil
+	return postJSON(ctx, "pagerduty", "https://events.pagerduty.com/v2/enqueue", false, event)
 }
 
 func pagerdutyAction(eventType string) (string, string) {
 	switch eventType {
-	case "incident.created", "incident.reminder", "content.changed", "test":
+	case "incident.created", "incident.reminder", "incident.escalated", "content.changed", "test":
 		return "trigger", "critical"
 	case "incident.acknowledged":
 		return "acknowledge", ""
@@ -80,14 +58,4 @@ func pagerdutyAction(eventType string) (string, string) {
 	default:
 		return "trigger", "warning"
 	}
-}
-
-func pagerdutyDedupKey(p *Payload) string {
-	if p.Incident != nil {
-		return fmt.Sprintf("asura-monitor-%d-incident-%d", p.Incident.MonitorID, p.Incident.ID)
-	}
-	if p.Monitor != nil {
-		return fmt.Sprintf("asura-monitor-%d", p.Monitor.ID)
-	}
-	return "asura-test"
 }

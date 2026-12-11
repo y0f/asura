@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // The fake clock exercises the real retry interval without wall-clock delays.
@@ -138,7 +138,7 @@ func TestSchedulerRetriesFailedSnapshotWithoutAnotherMutation(t *testing.T) {
 						job := <-jobs
 						scheduler.complete(job.Monitor.ID)
 					}
-					time.Sleep(time.Second)
+					time.Sleep(2 * time.Second)
 					synctest.Wait()
 					select {
 					case job := <-jobs:
@@ -184,6 +184,24 @@ func TestSchedulerUnavailableProxyDoesNotRetryOrBypass(t *testing.T) {
 				t.Fatalf("unavailable route retried or lost fail-closed binding: loads=%d monitor=%+v", loads, mon)
 			}
 		})
+	}
+}
+
+func TestSchedulerProxyAddress(t *testing.T) {
+	for host, want := range map[string]string{
+		"proxy.test":    "http://proxy.test:8080",
+		"2001:db8::1":   "http://[2001:db8::1]:8080",
+		"[2001:db8::1]": "http://[2001:db8::1]:8080",
+	} {
+		id := int64(1)
+		store := &retrySchedulerStore{proxy: storage.Proxy{ID: id, Protocol: "http", Host: host, Port: 8080, Enabled: true}}
+		mon := &storage.Monitor{ID: 1, ProxyID: &id}
+		if err := NewScheduler(store, nil, discardLogger()).resolveProxyURLs(t.Context(), []*storage.Monitor{mon}); err != nil {
+			t.Fatal(err)
+		}
+		if mon.ProxyURL != want {
+			t.Errorf("%s: %s, want %s", host, mon.ProxyURL, want)
+		}
 	}
 }
 

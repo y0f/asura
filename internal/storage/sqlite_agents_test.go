@@ -60,8 +60,8 @@ func TestAgentCRUD(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, _ := store.GetAgent(ctx, a.ID)
-		if got.LastHeartbeat == nil {
+		got, err := store.GetAgentByToken(ctx, a.Token)
+		if err != nil || got.LastHeartbeat == nil {
 			t.Fatal("expected non-nil heartbeat after update")
 		}
 	})
@@ -74,7 +74,7 @@ func TestAgentCRUD(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err := store.GetAgent(ctx, a.ID)
+		_, err := store.GetAgentByToken(ctx, a.Token)
 		if err == nil {
 			t.Fatal("expected error after deletion")
 		}
@@ -350,9 +350,6 @@ func TestAgentJobsWithRequestDataNeedAssignment(t *testing.T) {
 			if (job != nil) != tt.offered {
 				t.Fatalf("offered = %v, want %v", job != nil, tt.offered)
 			}
-			if ok, err := store.AgentMayCheckMonitor(ctx, agentID, m.ID); err != nil || ok != tt.offered {
-				t.Fatalf("AgentMayCheckMonitor = %v, %v; want %v (same rule as ListAgentJobs)", ok, err, tt.offered)
-			}
 			if job != nil && tt.name == "header, assigned" {
 				var s map[string]any
 				json.Unmarshal(job.Settings, &s)
@@ -380,10 +377,6 @@ func TestAgentJobsRequireCurrentExplicitAssignment(t *testing.T) {
 		jobs, err := store.ListAgentJobs(ctx, a.ID)
 		if err != nil || (len(jobs) == 1) != want || len(jobs) > 1 {
 			t.Fatalf("jobs=%+v, error=%v; offered=%t", jobs, err, want)
-		}
-		allowed, err := store.AgentMayCheckMonitor(ctx, a.ID, m.ID)
-		if err != nil || allowed != want {
-			t.Fatalf("result authority=%t, error=%v; want %t", allowed, err, want)
 		}
 	}
 	check(false)

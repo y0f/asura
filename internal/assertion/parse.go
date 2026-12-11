@@ -8,7 +8,30 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/y0f/asura/v3/internal/jsonutil"
+	"github.com/y0f/asura/v4/internal/jsonutil"
+)
+
+// MaxGroups limits a set and MaxConditions each of its groups.
+const (
+	MaxGroups     = 100
+	MaxConditions = 100
+)
+
+var (
+	comparisons = []string{"eq", "neq", "gt", "lt", "gte", "lte"}
+	valueTests  = append(slices.Clone(comparisons), "contains", "not_contains", "exists")
+
+	// Operators lists what each type of condition can test, its default first.
+	Operators = map[string][]string{
+		"status_code":   comparisons,
+		"response_time": comparisons,
+		"cert_expiry":   comparisons,
+		"body_contains": {"contains", "not_contains"},
+		"body_regex":    {"matches", "not_matches"},
+		"json_path":     valueTests,
+		"header":        valueTests,
+		"dns_record":    {"contains", "eq"},
+	}
 )
 
 // Parse validates the complete configuration before evaluation. Invalid rules
@@ -30,29 +53,28 @@ func Parse(raw json.RawMessage) (ConditionSet, error) {
 }
 
 func validateConditions(set ConditionSet) error {
-	if !validLogic(set.Operator) || len(set.Groups) > 100 {
+	if !validLogic(set.Operator) || len(set.Groups) > MaxGroups {
 		return fmt.Errorf("assertion groups/operator exceed supported limits")
 	}
 	for _, group := range set.Groups {
-		if !validLogic(group.Operator) || len(group.Conditions) > 100 {
+		if !validLogic(group.Operator) || len(group.Conditions) > MaxConditions {
 			return fmt.Errorf("assertion conditions/operator exceed supported limits")
 		}
 		for _, condition := range group.Conditions {
-			operators := []string{"", "eq", "neq", "gt", "lt", "gte", "lte"}
+			operators, known := Operators[condition.Type]
+			if !known {
+				return fmt.Errorf("unknown assertion type")
+			}
 			switch condition.Type {
 			case "status_code", "response_time", "cert_expiry":
 				if _, err := strconv.ParseInt(condition.Value, 10, 64); err != nil {
 					return fmt.Errorf("numeric assertion requires an integer value")
 				}
-			case "body_contains":
-				operators = []string{"", "contains", "not_contains"}
 			case "body_regex":
-				operators = []string{"", "matches", "not_matches"}
 				if _, err := compileRegex(condition.Value); err != nil {
 					return fmt.Errorf("invalid assertion regular expression")
 				}
 			case "header", "json_path":
-				operators = append(operators, "contains", "not_contains", "exists")
 				if condition.Target == "" {
 					return fmt.Errorf("header/JSON assertion target is required")
 				}
@@ -62,12 +84,8 @@ func validateConditions(set ConditionSet) error {
 						return fmt.Errorf("numeric header/JSON assertion requires a finite number")
 					}
 				}
-			case "dns_record":
-				operators = []string{"", "contains", "eq"}
-			default:
-				return fmt.Errorf("unknown assertion type")
 			}
-			if !slices.Contains(operators, condition.Operator) {
+			if condition.Operator != "" && !slices.Contains(operators, condition.Operator) {
 				return fmt.Errorf("unsupported assertion operator")
 			}
 		}

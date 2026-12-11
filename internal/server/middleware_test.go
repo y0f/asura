@@ -1,6 +1,9 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -46,5 +49,16 @@ func TestBuildFrameAncestorsDirective(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCORSAllowsThePasswordOfAStatusPage(t *testing.T) {
+	handler := cors([]string{"https://example.test"})(http.NotFoundHandler())
+	r := httptest.NewRequest(http.MethodOptions, "/api/v1/status-pages/1/public", nil)
+	r.Header.Set("Origin", "https://example.test")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if got := w.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(got, "X-Status-Page-Password") {
+		t.Fatalf("allowed headers: %q", got)
 	}
 }

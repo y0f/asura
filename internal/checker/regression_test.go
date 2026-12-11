@@ -17,9 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // openConnCounter tracks how many server-side connections are currently open.
@@ -34,8 +32,7 @@ func (c *openConnCounter) hook(_ net.Conn, st http.ConnState) {
 	}
 }
 
-// countingListener counts accepted connections that have not been closed yet;
-// it survives the h2c hijack, unlike ConnState.
+// countingListener counts accepted connections that have not been closed yet.
 type countingListener struct {
 	net.Listener
 	open *atomic.Int64
@@ -107,7 +104,7 @@ func TestGRPCReleasesConnections(t *testing.T) {
 		w.Write(encodeGRPCFrame([]byte{0x08, 0x01}))
 		w.Header().Set("Grpc-Status", "0")
 	})
-	srv := httptest.NewUnstartedServer(h2c.NewHandler(h, &http2.Server{}))
+	srv := newH2CServer(h)
 	srv.Listener = &countingListener{Listener: srv.Listener, open: &cc.open}
 	srv.Start()
 	defer srv.Close()

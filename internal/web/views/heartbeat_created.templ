@@ -3,7 +3,7 @@ package views
 import (
 	"fmt"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // HeartbeatCreatedParams is used only for the successful creation response.
@@ -17,11 +17,11 @@ type HeartbeatCreatedParams struct {
 templ HeartbeatCreatedPage(p HeartbeatCreatedParams) {
 	@Layout(p.LayoutParams) {
 		@PageHeader(PageHeaderParams{Title: "Heartbeat monitor created", Subtitle: p.Monitor.Name})
-		<section class="card card-pad max-w-2xl" aria-labelledby="heartbeat-save">
-			<h2 id="heartbeat-save" class="text-lg font-semibold">Save the ping URL</h2>
-			<p class="subtitle mt-1 mb-4">This URL is shown once. Anyone with it can report a heartbeat, so keep it private.</p>
+		<section class="card" aria-labelledby="heartbeat-save">
+			<h2 id="heartbeat-save">Save the ping URL</h2>
+			<p class="card-intro">This URL is shown once. Anyone with it can report a heartbeat, so keep it private.</p>
 			@OneTimePingURL("heartbeat-ping-url", p.PingURL)
-			<div class="mt-5">
+			<div>
 				if p.CanMonitor("monitors.read", p.Monitor.ID, p.Monitor.GroupID) {
 					<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, p.Monitor.ID)) } class="btn-primary">View monitor</a>
 				} else {

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 func TestHTTPRedirectLimitCountsFollowedHops(t *testing.T) {
@@ -29,7 +29,7 @@ func TestHTTPRedirectLimitCountsFollowedHops(t *testing.T) {
 		{name: "zero uses default ten hops", hops: 10, status: 200, wantStatus: "up", wantRequests: 11},
 		{name: "default ceiling enforced", hops: 11, status: 200, wantStatus: "down", wantRequests: 11},
 		{name: "following explicitly disabled", hops: 1, follow: &followFalse, status: 302, wantStatus: "up", wantRequests: 1},
-		{name: "positive limit takes precedence", limit: 1, hops: 1, follow: &followFalse, status: 200, wantStatus: "up", wantRequests: 2},
+		{name: "explicitly disabled despite a limit", limit: 1, hops: 1, follow: &followFalse, status: 302, wantStatus: "up", wantRequests: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var requests atomic.Int64

@@ -2,19 +2,21 @@ package monitor
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
-func testStore(t *testing.T) *storage.SQLiteStore {
+func testStore(t *testing.T) *storage.SQLStore {
 	t.Helper()
 	tmpFile, err := os.CreateTemp("", "asura-monitor-test-*.db")
 	if err != nil {
@@ -33,27 +35,6 @@ func testStore(t *testing.T) *storage.SQLiteStore {
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
-}
-
-func TestHashBody(t *testing.T) {
-	t.Run("deterministic", func(t *testing.T) {
-		h1 := HashBody("hello world")
-		h2 := HashBody("hello world")
-		if h1 != h2 {
-			t.Fatal("expected same hash for same input")
-		}
-		if len(h1) != 64 {
-			t.Fatalf("expected 64 hex chars, got %d", len(h1))
-		}
-	})
-
-	t.Run("different inputs differ", func(t *testing.T) {
-		h1 := HashBody("hello")
-		h2 := HashBody("world")
-		if h1 == h2 {
-			t.Fatal("different inputs should have different hashes")
-		}
-	})
 }
 
 func TestEvaluateAssertions(t *testing.T) {
@@ -157,50 +138,6 @@ func TestBuildCheckResult(t *testing.T) {
 	if cr.BodyHash != "abc123" {
 		t.Fatalf("expected body_hash preserved when TrackChanges is off, got %s", cr.BodyHash)
 	}
-}
-
-func TestEmitNotification(t *testing.T) {
-	logger := discardLogger()
-	store := testStore(t)
-	registry := checker.NewRegistry()
-	incMgr := incident.NewManager(store, logger)
-	p := NewPipeline(store, registry, incMgr, 1, false, logger)
-
-	t.Run("event lands on channel", func(t *testing.T) {
-		mon := &storage.Monitor{ID: 1, Name: "test"}
-		p.emitNotification(context.Background(), "incident.created", nil, mon, nil)
-
-		select {
-		case ev := <-p.notifyChan:
-			if ev.EventType != "incident.created" {
-				t.Fatalf("expected incident.created, got %s", ev.EventType)
-			}
-			if ev.MonitorID != 1 {
-				t.Fatalf("expected monitor_id 1, got %d", ev.MonitorID)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("timeout waiting for notification")
-		}
-	})
-
-	t.Run("full channel increments dropped counter", func(t *testing.T) {
-		smallStore := testStore(t)
-		smallIncMgr := incident.NewManager(smallStore, logger)
-		smallRegistry := checker.NewRegistry()
-		smallP := NewPipeline(smallStore, smallRegistry, smallIncMgr, 1, false, logger)
-		// Replace notifyChan with a size-1 channel and fill it
-		smallP.notifyChan = make(chan NotificationEvent, 1)
-		smallP.notifyChan <- NotificationEvent{}
-		before := smallP.droppedNotifications.Load()
-
-		mon := &storage.Monitor{ID: 2}
-		smallP.emitNotification(context.Background(), "test", nil, mon, nil)
-
-		after := smallP.droppedNotifications.Load()
-		if after <= before {
-			t.Fatal("expected dropped counter to increment")
-		}
-	})
 }
 
 func TestHandleResult(t *testing.T) {
@@ -343,11 +280,8 @@ func TestProcessIncidents(t *testing.T) {
 		p.processIncidents(ctx, mon, "up", status, "")
 
 		inc, err := store.GetOpenIncident(ctx, mon.ID)
-		if err != nil {
-			// sql.ErrNoRows is expected here
-		}
-		if inc != nil {
-			t.Fatal("expected no open incident after resolution")
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("open incident after resolution: %+v %v", inc, err)
 		}
 
 		select {
@@ -582,10 +516,14 @@ func TestShouldResend(t *testing.T) {
 		}
 	})
 
-	t.Run("returns true when never notified", func(t *testing.T) {
-		mon := &storage.Monitor{ID: 3, ResendInterval: 60}
+	t.Run("starts the interval when the last alert is unknown", func(t *testing.T) {
+		mon := &storage.Monitor{ID: 3, ResendInterval: 1}
+		if p.shouldResend(mon) {
+			t.Fatal("repeated an alert right after a restart")
+		}
+		time.Sleep(1100 * time.Millisecond)
 		if !p.shouldResend(mon) {
-			t.Fatal("expected true when never notified")
+			t.Fatal("never repeated the alert after a restart")
 		}
 	})
 
@@ -708,20 +646,6 @@ func TestSchedulerDispatch(t *testing.T) {
 		}
 		if !found {
 			t.Fatal("expected at least one job dispatched")
-		}
-	})
-
-	t.Run("full channel increments dropped jobs", func(t *testing.T) {
-		fullJobs := make(chan Job) // unbuffered = full
-		fullSched := NewScheduler(store, fullJobs, logger)
-		fullSched.loadMonitors(ctx)
-
-		before := fullSched.droppedJobs.Load()
-		fullSched.dispatch(time.Now().Add(10 * time.Minute))
-		after := fullSched.droppedJobs.Load()
-
-		if after <= before {
-			t.Fatal("expected dropped jobs to increment")
 		}
 	})
 }
@@ -847,6 +771,14 @@ func TestSchedulerUpdateInterval(t *testing.T) {
 			s.complete((<-jobs).Monitor.ID)
 		}
 
+		// The second run is spread over the interval; cadence starts there.
+		now = time.Unix(0, s.entries[mon.ID].nextRun)
+		s.dispatch(now)
+		if len(jobs) != 1 {
+			t.Fatal("monitor did not fire at its scheduled time")
+		}
+		s.complete((<-jobs).Monitor.ID)
+
 		// Dispatch at now+60s: with 120s interval, should NOT fire
 		s.dispatch(now.Add(60 * time.Second))
 		select {
@@ -856,8 +788,8 @@ func TestSchedulerUpdateInterval(t *testing.T) {
 			// good
 		}
 
-		// Dispatch at now+121s: should fire
-		s.dispatch(now.Add(121 * time.Second))
+		// Dispatch at now+120s: should fire
+		s.dispatch(now.Add(120 * time.Second))
 		select {
 		case <-jobs:
 			// good

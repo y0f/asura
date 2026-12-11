@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestProxyRoutingWebDeleteReturnsConflict(t *testing.T) {
@@ -29,7 +29,7 @@ func TestProxyRoutingWebDeleteReturnsConflict(t *testing.T) {
 	r.SetPathValue("id", strconvI(p.ID))
 	w := httptest.NewRecorder()
 	h.ProxyDelete(w, r)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "change their routing") {
+	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Set-Cookie"), "toast=error%3A") {
 		t.Fatalf("referenced proxy deletion: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -69,7 +69,7 @@ func TestProxyFormRetargetAndWriteOnlyRedirect(t *testing.T) {
 	key := &config.APIKeyConfig{Name: "writer", Permissions: []string{"proxies.update", "incidents.read"}}
 	update := func(host, password, clear string) *httptest.ResponseRecorder {
 		t.Helper()
-		form := url.Values{"name": {"renamed"}, "protocol": {"http"}, "host": {host}, "port": {"8080"}, "auth_user": {"user"}, "auth_pass": {password}, "enabled": {"on"}, "clear_auth_pass": {clear}}
+		form := url.Values{"name": {"renamed"}, "protocol": {"http"}, "host": {host}, "port": {"8080"}, "auth_user": {"user"}, "auth_pass": {password}, "enabled": {"on"}, "clear_secrets": {clear}}
 		r := adminRequest("POST", "/console/proxies/"+strconvI(p.ID), form)
 		r.SetPathValue("id", strconvI(p.ID))
 		r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, key))
@@ -93,7 +93,7 @@ func TestProxyFormRetargetAndWriteOnlyRedirect(t *testing.T) {
 	if err != nil || got.Name != "renamed" || got.AuthPass != p.AuthPass {
 		t.Fatal("metadata edit dropped the password")
 	}
-	w = update("other.test", "", "on")
+	w = update("other.test", "", "password")
 	got, err = store.GetProxy(context.Background(), p.ID)
 	if w.Code != 303 || err != nil || got.Host != "other.test" || got.AuthPass != "" {
 		t.Fatal("explicit clearing did not permit destination change")

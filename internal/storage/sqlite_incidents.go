@@ -4,11 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"math"
-	"strings"
 	"time"
 )
 
-func (s *SQLiteStore) CreateIncident(ctx context.Context, inc *Incident) error {
+func (s *SQLStore) CreateIncident(ctx context.Context, inc *Incident) error {
 	if inc.Severity == "" {
 		inc.Severity = "critical"
 	}
@@ -48,7 +47,7 @@ func scanIncident(scan func(dest ...any) error, withName bool) (*Incident, error
 	return &inc, nil
 }
 
-func (s *SQLiteStore) GetIncident(ctx context.Context, id int64, access ...MonitorAccess) (*Incident, error) {
+func (s *SQLStore) GetIncident(ctx context.Context, id int64, access ...MonitorAccess) (*Incident, error) {
 	clause, args := monitorAccessSQL("m", access)
 	row := s.readDB.QueryRowContext(ctx,
 		`SELECT `+incidentColumnsWithName+`
@@ -57,11 +56,7 @@ func (s *SQLiteStore) GetIncident(ctx context.Context, id int64, access ...Monit
 	return scanIncident(row.Scan, true)
 }
 
-func (s *SQLiteStore) ListIncidents(ctx context.Context, monitorID int64, status string, search string, p Pagination) (*PaginatedResult, error) {
-	return s.ListIncidentsFiltered(ctx, IncidentListFilter{MonitorID: monitorID, Status: status, Search: search}, p)
-}
-
-func (s *SQLiteStore) ListIncidentsFiltered(ctx context.Context, f IncidentListFilter, p Pagination) (*PaginatedResult, error) {
+func (s *SQLStore) ListIncidentsFiltered(ctx context.Context, f IncidentListFilter, p Pagination) (*PaginatedResult, error) {
 	where := "1=1"
 	clause, args := monitorAccessSQL("m", f.Access)
 	where += clause
@@ -128,67 +123,13 @@ func (s *SQLiteStore) ListIncidentsFiltered(ctx context.Context, f IncidentListF
 	}, nil
 }
 
-func (s *SQLiteStore) ListRecentIncidents(ctx context.Context, monitorIDs []int64, resolvedSince time.Time, limit int) ([]*Incident, error) {
-	if len(monitorIDs) == 0 || limit <= 0 {
-		return []*Incident{}, nil
-	}
-	placeholders := strings.Repeat("?,", len(monitorIDs))
-	args := make([]any, 0, len(monitorIDs)+2)
-	for _, id := range monitorIDs {
-		args = append(args, id)
-	}
-	args = append(args, formatTime(resolvedSince), limit)
-
-	rows, err := s.readDB.QueryContext(ctx,
-		`SELECT `+incidentColumnsWithName+`
-		 FROM incidents i LEFT JOIN monitors m ON m.id = i.monitor_id
-		 WHERE i.monitor_id IN (`+placeholders[:len(placeholders)-1]+`)
-		   AND NOT (i.status='resolved' AND i.resolved_at IS NOT NULL AND i.resolved_at < ?)
-		 ORDER BY i.started_at DESC LIMIT ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	incidents := []*Incident{}
-	for rows.Next() {
-		inc, err := scanIncident(rows.Scan, true)
-		if err != nil {
-			return nil, err
-		}
-		incidents = append(incidents, inc)
-	}
-	return incidents, rows.Err()
-}
-
-func (s *SQLiteStore) UpdateIncident(ctx context.Context, inc *Incident) error {
-	var ackAt, resAt any
-	if inc.AcknowledgedAt != nil {
-		ackAt = formatTime(*inc.AcknowledgedAt)
-	}
-	if inc.ResolvedAt != nil {
-		resAt = formatTime(*inc.ResolvedAt)
-	}
-	_, err := s.writeDB.ExecContext(ctx,
-		`UPDATE incidents SET status=?, severity=?, cause=?, acknowledged_at=?, acknowledged_by=?, resolved_at=?, resolved_by=?,
-		 announcement_pending=CASE WHEN ?='resolved' THEN 0 ELSE announcement_pending END,
-		 escalation_pending=CASE WHEN ?='resolved' THEN 0 ELSE escalation_pending END WHERE id=?`,
-		inc.Status, inc.Severity, inc.Cause, ackAt, inc.AcknowledgedBy, resAt, inc.ResolvedBy, inc.Status, inc.Status, inc.ID)
-	return err
-}
-
-func (s *SQLiteStore) DeleteIncident(ctx context.Context, id int64, access ...MonitorAccess) error {
+func (s *SQLStore) DeleteIncident(ctx context.Context, id int64, access ...MonitorAccess) error {
 	clause, args := monitorOwnerAccessSQL("monitor_id", access)
 	result, err := s.writeDB.ExecContext(ctx, "DELETE FROM incidents WHERE id=?"+clause, append([]any{id}, args...)...)
 	return scopedMutationResult(result, err, access)
 }
 
-func (s *SQLiteStore) MarkIncidentAnnounced(ctx context.Context, id int64) error {
-	_, err := s.writeDB.ExecContext(ctx, "UPDATE incidents SET announcement_pending=0 WHERE id=?", id)
-	return err
-}
-
-func (s *SQLiteStore) GetOpenIncident(ctx context.Context, monitorID int64, access ...MonitorAccess) (*Incident, error) {
+func (s *SQLStore) GetOpenIncident(ctx context.Context, monitorID int64, access ...MonitorAccess) (*Incident, error) {
 	clause, args := monitorAccessSQL("m", access)
 	row := s.readDB.QueryRowContext(ctx,
 		`SELECT `+incidentColumnsWithName+`
@@ -197,22 +138,7 @@ func (s *SQLiteStore) GetOpenIncident(ctx context.Context, monitorID int64, acce
 	return scanIncident(row.Scan, true)
 }
 
-// --- Incident Events ---
-
-func (s *SQLiteStore) InsertIncidentEvent(ctx context.Context, e *IncidentEvent) error {
-	now := formatTime(time.Now())
-	id, err := insertID(ctx, s.writeDB,
-		`INSERT INTO incident_events (incident_id, type, message, created_at) VALUES (?, ?, ?, ?)`,
-		e.IncidentID, e.Type, e.Message, now)
-	if err != nil {
-		return err
-	}
-	e.ID = id
-	e.CreatedAt = parseTime(now)
-	return nil
-}
-
-func (s *SQLiteStore) ListIncidentEvents(ctx context.Context, incidentID int64, access ...MonitorAccess) ([]*IncidentEvent, error) {
+func (s *SQLStore) ListIncidentEvents(ctx context.Context, incidentID int64, access ...MonitorAccess) ([]*IncidentEvent, error) {
 	var reader monitorReadQuery = s.readDB
 	if len(access) > 0 {
 		tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

@@ -31,11 +31,3 @@ func IsAnomaly(responseTimeMs int64, baselineAvg, baselineStddev float64, sensit
 	upper := baselineAvg + t*baselineStddev
 	return float64(responseTimeMs) > upper
 }
-
-func ValidSensitivity(s string) bool {
-	switch s {
-	case SensitivityOff, SensitivityLow, SensitivityMedium, SensitivityHigh:
-		return true
-	}
-	return false
-}

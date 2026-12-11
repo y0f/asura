@@ -1,46 +1,64 @@
+// Server-sent events for the page that asks for them: an element with
+// data-sse-url and data-sse-target refreshes its target on a relevant event.
+// Only a visible page holds a connection: over HTTP/1.1 a browser opens six to
+// a server, and six tabs would leave none for anything else.
 (function () {
-    if (typeof EventSource === 'undefined' || typeof htmx === 'undefined') return;
-    if (window.__asuraSSEController) {
-        window.__asuraSSEController.sync();
-        return;
-    }
+    'use strict';
 
-    var source = null, url = '';
-    function marker() {
+    const EVENTS = [
+        'incident.created', 'incident.acknowledged', 'incident.resolved', 'incident.reminder', 'incident.escalated',
+        'content.changed', 'cert.changed', 'sla.breach',
+    ];
+    let source = null;
+    let url = '';
+    let missedEvents = false;
+
+    function subscription() {
         return document.querySelector('[data-sse-url][data-sse-target]');
     }
+
+    function refreshTarget() {
+        // Refreshes replace the target element, so look it up for every event.
+        const target = document.getElementById(subscription()?.dataset.sseTarget ?? '');
+        if (target) htmx.trigger(target, 'sse:refresh');
+    }
+
     function close() {
-        if (source) source.close();
-        source = window.__asuraSSE = null;
+        source?.close();
+        source = null;
         url = '';
     }
+
+    // Follows boosted navigation. EventSource reconnects on its own after
+    // transient errors, and the target's polling covers the gap.
     function sync() {
-        var el = marker();
-        if (!el || !el.dataset.sseUrl || !document.getElementById(el.dataset.sseTarget)) {
+        const wanted = subscription()?.dataset.sseUrl;
+        if (!wanted || document.hidden) {
             close();
             return;
         }
-        if (source && url === el.dataset.sseUrl) return;
+        if (source && url === wanted) return;
         close();
-        url = el.dataset.sseUrl;
-        var connection = source = window.__asuraSSE = new EventSource(url);
-        ['incident.created', 'incident.resolved', 'content.changed', 'cert.changed', 'sla.breach'].forEach(function (event) {
-            connection.addEventListener(event, function () {
-                if (source !== connection) return;
-                var current = marker();
-                var target = current && document.getElementById(current.dataset.sseTarget);
-                // Refreshes replace the target, so resolve it for each event.
-                if (target) htmx.trigger(target, 'sse:refresh');
-            });
-        });
-        // EventSource reconnects after transient errors; polling remains a fallback.
+        url = wanted;
+        source = new EventSource(url);
+        for (const event of EVENTS) source.addEventListener(event, refreshTarget);
     }
 
-    // Boosted navigation can execute this script again without replacing the shell.
-    window.__asuraSSEController = { sync: sync };
+    function suspend() {
+        if (source) missedEvents = true;
+        close();
+    }
+
+    function resume() {
+        sync();
+        if (!source || !missedEvents) return;
+        missedEvents = false;
+        refreshTarget();
+    }
+
     document.addEventListener('htmx:afterSwap', sync);
     document.addEventListener('htmx:historyRestore', sync);
-    window.addEventListener('pagehide', close);
-    window.addEventListener('pageshow', sync);
-    sync();
+    document.addEventListener('visibilitychange', () => (document.hidden ? suspend() : resume()));
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', resume);
 })();

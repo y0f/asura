@@ -2,13 +2,14 @@ package escalation
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func testStore(t *testing.T) storage.Store {
@@ -33,297 +34,102 @@ func testLogger() *slog.Logger {
 }
 
 func TestStartEscalation(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	logger := testLogger()
-
-	ep := &storage.EscalationPolicy{Name: "Test", Enabled: true}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
-	steps := []*storage.EscalationPolicyStep{
-		{StepOrder: 0, DelayMinutes: 0, NotificationChannelIDs: []int64{1}},
-		{StepOrder: 1, DelayMinutes: 5, NotificationChannelIDs: []int64{2}},
-	}
-	if err := store.ReplaceEscalationPolicySteps(ctx, ep.ID, steps); err != nil {
-		t.Fatal(err)
-	}
-
-	mon := &storage.Monitor{
-		Name: "Test Mon", Type: "http", Target: "https://example.com",
-		Interval: 60, Timeout: 10, Enabled: true,
-		FailureThreshold: 3, SuccessThreshold: 1,
-		EscalationPolicyID: &ep.ID,
-	}
-	if err := store.CreateMonitor(ctx, mon); err != nil {
-		t.Fatal(err)
-	}
-
-	inc := &storage.Incident{MonitorID: mon.ID, Status: "open", Cause: "timeout", EscalationPending: true}
-	if err := store.CreateIncident(ctx, inc); err != nil {
-		t.Fatal(err)
-	}
-
-	StartEscalation(ctx, store, mon, inc.ID, logger)
-
-	state, err := store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state.PolicyID != ep.ID {
-		t.Fatalf("expected policy %d, got %d", ep.ID, state.PolicyID)
-	}
-	if state.CurrentStep != 0 {
-		t.Fatalf("expected step 0, got %d", state.CurrentStep)
-	}
-}
-
-func TestStartEscalationNoPolicy(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	logger := testLogger()
-
-	mon := &storage.Monitor{
-		Name: "No Policy", Type: "http", Target: "https://example.com",
-		Interval: 60, Timeout: 10, Enabled: true,
-		FailureThreshold: 3, SuccessThreshold: 1,
-	}
-	if err := store.CreateMonitor(ctx, mon); err != nil {
-		t.Fatal(err)
-	}
-
-	inc := &storage.Incident{MonitorID: mon.ID, Status: "open", Cause: "timeout", EscalationPending: true}
-	if err := store.CreateIncident(ctx, inc); err != nil {
-		t.Fatal(err)
-	}
-
-	StartEscalation(ctx, store, mon, inc.ID, logger)
-
-	_, err := store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err == nil {
-		t.Fatal("expected error (no state created), got nil")
-	}
-	stored, err := store.GetIncident(ctx, inc.ID)
-	if err != nil || stored.EscalationPending {
-		t.Fatalf("no-policy setup remained pending: %+v %v", stored, err)
-	}
-}
-
-func TestCancelEscalation(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	logger := testLogger()
-
-	ep := &storage.EscalationPolicy{Name: "Cancel Test", Enabled: true}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
-	steps := []*storage.EscalationPolicyStep{
-		{StepOrder: 0, DelayMinutes: 0, NotificationChannelIDs: []int64{1}},
-	}
-	if err := store.ReplaceEscalationPolicySteps(ctx, ep.ID, steps); err != nil {
-		t.Fatal(err)
-	}
-
-	mon := &storage.Monitor{
-		Name: "Cancel Mon", Type: "http", Target: "https://example.com",
-		Interval: 60, Timeout: 10, Enabled: true,
-		FailureThreshold: 3, SuccessThreshold: 1,
-		EscalationPolicyID: &ep.ID,
-	}
-	if err := store.CreateMonitor(ctx, mon); err != nil {
-		t.Fatal(err)
-	}
-
-	inc := &storage.Incident{MonitorID: mon.ID, Status: "open", Cause: "timeout", EscalationPending: true}
-	if err := store.CreateIncident(ctx, inc); err != nil {
-		t.Fatal(err)
-	}
-
-	StartEscalation(ctx, store, mon, inc.ID, logger)
-
-	state, err := store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state == nil {
-		t.Fatal("expected state to exist")
-	}
-
-	CancelEscalation(ctx, store, inc.ID)
-
-	_, err = store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err == nil {
-		t.Fatal("expected error after cancel, got nil")
+	for _, tt := range []struct {
+		name            string
+		policy, enabled bool
+		steps           int
+		started         bool
+	}{
+		{"policy", true, true, 2, true},
+		{"no policy", false, false, 0, false},
+		{"disabled policy", true, false, 1, false},
+		{"policy without steps", true, true, 0, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			store := testStore(t)
+			ctx := t.Context()
+			mon := testMonitor()
+			if tt.policy {
+				ch := testChannel(t, store)
+				policy := &storage.EscalationPolicy{Name: "policy", Enabled: tt.enabled}
+				for range tt.steps {
+					policy.Steps = append(policy.Steps, &storage.EscalationPolicyStep{DelayMinutes: 5, NotificationChannelIDs: []int64{ch.ID}})
+				}
+				mon.EscalationPolicyID = &savePolicy(t, store, policy).ID
+			}
+			inc := testIncident(t, store, mon)
+			before := time.Now()
+			if err := StartEscalation(ctx, store, mon, inc.ID); err != nil {
+				t.Fatal(err)
+			}
+			state, err := escalationState(ctx, store, inc.ID)
+			if tt.started {
+				if err != nil || state.PolicyID != *mon.EscalationPolicyID || state.CurrentStep != 0 || state.NextFireAt.Before(before.Add(4*time.Minute)) {
+					t.Fatalf("state: %+v %v", state, err)
+				}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("started: %+v %v", state, err)
+			}
+			stored, err := store.GetIncident(ctx, inc.ID)
+			if err != nil || stored.EscalationPending {
+				t.Fatalf("setup remained pending: %+v %v", stored, err)
+			}
+		})
 	}
 }
 
 func TestTickProcessesState(t *testing.T) {
 	store := testStore(t)
-	ctx := context.Background()
-	logger := testLogger()
-
-	// Create notification channel so dispatcher has something to look up
-	ch := &storage.NotificationChannel{
-		Name: "test-ch", Type: "webhook", Enabled: true,
-		Settings: []byte(`{"url":"http://localhost"}`),
-	}
-	if err := store.CreateNotificationChannel(ctx, ch); err != nil {
-		t.Fatal(err)
-	}
-
-	ep := &storage.EscalationPolicy{Name: "Tick Test", Enabled: true}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
-	steps := []*storage.EscalationPolicyStep{
-		{StepOrder: 0, DelayMinutes: 0, NotificationChannelIDs: []int64{ch.ID}},
-		{StepOrder: 1, DelayMinutes: 5, NotificationChannelIDs: []int64{ch.ID}},
-	}
-	if err := store.ReplaceEscalationPolicySteps(ctx, ep.ID, steps); err != nil {
-		t.Fatal(err)
-	}
-
-	mon := &storage.Monitor{
-		Name: "Tick Mon", Type: "http", Target: "https://example.com",
-		Interval: 60, Timeout: 10, Enabled: true,
-		FailureThreshold: 3, SuccessThreshold: 1,
-		EscalationPolicyID: &ep.ID,
-	}
-	if err := store.CreateMonitor(ctx, mon); err != nil {
-		t.Fatal(err)
-	}
-
-	inc := &storage.Incident{MonitorID: mon.ID, Status: "open", Cause: "timeout"}
-	if err := store.CreateIncident(ctx, inc); err != nil {
-		t.Fatal(err)
-	}
-
-	state := &storage.EscalationState{
-		IncidentID:  inc.ID,
-		PolicyID:    ep.ID,
-		CurrentStep: 0,
-		NextFireAt:  time.Now().Add(-time.Minute),
-	}
-	if err := store.CreateEscalationState(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-
-	dispatcher := notifier.NewDispatcher(store, logger, false)
-	t.Cleanup(func() { dispatcher.Shutdown(context.Background()) })
-	runner := NewRunner(store, dispatcher, logger)
-
-	runner.Tick(ctx)
-
-	updated, err := store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if updated.CurrentStep != 1 {
-		t.Fatalf("expected step to advance to 1, got %d", updated.CurrentStep)
+	mon, inc := escalationFixture(t, store, 0, false)
+	ch := testChannel(t, store)
+	editPolicy(t, store, *mon.EscalationPolicyID, func(policy *storage.EscalationPolicy) {
+		policy.Steps = []*storage.EscalationPolicyStep{
+			{NotificationChannelIDs: []int64{ch.ID}},
+			{DelayMinutes: 5, NotificationChannelIDs: []int64{ch.ID}},
+		}
+	})
+	NewRunner(store, testLogger()).Tick(t.Context())
+	state, err := escalationState(t.Context(), store, inc.ID)
+	if err != nil || state.CurrentStep != 1 {
+		t.Fatalf("state: %+v %v", state, err)
 	}
 }
 
 func TestTickDeletesStateOnResolvedIncident(t *testing.T) {
 	store := testStore(t)
-	ctx := context.Background()
-	logger := testLogger()
-
-	ep := &storage.EscalationPolicy{Name: "Resolved Test", Enabled: true}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
+	_, inc := escalationFixture(t, store, 0, false)
+	stale, err := escalationState(t.Context(), store, inc.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	steps := []*storage.EscalationPolicyStep{
-		{StepOrder: 0, DelayMinutes: 0, NotificationChannelIDs: []int64{1}},
-	}
-	if err := store.ReplaceEscalationPolicySteps(ctx, ep.ID, steps); err != nil {
+	if _, err := store.TransitionIncident(t.Context(), inc.ID, storage.IncidentTransition{Action: "resolve", Actor: "test"}); err != nil {
 		t.Fatal(err)
 	}
-
-	mon := &storage.Monitor{
-		Name: "Resolved Mon", Type: "http", Target: "https://example.com",
-		Interval: 60, Timeout: 10, Enabled: true,
-		FailureThreshold: 3, SuccessThreshold: 1,
+	NewRunner(&staleStateStore{Store: store, state: stale}, testLogger()).Tick(t.Context())
+	if state, err := escalationState(t.Context(), store, inc.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("state: %+v %v", state, err)
 	}
-	if err := store.CreateMonitor(ctx, mon); err != nil {
-		t.Fatal(err)
+	if got := alerts(t, store); got != 0 {
+		t.Fatalf("resolved incident escalated %d times", got)
 	}
+}
 
-	inc := &storage.Incident{MonitorID: mon.ID, Status: "resolved", Cause: "timeout"}
-	if err := store.CreateIncident(ctx, inc); err != nil {
-		t.Fatal(err)
-	}
+// staleStateStore returns a state read before its incident was resolved.
+type staleStateStore struct {
+	storage.Store
+	state *storage.EscalationState
+}
 
-	state := &storage.EscalationState{
-		IncidentID:  inc.ID,
-		PolicyID:    ep.ID,
-		CurrentStep: 0,
-		NextFireAt:  time.Now().Add(-time.Minute),
-	}
-	if err := store.CreateEscalationState(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-
-	dispatcher := notifier.NewDispatcher(store, logger, false)
-	t.Cleanup(func() { dispatcher.Shutdown(context.Background()) })
-	runner := NewRunner(store, dispatcher, logger)
-
-	runner.Tick(ctx)
-
-	_, err := store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err == nil {
-		t.Fatal("expected state to be deleted for resolved incident")
-	}
+func (s *staleStateStore) ListPendingEscalationStates(context.Context, time.Time) ([]*storage.EscalationState, error) {
+	return []*storage.EscalationState{s.state}, nil
 }
 
 func TestTickDeletesStateOnDisabledPolicy(t *testing.T) {
 	store := testStore(t)
-	ctx := context.Background()
-	logger := testLogger()
-
-	ep := &storage.EscalationPolicy{Name: "Disabled Test", Enabled: false}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
-	steps := []*storage.EscalationPolicyStep{
-		{StepOrder: 0, DelayMinutes: 0, NotificationChannelIDs: []int64{1}},
-	}
-	if err := store.ReplaceEscalationPolicySteps(ctx, ep.ID, steps); err != nil {
-		t.Fatal(err)
-	}
-
-	mon := &storage.Monitor{
-		Name: "Disabled Mon", Type: "http", Target: "https://example.com",
-		Interval: 60, Timeout: 10, Enabled: true,
-		FailureThreshold: 3, SuccessThreshold: 1,
-	}
-	if err := store.CreateMonitor(ctx, mon); err != nil {
-		t.Fatal(err)
-	}
-
-	inc := &storage.Incident{MonitorID: mon.ID, Status: "open", Cause: "timeout"}
-	if err := store.CreateIncident(ctx, inc); err != nil {
-		t.Fatal(err)
-	}
-
-	state := &storage.EscalationState{
-		IncidentID:  inc.ID,
-		PolicyID:    ep.ID,
-		CurrentStep: 0,
-		NextFireAt:  time.Now().Add(-time.Minute),
-	}
-	if err := store.CreateEscalationState(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-
-	dispatcher := notifier.NewDispatcher(store, logger, false)
-	t.Cleanup(func() { dispatcher.Shutdown(context.Background()) })
-	runner := NewRunner(store, dispatcher, logger)
-
-	runner.Tick(ctx)
-
-	_, err := store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err == nil {
-		t.Fatal("expected state to be deleted for disabled policy")
+	mon, inc := escalationFixture(t, store, 0, false)
+	editPolicy(t, store, *mon.EscalationPolicyID, func(policy *storage.EscalationPolicy) { policy.Enabled = false })
+	NewRunner(store, testLogger()).Tick(t.Context())
+	if state, err := escalationState(t.Context(), store, inc.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("state: %+v %v", state, err)
 	}
 }

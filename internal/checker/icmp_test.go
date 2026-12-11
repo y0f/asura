@@ -3,6 +3,7 @@ package checker
 import (
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/net/icmp"
@@ -41,6 +42,44 @@ func TestIsEchoReplyFor(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A silent first address used to consume the whole timeout, so a dual-stack
+// host with one broken address family was reported down.
+func TestProbeInTurnSharesTheTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 9 * time.Second
+		targets := make([]icmpTarget, 3)
+		probes := 0
+		silentUntilLast := func(_ icmpTarget, deadline time.Time) *Result {
+			probes++
+			if probes == len(targets) {
+				return &Result{Status: "up"}
+			}
+			time.Sleep(time.Until(deadline))
+			return &Result{Status: "down"}
+		}
+		start := time.Now()
+		if res := probeInTurn(targets, start.Add(timeout), silentUntilLast); res.Status != "up" {
+			t.Errorf("result = %+v after %d probes", res, probes)
+		}
+		if elapsed := time.Since(start); elapsed != timeout*2/3 {
+			t.Errorf("two silent addresses of three used %v of %v", elapsed, timeout)
+		}
+
+		probes = 0
+		refusedThenSilent := func(_ icmpTarget, deadline time.Time) *Result {
+			if probes++; probes > 1 {
+				time.Sleep(time.Until(deadline))
+			}
+			return &Result{Status: "down"}
+		}
+		start = time.Now()
+		probeInTurn(targets[:2], start.Add(timeout), refusedThenSilent)
+		if elapsed := time.Since(start); elapsed != timeout {
+			t.Errorf("time left over by the first address was not given to the second: %v", elapsed)
+		}
+	})
 }
 
 // The unprivileged fallback is a datagram socket, which only accepts a

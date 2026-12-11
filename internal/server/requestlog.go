@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/logsafe"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/logsafe"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 const (
@@ -104,25 +104,21 @@ func requestLogMiddleware(writer *RequestLogWriter, basePath string, trustedNets
 			next.ServeHTTP(sw, r)
 			latency := time.Since(start).Milliseconds()
 
-			trimmed := path
-			if basePath != "" {
-				trimmed = strings.TrimPrefix(path, basePath)
-				if trimmed == "" {
-					trimmed = "/"
-				}
+			trimmed := strings.TrimPrefix(path, basePath)
+			route := trimmed
+			if _, pattern, ok := strings.Cut(r.Pattern, " "); ok {
+				route = strings.TrimPrefix(pattern, basePath)
 			}
-
-			ip := httputil.ExtractIP(r, trustedNets)
 
 			log := &storage.RequestLog{
 				Method:     r.Method,
-				Path:       logsafe.Path(path),
+				Path:       truncate(logsafe.Path(path), 2048),
 				StatusCode: sw.Code,
 				LatencyMs:  latency,
-				ClientIP:   ip,
+				ClientIP:   httputil.ExtractIP(r, trustedNets),
 				UserAgent:  truncate(r.UserAgent(), 512),
 				Referer:    truncate(logsafe.Referer(r.Referer()), 512),
-				RouteGroup: classifyRoute(trimmed),
+				RouteGroup: classifyRoute(route),
 				CreatedAt:  start.UTC(),
 			}
 
@@ -135,31 +131,30 @@ func requestLogMiddleware(writer *RequestLogWriter, basePath string, trustedNets
 	}
 }
 
+// shouldSkipLog leaves out what says nothing about use. An event stream stays
+// open for as long as its page does.
 func shouldSkipLog(path, basePath string) bool {
-	trimmed := path
-	if basePath != "" {
-		trimmed = strings.TrimPrefix(path, basePath)
-	}
-	if strings.HasPrefix(trimmed, "/static/") {
+	switch path = strings.TrimPrefix(path, basePath); path {
+	case "/api/v1/health", "/events", "/api/v1/events":
 		return true
+	default:
+		return strings.HasPrefix(path, "/static/")
 	}
-	if trimmed == "/api/v1/health" {
-		return true
-	}
-	return false
 }
 
+// classifyRoute groups a request by the path of its route, or by its own path
+// when it reached none.
 func classifyRoute(path string) string {
 	switch {
 	case strings.HasPrefix(path, "/api/v1/badge/"):
 		return "badge"
-	case strings.HasPrefix(path, "/api/v1/"):
+	case strings.HasPrefix(path, "/api/"):
 		return "api"
-	case path == "/login" || path == "/logout":
+	case path == "/login" || path == "/login/totp" || path == "/logout":
 		return "auth"
 	case strings.HasPrefix(path, "/metrics"):
 		return "metrics"
-	case path == "/status" || strings.HasPrefix(path, "/status/"):
+	case strings.HasPrefix(path, "/{slug}"):
 		return "status"
 	default:
 		return "web"
@@ -168,19 +163,16 @@ func classifyRoute(path string) string {
 
 func extractMonitorID(path string) int64 {
 	matches := _monitorIDRe.FindStringSubmatch(path)
-	if len(matches) < 2 {
+	if matches == nil {
 		return 0
 	}
-	id, err := strconv.ParseInt(matches[1], 10, 64)
-	if err != nil || id <= 0 {
-		return 0
-	}
+	id, _ := strconv.ParseInt(matches[1], 10, 64)
 	return id
 }
 
+// truncate cuts s to maxLen bytes of text that PostgreSQL accepts, so that one
+// odd request does not cost the batch it is in.
 func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen]
+	s = strings.ToValidUTF8(s[:min(len(s), maxLen)], "")
+	return strings.ReplaceAll(s, "\x00", "")
 }

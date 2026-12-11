@@ -2,13 +2,12 @@ package checker
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type DNSChecker struct {
@@ -18,11 +17,9 @@ type DNSChecker struct {
 func (c *DNSChecker) Type() string { return "dns" }
 
 func (c *DNSChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.DNSSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.DNSSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
 	recordType := settings.RecordType
@@ -30,31 +27,29 @@ func (c *DNSChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result
 		recordType = "A"
 	}
 
-	baseDial := (&net.Dialer{
-		Timeout: time.Duration(monitor.Timeout) * time.Second,
-		Control: safenet.MaybeDialControl(c.AllowPrivate),
-	}).DialContext
+	dialFn := monitorDialer(monitor, c.AllowPrivate)
 
-	dialFn := baseDial
-	if socks := ProxyDialer(monitor.ProxyURL, baseDial, c.AllowPrivate); socks != nil {
-		dialFn = socks
-	}
+	timeout := time.Duration(monitor.Timeout) * time.Second
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 
 	resolver := net.DefaultResolver
+	// The host's own resolvers are trusted, private addresses included.
+	soa := soaLookup{dial: directDialer(timeout, true)}
 	if settings.Server != "" {
-		resolver = &net.Resolver{
-			PreferGo: true,
-			Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-				if monitor.ProxyURL != "" {
-					network = "tcp"
-				}
-				return dialFn(ctx, network, settings.Server+":53")
-			},
+		server := withDefaultPort(settings.Server, "53")
+		dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+			if monitor.ProxyURL != "" {
+				network = "tcp"
+			}
+			return dialFn(ctx, network, server)
 		}
+		resolver = &net.Resolver{PreferGo: true, Dial: dial}
+		soa.servers, soa.dial = []string{server}, dial
 	}
 
 	start := time.Now()
-	records, supported, err := lookupDNSRecords(ctx, resolver, recordType, monitor.Target)
+	records, supported, err := lookupDNSRecords(ctx, resolver, soa, recordType, monitor.Target)
 	elapsed := time.Since(start).Milliseconds()
 
 	if !supported {
@@ -88,7 +83,7 @@ func (c *DNSChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result
 	}, nil
 }
 
-func lookupDNSRecords(ctx context.Context, resolver *net.Resolver, recordType, target string) (records []string, supported bool, err error) {
+func lookupDNSRecords(ctx context.Context, resolver *net.Resolver, soa soaLookup, recordType, target string) (records []string, supported bool, err error) {
 	switch recordType {
 	case "A":
 		var addrs []net.IP
@@ -105,7 +100,8 @@ func lookupDNSRecords(ctx context.Context, resolver *net.Resolver, recordType, t
 	case "CNAME":
 		var cname string
 		cname, err = resolver.LookupCNAME(ctx, target)
-		if cname != "" {
+		// Without a CNAME record, the answer is the name that was looked up.
+		if cname != "" && !strings.EqualFold(strings.TrimSuffix(cname, "."), strings.TrimSuffix(target, ".")) {
 			records = append(records, cname)
 		}
 	case "MX":
@@ -122,6 +118,8 @@ func lookupDNSRecords(ctx context.Context, resolver *net.Resolver, recordType, t
 		for _, ns := range nss {
 			records = append(records, ns.Host)
 		}
+	case "SOA":
+		records, err = soa.lookup(ctx, target)
 	default:
 		return nil, false, nil
 	}

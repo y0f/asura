@@ -14,7 +14,7 @@ import (
 // succeeds. IDs find late additions and holes; the time range includes rows
 // seen previously while their hour was still open. Normal runs therefore read
 // only new results and newly closed hours, rather than the whole retention span.
-func (s *SQLiteStore) RollupPending(ctx context.Context, now time.Time) error {
+func (s *SQLStore) RollupPending(ctx context.Context, now time.Time) error {
 	s.rollupMu.Lock()
 	defer s.rollupMu.Unlock()
 	if err := s.initializeRollupFloors(ctx); err != nil {
@@ -82,7 +82,7 @@ func (s *SQLiteStore) RollupPending(ctx context.Context, now time.Time) error {
 	return err
 }
 
-func (s *SQLiteStore) rollupPeriods(ctx context.Context, query string, args ...any) ([]string, error) {
+func (s *SQLStore) rollupPeriods(ctx context.Context, query string, args ...any) ([]string, error) {
 	rows, err := s.readDB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -103,7 +103,7 @@ func (s *SQLiteStore) rollupPeriods(ctx context.Context, query string, args ...a
 // existing summaries at the oldest remaining source bucket, which might be
 // partial. Missing summaries can still be created from the surviving source.
 // This initialization is recorded even on a fresh database (with empty floors).
-func (s *SQLiteStore) initializeRollupFloors(ctx context.Context) error {
+func (s *SQLStore) initializeRollupFloors(ctx context.Context) error {
 	var initialized int
 	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM meta
 		WHERE key IN ('raw_purged_before', 'hourly_purged_before')`).Scan(&initialized); err != nil {
@@ -159,7 +159,7 @@ func (s *SQLiteStore) initializeRollupFloors(ctx context.Context) error {
 	return err
 }
 
-func (s *SQLiteStore) advancePurgeFloor(ctx context.Context, key, before string) error {
+func (s *SQLStore) advancePurgeFloor(ctx context.Context, key, before string) error {
 	_, err := s.writeDB.ExecContext(ctx, `INSERT INTO meta (key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value=CASE WHEN meta.value > excluded.value THEN meta.value ELSE excluded.value END`, key, before)
 	return err

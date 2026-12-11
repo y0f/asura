@@ -2,231 +2,147 @@ package api
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func (h *Handler) ListOnCallRotations(w http.ResponseWriter, r *http.Request) {
 	rotations, err := h.store.ListOnCallRotations(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to list rotations")
+		h.fail(w, r, app.StoreError(err, "", "failed to list rotations"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": rotations})
+	httputil.WriteJSON(w, http.StatusOK, listing(rotations))
 }
 
 func (h *Handler) CreateOnCallRotation(w http.ResponseWriter, r *http.Request) {
-	key := httputil.GetAPIKey(r.Context())
-	if !key.HasPermission("notifications.read") {
-		writeError(w, http.StatusForbidden, "notification read access is required to assign channels")
+	var rotation storage.OnCallRotation
+	if !h.decode(w, r, &rotation) {
 		return
 	}
-	var rot storage.OnCallRotation
-	if err := h.readJSON(r, &rot); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if err := h.app.OnCall.Create(r.Context(), actor(r), &rotation); err != nil {
+		h.fail(w, r, err)
 		return
 	}
-	if rot.Name == "" {
-		writeError(w, http.StatusBadRequest, "name is required")
-		return
-	}
-	if len(rot.ChannelIDs) == 0 {
-		writeError(w, http.StatusBadRequest, "at least one channel is required")
-		return
-	}
-	if rot.Period != "daily" && rot.Period != "weekly" {
-		writeError(w, http.StatusBadRequest, "period must be daily or weekly")
-		return
-	}
-	if (rot.OverrideChannelID != nil || rot.OverrideUntil != nil) && !key.HasPermission("on_call.override") {
-		writeError(w, http.StatusForbidden, "on-call override permission is required")
-		return
-	}
-	if rot.OverrideUntil != nil && !rot.OverrideUntil.After(time.Now()) {
-		writeError(w, http.StatusBadRequest, "override expiry must be in the future")
-		return
-	}
-	if err := h.store.CreateOnCallRotation(r.Context(), &rot); err != nil {
-		writeRotationError(w, err)
-		return
-	}
-	h.audit(r, "create", "on_call_rotation", rot.ID, rot.Name)
-	writeJSON(w, http.StatusCreated, rotationResponse(r, &rot))
+	writeSaved(w, http.StatusCreated, actor(r).Can("on_call.read"), rotation.ID, rotation)
 }
 
 func (h *Handler) UpdateOnCallRotation(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	id, ok := pathID(w, r)
+	if !ok {
 		return
 	}
 	var body json.RawMessage
-	if err := h.readJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !h.decode(w, r, &body) {
 		return
 	}
-	key := httputil.GetAPIKey(r.Context())
-	rot, err := h.store.UpdateOnCallRotation(r.Context(), id, func(rot *storage.OnCallRotation) error {
-		channels := slices.Clone(rot.ChannelIDs)
-		oldID, oldUntil := rotationOverrideValues(rot)
-		body = bytes.TrimSpace(body)
-		if len(body) == 0 || body[0] != '{' {
-			return storage.ErrInvalidRotation
-		}
-		dec := json.NewDecoder(bytes.NewReader(body))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(rot); err != nil {
-			return storage.ErrInvalidRotation
-		}
-		newID, newUntil := rotationOverrideValues(rot)
-		if !slices.Equal(channels, rot.ChannelIDs) && !key.HasPermission("notifications.read") {
-			return errRotationPermission
-		}
-		if oldID != newID || !oldUntil.Equal(newUntil) {
-			if !key.HasPermission("on_call.override") || (rot.OverrideChannelID != nil && !key.HasPermission("notifications.read")) {
-				return errRotationPermission
-			}
-			if rot.OverrideUntil != nil && !rot.OverrideUntil.After(time.Now()) {
-				return storage.ErrInvalidRotation
-			}
-		}
-		return nil
+	rotation, err := h.app.OnCall.Update(r.Context(), actor(r), id, func(current *storage.OnCallRotation) error {
+		return decodeObject(body, current)
 	})
 	if err != nil {
-		writeRotationError(w, err)
+		h.fail(w, r, err)
 		return
 	}
-	h.audit(r, "update", "on_call_rotation", id, rot.Name)
-	writeJSON(w, http.StatusOK, rotationResponse(r, rot))
+	writeSaved(w, http.StatusOK, actor(r).Can("on_call.read"), rotation.ID, rotation)
+}
+
+// decodeObject merges a JSON object into v, keeping the fields it omits.
+func decodeObject(body json.RawMessage, v any) error {
+	body = bytes.TrimSpace(body)
+	if len(body) == 0 || body[0] != '{' {
+		return errors.New("a JSON object is required")
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
 }
 
 func (h *Handler) DeleteOnCallRotation(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	id, ok := pathID(w, r)
+	if !ok {
 		return
 	}
-	if err := h.store.DeleteOnCallRotation(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete rotation")
+	if err := h.app.OnCall.Delete(r.Context(), actor(r), id); err != nil {
+		h.fail(w, r, err)
 		return
 	}
-	h.audit(r, "delete", "on_call_rotation", id, "")
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
-}
-
-func (h *Handler) GetCurrentOnCall(w http.ResponseWriter, r *http.Request) {
-	rotations, err := h.store.ListOnCallRotations(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to list rotations")
-		return
-	}
-	channelMap := make(map[int64]string)
-	if httputil.GetAPIKey(r.Context()).HasPermission("notifications.read") {
-		channels, err := h.store.ListNotificationChannels(r.Context())
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to list channels")
-			return
-		}
-		for _, ch := range channels {
-			channelMap[ch.ID] = ch.Name
-		}
-	}
-
-	type onCallInfo struct {
-		RotationID   int64  `json:"rotation_id"`
-		RotationName string `json:"rotation_name"`
-		ChannelID    int64  `json:"channel_id"`
-		ChannelName  string `json:"channel_name,omitempty"`
-		Override     bool   `json:"override"`
-	}
-
-	current := []onCallInfo{}
-	for _, rot := range rotations {
-		chID := rot.CurrentOnCallChannelID()
-		if chID == 0 {
-			continue
-		}
-		isOverride := rot.OverrideActive(time.Now())
-		current = append(current, onCallInfo{
-			RotationID:   rot.ID,
-			RotationName: rot.Name,
-			ChannelID:    chID,
-			ChannelName:  channelMap[chID],
-			Override:     isOverride,
-		})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"on_call": current})
-}
-
-var errRotationPermission = errors.New("on-call assignment or override permission is required")
-
-func rotationOverrideValues(rot *storage.OnCallRotation) (id int64, until time.Time) {
-	if rot.OverrideChannelID != nil {
-		id = *rot.OverrideChannelID
-	}
-	if rot.OverrideUntil != nil {
-		until = *rot.OverrideUntil
-	}
-	return
-}
-
-func writeRotationError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		writeError(w, http.StatusNotFound, "rotation not found")
-	case errors.Is(err, errRotationPermission):
-		writeError(w, http.StatusForbidden, err.Error())
-	case errors.Is(err, storage.ErrInvalidRotation):
-		writeError(w, http.StatusBadRequest, err.Error())
-	default:
-		writeError(w, http.StatusInternalServerError, "failed to save rotation")
-	}
-}
-
-func rotationResponse(r *http.Request, rot *storage.OnCallRotation) any {
-	if !httputil.GetAPIKey(r.Context()).HasPermission("on_call.read") {
-		return map[string]int64{"id": rot.ID}
-	}
-	return rot
+	writeStatus(w, "deleted")
 }
 
 func (h *Handler) OnCallOverride(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	id, ok := pathID(w, r)
+	if !ok {
 		return
 	}
 	var input struct {
 		ChannelID *int64     `json:"override_channel_id"`
 		Until     *time.Time `json:"override_until"`
 	}
-	if err := h.readJSON(r, &input); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !h.decode(w, r, &input) {
 		return
 	}
-	if input.ChannelID != nil && !httputil.GetAPIKey(r.Context()).HasPermission("notifications.read") {
-		writeRotationError(w, errRotationPermission)
-		return
-	}
-	if input.Until != nil && !input.Until.After(time.Now()) {
-		writeError(w, http.StatusBadRequest, "override expiry must be in the future")
-		return
-	}
-	rot, err := h.store.UpdateOnCallRotation(r.Context(), id, func(rot *storage.OnCallRotation) error {
-		rot.OverrideChannelID, rot.OverrideUntil = input.ChannelID, input.Until
-		return nil
-	})
+	rotation, err := h.app.OnCall.Override(r.Context(), actor(r), id, input.ChannelID, input.Until)
 	if err != nil {
-		writeRotationError(w, err)
+		h.fail(w, r, err)
 		return
 	}
-	h.audit(r, "override", "on_call_rotation", id, "")
-	writeJSON(w, http.StatusOK, rotationResponse(r, rot))
+	writeSaved(w, http.StatusOK, actor(r).Can("on_call.read"), rotation.ID, rotation)
+}
+
+type onCallEntry struct {
+	RotationID   int64  `json:"rotation_id"`
+	RotationName string `json:"rotation_name"`
+	ChannelID    int64  `json:"channel_id"`
+	ChannelName  string `json:"channel_name,omitempty"`
+	Override     bool   `json:"override"`
+}
+
+func (h *Handler) GetCurrentOnCall(w http.ResponseWriter, r *http.Request) {
+	rotations, err := h.store.ListOnCallRotations(r.Context())
+	if err != nil {
+		h.fail(w, r, app.StoreError(err, "", "failed to list rotations"))
+		return
+	}
+	channelNames, err := h.readableChannelNames(r)
+	if err != nil {
+		h.fail(w, r, app.StoreError(err, "", "failed to list channels"))
+		return
+	}
+	current := []onCallEntry{}
+	for _, rotation := range rotations {
+		channelID := rotation.CurrentOnCallChannelID()
+		if channelID == 0 {
+			continue
+		}
+		current = append(current, onCallEntry{
+			RotationID:   rotation.ID,
+			RotationName: rotation.Name,
+			ChannelID:    channelID,
+			ChannelName:  channelNames[channelID],
+			Override:     rotation.OverrideActive(time.Now()),
+		})
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"on_call": current})
+}
+
+// readableChannelNames is empty when the caller may not read channels.
+func (h *Handler) readableChannelNames(r *http.Request) (map[int64]string, error) {
+	names := make(map[int64]string)
+	if !actor(r).Can("notifications.read") {
+		return names, nil
+	}
+	channels, err := h.store.ListNotificationChannels(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	for _, channel := range channels {
+		names[channel.ID] = channel.Name
+	}
+	return names, nil
 }

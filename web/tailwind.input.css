@@ -1,29 +1,30 @@
 @import "tailwindcss" source(none);
 
-/* Fonts (self-hosted, preloaded in the layout head) */
 @font-face {
-  font-family: "Inter";
+  font-family: "Asura Sans";
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 100 900;
   font-display: swap;
-  src: url("fonts/inter.woff2") format("woff2");
+  src: url("fonts/asura-sans.woff2") format("woff2");
 }
+/* size-adjust brings the mono in line with the sans, so figures can sit inside
+   any text without their own font size. */
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
   font-weight: 400 500;
   font-display: swap;
+  size-adjust: 92%;
   src: url("fonts/jetbrains-mono.woff2") format("woff2");
 }
 
 /* Scan authored application views and helpers, not generated docs or assets. */
 @source "../internal/web/views";
 
-/* Status tones are chosen at runtime in Go (helpers.go builds "text-" + tone),
-   so the tone utilities are listed here for the scanner. */
-@source inline("text-ok text-warn text-major text-crit text-info text-muted bg-ok bg-warn bg-major bg-crit bg-info bg-muted border-ok/50 border-warn/50 border-major/50 border-crit/50 badge-blue badge-emerald badge-red badge-yellow badge-orange badge-zinc");
+/* Tones are composed at runtime in Go ("text-" + tone), so the scanner cannot
+   see them. */
+@source inline("text-ok text-warn text-major text-crit text-info text-muted bg-ok bg-warn bg-major bg-crit bg-info bg-muted");
 
-/* Design system (modular layers) */
 @import "./css/tokens.css";
-@import "./css/base.css";
-@import "./css/components.css";
+@import "./css/base.css" layer(base);
+@import "./css/components.css" layer(components);

@@ -11,7 +11,7 @@ import (
 // ApplyConfiguration validates and replaces or merges the entire portable
 // configuration in one writer transaction. No result, remapped ID or fresh
 // credential escapes on failure. The input remains unchanged on either path.
-func (s *SQLiteStore) ApplyConfiguration(ctx context.Context, data *ConfigurationSnapshot, options ConfigurationImportOptions) (*ConfigurationImportResult, error) {
+func (s *SQLStore) ApplyConfiguration(ctx context.Context, data *ConfigurationSnapshot, options ConfigurationImportOptions) (*ConfigurationImportResult, error) {
 	if data == nil || options.Validate == nil {
 		return nil, invalidConfiguration("configuration and typed validation are required")
 	}
@@ -104,7 +104,7 @@ func configurationJSON[T int64 | string](values []T) string {
 	return string(data)
 }
 
-func (ic *configurationImport) write(s *SQLiteStore) error {
+func (ic *configurationImport) write(s *SQLStore) error {
 	now := formatTime(time.Now().UTC())
 	for _, g := range ic.data.Groups {
 		if ic.catalogs["monitor_groups"].ids[g.ID] != 0 {

@@ -65,16 +65,15 @@
       ]
     },
     {
-      "name": "Inter",
-      "version": "4.001;git-66647c0bb",
-      "version_source": "Embedded font metadata; original download source is not recorded.",
+      "name": "Asura Sans",
+      "version": "4.026",
+      "version_source": "Embedded font metadata of the Raleway release this subset was built from.",
       "license": "OFL-1.1",
-      "upstream": "https://github.com/rsms/inter",
-      "license_source": "https://github.com/rsms/inter/blob/66647c0bbbe41a850d79d9c76fb13add3378940f/LICENSE.txt",
+      "upstream": "https://github.com/impallari/Raleway",
       "files": [
         {
-          "path": "static/fonts/inter.woff2",
-          "sha256": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62"
+          "path": "static/fonts/asura-sans.woff2",
+          "sha256": "2e8088fd6e4de7baeebf5cec4da504b4372b9404c2788540c5cf91cd9a94422f"
         }
       ]
     },
@@ -94,6 +93,12 @@
     }
   ],
   "build_dependencies": [
+    {
+      "name": "Lucide",
+      "license": "ISC AND MIT",
+      "upstream": "https://github.com/lucide-icons/lucide",
+      "output": "internal/web/views/icons.templ"
+    },
     {
       "name": "Tailwind CSS",
       "version": "4.2.1",

@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestSchedulerProxyIPv6AndUnavailableFailClosed(t *testing.T) {
@@ -27,8 +27,10 @@ func TestSchedulerProxyIPv6AndUnavailableFailClosed(t *testing.T) {
 	if password != p.AuthPass {
 		t.Fatal("proxy URL corrupted credentials")
 	}
-	p.Enabled = false
-	if err := s.UpdateProxy(ctx, p); err != nil {
+	if _, err := s.UpdateProxyWith(ctx, p.ID, func(current *storage.Proxy) (*storage.Proxy, error) {
+		current.Enabled = false
+		return current, nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	scheduler.resolveProxyURLs(ctx, []*storage.Monitor{m})

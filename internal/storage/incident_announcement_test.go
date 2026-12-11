@@ -10,7 +10,7 @@ import (
 
 func TestIncidentAnnouncementMigrationPreservesLegacyState(t *testing.T) {
 	var id int64
-	s := reopenAtVersion(t, 36, func(s *SQLiteStore) {
+	s := reopenAtVersion(t, 36, func(s *SQLStore) {
 		mon := newTestMonitor(t, s, "legacy incident")
 		result, err := s.writeDB.Exec("INSERT INTO incidents (monitor_id, status, cause) VALUES (?, 'open', 'legacy')", mon.ID)
 		if err != nil {
@@ -36,9 +36,7 @@ func TestIncidentAnnouncementStateIsInternalAndPreservedByEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Public edits cannot clear internal delivery state by omitting it.
-	inc.AnnouncementPending = false
-	inc.Cause = "edited"
-	if err := s.UpdateIncident(ctx, inc); err != nil {
+	if _, err := s.TransitionIncident(ctx, inc.ID, IncidentTransition{Action: "severity", Severity: "minor"}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := s.GetIncident(ctx, inc.ID)
@@ -49,8 +47,8 @@ func TestIncidentAnnouncementStateIsInternalAndPreservedByEdits(t *testing.T) {
 	if err != nil || strings.Contains(string(b), `"announcement_pending"`) || strings.Contains(string(b), `"AnnouncementPending"`) || strings.Contains(string(b), `"EscalationPending"`) {
 		t.Fatalf("public JSON exposed internal delivery state: %s %v", b, err)
 	}
-	if err := s.MarkIncidentAnnounced(ctx, inc.ID); err != nil {
-		t.Fatal(err)
+	if announced, err := s.AnnounceIncident(ctx, inc.ID); err != nil || !announced {
+		t.Fatalf("announce pending incident: %v %v", announced, err)
 	}
 	stored, err = s.GetIncident(ctx, inc.ID)
 	if err != nil || stored.AnnouncementPending {
@@ -63,18 +61,13 @@ func TestIncidentEscalationSetupIsAtomicAndDoesNotRestartCompletedChain(t *testi
 	ctx := context.Background()
 	mon := newTestMonitor(t, s, "escalation")
 	policy := &EscalationPolicy{Name: "policy", Enabled: true}
-	if err := s.CreateEscalationPolicy(ctx, policy); err != nil {
-		t.Fatal(err)
-	}
+	policy = saveEscalationPolicy(t, s, policy)
 	inc := &Incident{MonitorID: mon.ID, Status: "open", EscalationPending: true}
 	if err := s.CreateIncident(ctx, inc); err != nil {
 		t.Fatal(err)
 	}
 	state := &EscalationState{IncidentID: inc.ID, PolicyID: policy.ID, NextFireAt: time.Now()}
-	if _, err := s.writeDB.Exec(`CREATE TRIGGER reject_escalation_ack BEFORE UPDATE OF escalation_pending ON incidents
-		BEGIN SELECT RAISE(ABORT, 'injected acknowledgement failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	restore := rejectWrites(t, s, "BEFORE UPDATE OF escalation_pending", "incidents", "")
 	if err := s.PrepareIncidentEscalation(ctx, inc.ID, state); err == nil {
 		t.Fatal("injected acknowledgement failure was ignored")
 	}
@@ -85,24 +78,22 @@ func TestIncidentEscalationSetupIsAtomicAndDoesNotRestartCompletedChain(t *testi
 	if err != nil || !stored.EscalationPending {
 		t.Fatalf("failed setup erased retry state: %+v %v", stored, err)
 	}
-	if _, err := s.writeDB.Exec("DROP TRIGGER reject_escalation_ack"); err != nil {
-		t.Fatal(err)
-	}
+	restore()
 	if err := s.PrepareIncidentEscalation(ctx, inc.ID, state); err != nil {
 		t.Fatal(err)
 	}
-	active, err := s.GetEscalationStateByIncident(ctx, inc.ID)
+	active, err := escalationState(ctx, s, inc.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	active.CurrentStep = 1
-	if err := s.UpdateEscalationState(ctx, active); err != nil {
-		t.Fatal(err)
+	next := &EscalationState{CurrentStep: 1, NextFireAt: time.Now()}
+	if fired, err := s.AdvanceEscalation(ctx, active, next, EscalationStepAlert{Number: 1, Total: 2}); err != nil || !fired {
+		t.Fatalf("advance: %v %v", fired, err)
 	}
 	if err := s.PrepareIncidentEscalation(ctx, inc.ID, state); err != nil {
 		t.Fatal(err)
 	}
-	active, err = s.GetEscalationStateByIncident(ctx, inc.ID)
+	active, err = escalationState(ctx, s, inc.ID)
 	if err != nil || active.CurrentStep != 1 {
 		t.Fatalf("retry reset active escalation: %+v %v", active, err)
 	}

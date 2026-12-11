@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestMonitorSettingsRejectAmbiguousKeysAndTypes(t *testing.T) {
@@ -62,12 +62,13 @@ func TestPassiveMonitorLimitsAndAssertionsAreValidated(t *testing.T) {
 			})
 		}
 	}
-	for _, grace := range []string{"-1", "86401", "1.5"} {
+	for i, grace := range []string{"0", "864000", "31536000", "-1", "31536001", "1.5"} {
 		m := validMonitor()
 		m.Type = "heartbeat"
 		m.Settings = []byte(`{"grace":` + grace + `}`)
-		if err := ValidateMonitor(m); err == nil {
-			t.Fatalf("invalid heartbeat grace accepted: %s", grace)
+		valid := i < 3
+		if err := ValidateMonitor(m); (err == nil) != valid {
+			t.Fatalf("heartbeat grace %s: %v", grace, err)
 		}
 	}
 }
@@ -141,6 +142,33 @@ func TestNumericHeaderAndJSONAssertionThresholdsAreFinite(t *testing.T) {
 	} {
 		if err := validateAssertions(json.RawMessage(raw)); err != nil {
 			t.Errorf("valid assertion rejected: %v", err)
+		}
+	}
+}
+
+func TestDNSRecordTypesMatchChecker(t *testing.T) {
+	for recordType, valid := range map[string]bool{
+		"": true, "A": true, "AAAA": true, "CNAME": true, "MX": true, "TXT": true, "NS": true, "SOA": true,
+		"soa": false, "PTR": false,
+	} {
+		m := validMonitor()
+		m.Type, m.Target = "dns", "example.com"
+		m.Settings = json.RawMessage(`{"record_type":"` + recordType + `"}`)
+		if err := ValidateMonitor(m); (err == nil) != valid {
+			t.Errorf("record type %q: %v", recordType, err)
+		}
+	}
+}
+
+func TestNtfyPriorityDefaultsToThree(t *testing.T) {
+	for settings, want := range map[string]string{
+		`{"topic":"alerts"}`:              `"priority":3`,
+		`{"topic":"alerts","priority":0}`: `"priority":3`,
+		`{"topic":"alerts","priority":5}`: `"priority":5`,
+	} {
+		ch := &storage.NotificationChannel{Name: "n", Type: "ntfy", Settings: json.RawMessage(settings)}
+		if err := ValidateNotificationChannel(ch); err != nil || !strings.Contains(string(ch.Settings), want) {
+			t.Errorf("%s became %s, %v", settings, ch.Settings, err)
 		}
 	}
 }

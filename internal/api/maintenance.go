@@ -3,149 +3,89 @@ package api
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/validate"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func (h *Handler) ListMaintenance(w http.ResponseWriter, r *http.Request) {
-	windows, err := h.store.ListMaintenanceWindows(r.Context(), httputil.MonitorAccess(r.Context(), "maintenance.read")...)
+	windows, err := h.store.ListMaintenanceWindows(r.Context(), actor(r).MonitorAccess("maintenance.read")...)
 	if err != nil {
-		h.logger.Error("list maintenance", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to list maintenance windows")
+		h.fail(w, r, app.StoreError(err, "", "failed to list maintenance windows"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": windows})
+	for _, window := range windows {
+		window.MonitorIDs = nonNil(window.MonitorIDs)
+	}
+	httputil.WriteJSON(w, http.StatusOK, listing(windows))
 }
 
 func (h *Handler) CreateMaintenance(w http.ResponseWriter, r *http.Request) {
-	var mw storage.MaintenanceWindow
-	if err := h.readJSON(r, &mw); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	var window storage.MaintenanceWindow
+	if !h.decode(w, r, &window) {
 		return
 	}
-	if mw.MonitorIDs == nil {
-		mw.MonitorIDs = []int64{}
-	}
-
-	if err := validate.ValidateMaintenanceWindow(&mw); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if err := h.app.Maintenance.Create(r.Context(), actor(r), &window); err != nil {
+		h.fail(w, r, err)
 		return
 	}
-
-	if err := h.store.CreateMaintenanceWindow(r.Context(), &mw, httputil.MonitorAccess(r.Context(), "maintenance.create")...); err != nil {
-		if maintenanceMutationMissing(w, err) {
-			return
-		}
-		h.logger.Error("create maintenance", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to create maintenance window")
-		return
-	}
-
-	h.audit(r, "create", "maintenance_window", mw.ID, "")
-	writeJSON(w, http.StatusCreated, h.maintenanceResponse(r, &mw))
+	h.writeMaintenance(w, r, http.StatusCreated, window.ID)
 }
 
 func (h *Handler) UpdateMaintenance(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	id, ok := pathID(w, r)
+	if !ok {
 		return
 	}
-
 	var input struct {
 		storage.MaintenanceWindow
 		Active     *bool    `json:"active"`
 		MonitorIDs *[]int64 `json:"monitor_ids"`
 	}
-	if err := h.readJSON(r, &input); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if !h.decode(w, r, &input) {
 		return
 	}
-	mw := input.MaintenanceWindow
-	mw.ID = id
-	if input.MonitorIDs != nil {
-		mw.MonitorIDs = *input.MonitorIDs
-	}
-	if err := validate.ValidateMaintenanceWindow(&mw); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	update := app.MaintenanceUpdate{Window: input.MaintenanceWindow, Active: input.Active, MonitorIDs: input.MonitorIDs}
+	if _, err := h.app.Maintenance.Update(r.Context(), actor(r), id, update); err != nil {
+		h.fail(w, r, err)
 		return
 	}
-	saved, err := h.store.UpdateMaintenanceWindowWithActions(r.Context(), id, func(current *storage.MaintenanceWindow) (*storage.MaintenanceWindow, error) {
-		next := mw
-		next.Active = current.Active
-		if input.Active != nil {
-			next.Active = *input.Active
-		}
-		if input.MonitorIDs == nil {
-			next.MonitorIDs = current.MonitorIDs
-		}
-		return &next, nil
-	}, storage.MaintenanceUpdateAccess{Update: httputil.MonitorAccess(r.Context(), "maintenance.update"), Toggle: httputil.MonitorAccess(r.Context(), "maintenance.toggle")})
-	if err != nil {
-		if maintenanceMutationMissing(w, err) {
-			return
-		}
-		h.logger.Error("update maintenance", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to update maintenance window")
-		return
-	}
-
-	h.audit(r, "update", "maintenance_window", mw.ID, "")
-	writeJSON(w, http.StatusOK, h.maintenanceResponse(r, saved))
+	h.writeMaintenance(w, r, http.StatusOK, id)
 }
 
 func (h *Handler) ToggleMaintenance(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	id, ok := pathID(w, r)
+	if !ok {
 		return
 	}
-	mw, err := h.store.FlipMaintenanceWindow(r.Context(), id, httputil.MonitorAccess(r.Context(), "maintenance.toggle"))
+	window, err := h.app.Maintenance.Toggle(r.Context(), actor(r), id)
 	if err != nil {
-		if maintenanceMutationMissing(w, err) {
-			return
-		}
-		h.logger.Error("toggle maintenance", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to toggle maintenance window")
+		h.fail(w, r, err)
 		return
 	}
-	newActive := mw.Active
-
-	h.audit(r, "toggle", "maintenance_window", id, fmt.Sprintf("active=%v", newActive))
-	writeJSON(w, http.StatusOK, map[string]bool{"active": newActive})
+	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"active": window.Active})
 }
 
 func (h *Handler) DeleteMaintenance(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	id, ok := pathID(w, r)
+	if !ok {
 		return
 	}
-
-	_, err = h.store.GetMaintenanceWindow(r.Context(), id, httputil.MonitorAccess(r.Context(), "maintenance.delete")...)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "maintenance window not found")
-			return
-		}
-		h.logger.Error("get maintenance for delete", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get maintenance window")
+	if err := h.app.Maintenance.Delete(r.Context(), actor(r), id); err != nil {
+		h.fail(w, r, err)
 		return
 	}
+	writeStatus(w, "deleted")
+}
 
-	if err := h.store.DeleteMaintenanceWindow(r.Context(), id, httputil.MonitorAccess(r.Context(), "maintenance.delete")...); err != nil {
-		if maintenanceMutationMissing(w, err) {
-			return
-		}
-		h.logger.Error("delete maintenance", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to delete maintenance window")
-		return
+func (h *Handler) writeMaintenance(w http.ResponseWriter, r *http.Request, status int, id int64) {
+	window, err := h.store.GetMaintenanceWindow(r.Context(), id, actor(r).MonitorAccess("maintenance.read")...)
+	if err == nil {
+		window.MonitorIDs = nonNil(window.MonitorIDs)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		h.logger.Error("api: read saved maintenance window", "id", id, "error", err)
 	}
-
-	h.audit(r, "delete", "maintenance_window", id, "")
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	writeSaved(w, status, err == nil, id, window)
 }

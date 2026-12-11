@@ -60,19 +60,3 @@ func monthlyBudget(target float64, totalChecks, upChecks, totalSecs, elapsedSecs
 	}
 	return values
 }
-
-// ErrorBudgetSecs returns whole seconds of allowed downtime for the month.
-func ErrorBudgetSecs(target float64, totalSecs int64) int64 {
-	return wholeSeconds(allowance(target, totalSecs))
-}
-
-// DowntimeSecs estimates whole seconds from a decimal uptime percentage.
-func DowntimeSecs(uptimePct float64, elapsedSecs int64) int64 {
-	if elapsedSecs <= 0 || uptimePct >= 100 || math.IsNaN(uptimePct) {
-		return 0
-	}
-	if uptimePct <= 0 {
-		return elapsedSecs
-	}
-	return wholeSeconds(allowance(uptimePct, elapsedSecs))
-}

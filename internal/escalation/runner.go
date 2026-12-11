@@ -7,9 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // minRepeatInterval is the shortest pause before a repeating policy restarts
@@ -22,21 +21,19 @@ func repeatDelay(first *storage.EscalationPolicyStep) time.Duration {
 	return max(time.Duration(first.DelayMinutes)*time.Minute, minRepeatInterval)
 }
 
-// Runner periodically checks for pending escalation steps and fires notifications.
+// Runner periodically checks for pending escalation steps and queues their notifications.
 type Runner struct {
-	store      storage.Store
-	dispatcher *notifier.Dispatcher
-	logger     *slog.Logger
-	interval   time.Duration
+	store    storage.Store
+	logger   *slog.Logger
+	interval time.Duration
 }
 
 // NewRunner creates a new escalation runner.
-func NewRunner(store storage.Store, dispatcher *notifier.Dispatcher, logger *slog.Logger) *Runner {
+func NewRunner(store storage.Store, logger *slog.Logger) *Runner {
 	return &Runner{
-		store:      store,
-		dispatcher: dispatcher,
-		logger:     logger,
-		interval:   30 * time.Second,
+		store:    store,
+		logger:   logger,
+		interval: 30 * time.Second,
 	}
 }
 
@@ -99,9 +96,10 @@ func (r *Runner) processState(ctx context.Context, state *storage.EscalationStat
 
 	steps := policy.Steps
 
-	if state.CurrentStep >= len(steps) {
+	current := state.CurrentStep
+	if current >= len(steps) {
 		if policy.Repeat && len(steps) > 0 {
-			state.CurrentStep = 0
+			current = 0
 		} else {
 			r.deleteState(ctx, state.IncidentID)
 			return
@@ -117,54 +115,34 @@ func (r *Runner) processState(ctx context.Context, state *storage.EscalationStat
 		return
 	}
 
-	step := steps[state.CurrentStep]
-
-	mon, err := r.store.GetMonitor(ctx, inc.MonitorID)
+	alert := storage.EscalationStepAlert{Number: current + 1, Total: len(steps), ChannelIDs: steps[current].NotificationChannelIDs}
+	fired, err := r.store.AdvanceEscalation(ctx, state, nextState(policy, current, time.Now()), alert)
 	if err != nil {
-		r.logger.Error("escalation: get monitor", "error", err, "monitor_id", inc.MonitorID)
+		r.logger.Error("escalation: fire step", "incident_id", inc.ID, "error", err)
 		return
 	}
-
-	payload := &notifier.Payload{
-		EventType:       "incident.escalated",
-		Incident:        inc,
-		Monitor:         mon,
-		EscalationStep:  state.CurrentStep + 1,
-		EscalationTotal: len(steps),
+	if fired {
+		r.logger.Info("escalation step fired",
+			"incident_id", state.IncidentID,
+			"policy_id", state.PolicyID,
+			"step", alert.Number,
+			"total_steps", alert.Total,
+		)
 	}
+}
 
-	if err := r.dispatcher.NotifyChannels(ctx, step.NotificationChannelIDs, payload); err != nil {
-		// A partial admission may retry an already accepted recipient. Keeping
-		// the step pending is preferable to silently losing the other recipients.
-		r.logger.Error("escalation: queue notification", "incident_id", inc.ID, "error", err)
-		return
+// nextState schedules what follows step current, or returns nil after the last
+// step of a policy that does not repeat.
+func nextState(policy *storage.EscalationPolicy, current int, now time.Time) *storage.EscalationState {
+	next := current + 1
+	if next < len(policy.Steps) {
+		delay := time.Duration(policy.Steps[next].DelayMinutes) * time.Minute
+		return &storage.EscalationState{CurrentStep: next, NextFireAt: now.Add(delay)}
 	}
-
-	r.logger.Info("escalation step fired",
-		"incident_id", state.IncidentID,
-		"policy_id", state.PolicyID,
-		"step", state.CurrentStep+1,
-		"total_steps", len(steps),
-	)
-
-	nextStep := state.CurrentStep + 1
-	if nextStep >= len(steps) {
-		if policy.Repeat {
-			nextStep = 0
-			state.CurrentStep = nextStep
-			state.NextFireAt = time.Now().Add(repeatDelay(steps[0]))
-		} else {
-			r.deleteState(ctx, state.IncidentID)
-			return
-		}
-	} else {
-		state.CurrentStep = nextStep
-		state.NextFireAt = time.Now().Add(time.Duration(steps[nextStep].DelayMinutes) * time.Minute)
+	if !policy.Repeat {
+		return nil
 	}
-
-	if err := r.store.UpdateEscalationState(ctx, state); err != nil {
-		r.logger.Error("escalation: update state", "error", err, "incident_id", state.IncidentID)
-	}
+	return &storage.EscalationState{NextFireAt: now.Add(repeatDelay(policy.Steps[0]))}
 }
 
 func (r *Runner) deleteState(ctx context.Context, incidentID int64) {
@@ -173,42 +151,21 @@ func (r *Runner) deleteState(ctx context.Context, incidentID int64) {
 	}
 }
 
-// StartEscalation creates an escalation state for a new incident if the monitor has an escalation policy.
-func StartEscalation(ctx context.Context, store storage.Store, mon *storage.Monitor, incidentID int64, logger *slog.Logger) error {
-	if mon.EscalationPolicyID == nil {
-		return store.PrepareIncidentEscalation(ctx, incidentID, nil)
+// StartEscalation starts the monitor's escalation policy, if it has a usable
+// one, for a new incident.
+func StartEscalation(ctx context.Context, store storage.Store, mon *storage.Monitor, incidentID int64) error {
+	var state *storage.EscalationState
+	if mon.EscalationPolicyID != nil {
+		policy, err := store.GetEscalationPolicy(ctx, *mon.EscalationPolicyID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil && policy.Enabled && len(policy.Steps) > 0 {
+			state = &storage.EscalationState{
+				PolicyID:   policy.ID,
+				NextFireAt: time.Now().Add(time.Duration(policy.Steps[0].DelayMinutes) * time.Minute),
+			}
+		}
 	}
-
-	policy, err := store.GetEscalationPolicy(ctx, *mon.EscalationPolicyID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return store.PrepareIncidentEscalation(ctx, incidentID, nil)
-	}
-	if err != nil {
-		return err
-	}
-	if !policy.Enabled {
-		return store.PrepareIncidentEscalation(ctx, incidentID, nil)
-	}
-
-	steps := policy.Steps
-	if len(steps) == 0 {
-		return store.PrepareIncidentEscalation(ctx, incidentID, nil)
-	}
-
-	state := &storage.EscalationState{
-		IncidentID:  incidentID,
-		PolicyID:    policy.ID,
-		CurrentStep: 0,
-		NextFireAt:  time.Now().Add(time.Duration(steps[0].DelayMinutes) * time.Minute),
-	}
-	if err := store.PrepareIncidentEscalation(ctx, incidentID, state); err != nil {
-		logger.Error("escalation: create state", "error", err, "incident_id", incidentID)
-		return err
-	}
-	return nil
-}
-
-// CancelEscalation removes the escalation state for an incident.
-func CancelEscalation(ctx context.Context, store storage.Store, incidentID int64) {
-	store.DeleteEscalationStateByIncident(ctx, incidentID)
+	return store.PrepareIncidentEscalation(ctx, incidentID, state)
 }

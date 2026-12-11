@@ -1,0 +1,36 @@
+version: "2"
+
+run:
+  build-tags: [postgres]
+
+linters:
+  default: standard
+  enable: [bodyclose, errorlint, gocritic, misspell, unconvert]
+  settings:
+    errcheck:
+      exclude-functions:
+        # A failed reply leaves nothing to do.
+        - (net/http.ResponseWriter).Write
+        # The read or write that follows reports a dead connection.
+        - (net.Conn).SetDeadline
+        - (net.Conn).SetReadDeadline
+        - (*crypto/tls.Conn).SetDeadline
+    errorlint:
+      # Shown to the user; the cause stays out of the chain on purpose.
+      errorf: false
+    gocritic:
+      disabled-checks: [ifElseChain]
+    staticcheck:
+      checks: [all, "-ST*", "-QF*"]
+  exclusions:
+    generated: lax
+    presets: [std-error-handling]
+    rules:
+      # A failed rollback leaves nothing to do.
+      - linters: [errcheck]
+        text: tx.Rollback
+      - path: _test\.go
+        linters: [errcheck, bodyclose, errorlint, gocritic]
+
+formatters:
+  enable: [gofmt]

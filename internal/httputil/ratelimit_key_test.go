@@ -22,6 +22,20 @@ func TestRateLimitKeyGroupsIPv6By64(t *testing.T) {
 
 // Rotating through many addresses can neither grow limiter memory without
 // bound nor obtain a fresh budget once the table is full.
+func TestRateLimiterForgetsOnlyFullBuckets(t *testing.T) {
+	rl := NewRateLimiter(0.001, 2)
+	t.Cleanup(rl.Stop)
+	rl.GetLimiter("192.0.2.1")
+	rl.Allow("192.0.2.2")
+	rl.evict()
+	if len(rl.visitors) != 1 || rl.visitors["192.0.2.2"] == nil {
+		t.Fatalf("kept %v, want only the client that used a token", rl.visitors)
+	}
+	if !rl.Allow("192.0.2.2") || rl.Allow("192.0.2.2") {
+		t.Fatal("eviction restored a used token")
+	}
+}
+
 func TestRateLimiterBoundsVisitors(t *testing.T) {
 	rl := NewRateLimiter(0.001, 1)
 	defer rl.Stop()

@@ -1,10 +1,16 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestStatusPageCachePolicy(t *testing.T) {
@@ -51,5 +57,51 @@ func TestStatusPageCachePolicy(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// slowPages delays the result of the first listing.
+type slowPages struct {
+	storage.Store
+	calls   atomic.Int64
+	read    chan struct{}
+	release chan struct{}
+}
+
+func (s *slowPages) ListStatusPages(ctx context.Context) ([]*storage.StatusPage, error) {
+	first := s.calls.Add(1) == 1
+	pages, err := s.Store.ListStatusPages(ctx)
+	if first {
+		close(s.read)
+		<-s.release
+	}
+	return pages, err
+}
+
+func TestSlowStatusPageRefreshDoesNotUndoALaterOne(t *testing.T) {
+	srv, _ := testServer(t)
+	t.Cleanup(srv.Close)
+	sqlStore := srv.store.(*storage.SQLStore)
+	slow := &slowPages{Store: sqlStore, read: make(chan struct{}), release: make(chan struct{})}
+	srv.store = slow
+	var refreshes sync.WaitGroup
+	refreshes.Go(srv.refreshStatusSlugs)
+	<-slow.read
+	if err := sqlStore.CreateStatusPage(t.Context(), &storage.StatusPage{Slug: "new", Title: "New", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	later := make(chan struct{})
+	refreshes.Go(func() {
+		srv.refreshStatusSlugs()
+		close(later)
+	})
+	select {
+	case <-later:
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(slow.release)
+	refreshes.Wait()
+	if _, ok := srv.getStatusPageIDBySlug("new"); !ok {
+		t.Fatal("the new page was dropped by a refresh that started before it")
 	}
 }

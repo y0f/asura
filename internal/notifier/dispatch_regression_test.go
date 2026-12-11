@@ -12,13 +12,12 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // The SSRF guard must also block [::], which reaches localhost on Linux.
@@ -41,96 +40,6 @@ func TestWebhookCannotReachLocalhostViaUnspecifiedV6(t *testing.T) {
 		&storage.NotificationChannel{ID: 1, Type: "webhook", Settings: settings}, &Payload{EventType: "incident.created"})
 	if err == nil || hit.Load() {
 		t.Fatalf("webhook with AllowPrivate=false reached a loopback-only listener via [::] (err=%v, hit=%v)", err, hit.Load())
-	}
-}
-
-type historyStore struct {
-	storage.Store
-	channels []*storage.NotificationChannel
-	mu       sync.Mutex
-	history  []*storage.NotificationHistory
-}
-
-func (s *historyStore) ListNotificationChannels(context.Context) ([]*storage.NotificationChannel, error) {
-	return s.channels, nil
-}
-
-func (s *historyStore) InsertNotificationHistory(_ context.Context, h *storage.NotificationHistory) error {
-	s.mu.Lock()
-	s.history = append(s.history, h)
-	s.mu.Unlock()
-	return nil
-}
-
-func (s *historyStore) snapshot() []*storage.NotificationHistory {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]*storage.NotificationHistory(nil), s.history...)
-}
-
-// blockingSender blocks every Send until its context is done.
-type blockingSender struct {
-	mu    sync.Mutex
-	calls map[int64]int
-}
-
-func (b *blockingSender) Type() string { return "blocking" }
-func (b *blockingSender) Send(ctx context.Context, ch *storage.NotificationChannel, _ *Payload) error {
-	b.mu.Lock()
-	b.calls[ch.ID]++
-	b.mu.Unlock()
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-func newTestDispatcher(t *testing.T, st storage.Store) *Dispatcher {
-	d := NewDispatcher(st, slog.New(slog.NewTextHandler(io.Discard, nil)), false)
-	d.attemptTimeout = 100 * time.Millisecond
-	d.baseBackoff = 10 * time.Millisecond
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		d.Shutdown(ctx)
-	})
-	return d
-}
-
-func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatal("condition not met in time")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-// More channels than send slots: the caller must not block, queued sends get
-// their full retry budget once they have a slot, and every send leaves a
-// history row.
-func TestDispatcherQueuedSendsAreNotDropped(t *testing.T) {
-	st := &historyStore{}
-	for i := 1; i <= maxConcurrentSends+1; i++ {
-		st.channels = append(st.channels, &storage.NotificationChannel{ID: int64(i), Type: "blocking", Enabled: true})
-	}
-	d := newTestDispatcher(t, st)
-	snd := &blockingSender{calls: map[int64]int{}}
-	d.RegisterSender(snd)
-
-	t0 := time.Now()
-	d.NotifyWithPayload(context.Background(), &Payload{EventType: "incident.created"})
-	if blocked := time.Since(t0); blocked > 50*time.Millisecond {
-		t.Fatalf("NotifyWithPayload blocked the caller for %v", blocked)
-	}
-
-	waitFor(t, 10*time.Second, func() bool { return len(st.snapshot()) == len(st.channels) })
-	snd.mu.Lock()
-	defer snd.mu.Unlock()
-	for _, ch := range st.channels {
-		if got := snd.calls[ch.ID]; got != maxRetries {
-			t.Errorf("channel %d: %d send attempts, want %d", ch.ID, got, maxRetries)
-		}
 	}
 }
 
@@ -225,8 +134,8 @@ func fakeSMTPNoStartTLS(t *testing.T) (host string, port int, got chan string) {
 
 func TestEmailSTARTTLSRequired(t *testing.T) {
 	host, port, got := fakeSMTPNoStartTLS(t)
-	s := EmailSettings{Host: host, Port: port, From: "a@example.com", To: []string{"b@example.com"}, TLSMode: TLSModeSTARTTLSRequired}
-	err := sendSTARTTLS(context.Background(), fmt.Sprintf("%s:%d", host, port), host, s, s.To, []byte("Subject: secret\r\n\r\nincident details token=XYZ\r\n"))
+	relay := mailer{Host: host, Port: port, TLSMode: TLSModeSTARTTLSRequired}
+	err := relay.send(context.Background(), mailMessage{From: "a@example.com", To: []string{"b@example.com"}, HTML: "incident details token=XYZ"})
 	if err == nil {
 		select {
 		case b := <-got:
@@ -240,7 +149,7 @@ func TestEmailSTARTTLSRequired(t *testing.T) {
 func TestSubscriberSTARTTLSRequired(t *testing.T) {
 	host, port, got := fakeSMTPNoStartTLS(t)
 	n := NewSubscriberNotifier(nil, config.SMTPConfig{Host: host, Port: port, From: "a@example.com", TLSMode: TLSModeSTARTTLSRequired}, "", slog.New(slog.NewTextHandler(io.Discard, nil)), true)
-	err := n.sendSTARTTLS(context.Background(), fmt.Sprintf("%s:%d", host, port), host, []string{"b@example.com"}, []byte("Subject: x\r\n\r\nunsubscribe token=XYZ\r\n"))
+	err := n.sendMail(context.Background(), mailMessage{To: []string{"b@example.com"}, HTML: "unsubscribe token=XYZ"})
 	if err == nil {
 		select {
 		case b := <-got:
@@ -285,7 +194,7 @@ func TestSubscriberLegacyTLSModeSendsToPlainLocalRelay(t *testing.T) {
 		t.Run("mode="+mode, func(t *testing.T) {
 			host, port, got := fakeSMTPNoStartTLS(t)
 			n := NewSubscriberNotifier(nil, config.SMTPConfig{Host: host, Port: port, From: "a@example.com", TLSMode: mode}, "", slog.New(slog.NewTextHandler(io.Discard, nil)), false)
-			if err := n.sendSTARTTLS(context.Background(), fmt.Sprintf("%s:%d", host, port), host, []string{"b@example.com"}, []byte("Subject: x\r\n\r\nhello\r\n")); err != nil {
+			if err := n.sendMail(context.Background(), mailMessage{To: []string{"b@example.com"}, HTML: "hello"}); err != nil {
 				t.Fatalf("subscription SMTP with tls_mode %q against a plain loopback relay: %v", mode, err)
 			}
 			select {
@@ -297,55 +206,5 @@ func TestSubscriberLegacyTLSModeSendsToPlainLocalRelay(t *testing.T) {
 				t.Fatal("mail not delivered")
 			}
 		})
-	}
-}
-
-// A server that accepts TCP but never answers must not block a send forever:
-// the context deadline has to bound the whole SMTP conversation.
-func TestSMTPStalledServerHonoursDeadline(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	var mu sync.Mutex
-	var conns []net.Conn
-	defer func() {
-		mu.Lock()
-		defer mu.Unlock()
-		for _, c := range conns {
-			c.Close()
-		}
-	}()
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			conns = append(conns, conn)
-			mu.Unlock()
-		}
-	}()
-	addr := ln.Addr().String()
-	s := EmailSettings{Host: "127.0.0.1", From: "a@example.com", To: []string{"b@example.com"}}
-	for name, send := range map[string]func(context.Context) error{
-		"plain":    func(ctx context.Context) error { return sendPlain(ctx, addr, "127.0.0.1", s, s.To, []byte("x")) },
-		"starttls": func(ctx context.Context) error { return sendSTARTTLS(ctx, addr, "127.0.0.1", s, s.To, []byte("x")) },
-		"smtps":    func(ctx context.Context) error { return sendSMTPS(ctx, addr, "127.0.0.1", s, s.To, []byte("x")) },
-	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		done := make(chan error, 1)
-		go func() { done <- send(ctx) }()
-		select {
-		case err := <-done:
-			if err == nil {
-				t.Errorf("%s: expected an error from a stalled server", name)
-			}
-		case <-time.After(5 * time.Second):
-			t.Errorf("%s: send to a stalled SMTP server did not honour the context deadline", name)
-		}
-		cancel()
 	}
 }

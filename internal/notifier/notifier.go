@@ -2,18 +2,17 @@ package notifier
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
+	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/redact"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
-// Sender implementations must honor context cancellation. RegisterSender is
-// concurrency-safe; a queued send retains the sender selected at admission.
+// Sender implementations must honor context cancellation.
 type Sender interface {
 	Type() string
 	Send(context.Context, *storage.NotificationChannel, *Payload) error
@@ -26,29 +25,62 @@ type Payload struct {
 	Change          *storage.ContentChange `json:"change,omitempty"`
 	EscalationStep  int                    `json:"escalation_step,omitempty"`
 	EscalationTotal int                    `json:"escalation_total,omitempty"`
+	// DeliveryID repeats when the same alert is delivered more than once.
+	DeliveryID string     `json:"delivery_id,omitempty"`
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
+	// Message is the whole text of an event that has one of its own.
+	Message string `json:"message,omitempty"`
+	// Note says when an alert is late and may no longer describe the present.
+	Note string `json:"note,omitempty"`
 }
 
-type Dispatcher struct {
-	store          storage.Store
-	senderMu       sync.RWMutex
-	senders        map[string]Sender
-	logger         *slog.Logger
-	queue          *deliveryQueue
-	attemptTimeout time.Duration
-	baseBackoff    time.Duration
+func (p *Payload) noteSuffix() string {
+	if p.Note == "" {
+		return ""
+	}
+	return " (" + p.Note + ")"
+}
+
+func (p *Payload) occurredAt() time.Time {
+	if p.OccurredAt != nil {
+		return p.OccurredAt.UTC()
+	}
+	return time.Now().UTC()
 }
 
 const (
-	maxRetries            = 3
-	defaultAttemptTimeout = 10 * time.Second
-	defaultBaseBackoff    = 2 * time.Second
+	maxConcurrentSends = 10
+	channelMaxAge      = 24 * time.Hour
+	historyTimeout     = 2 * time.Second
+	// MaxTestDuration is how long SendTest can take.
+	MaxTestDuration = emailTimeout + historyTimeout
+	// lateAfter is when an alert starts to say that it is delayed.
+	lateAfter = 5 * time.Minute
 )
 
-func NewDispatcher(store storage.Store, logger *slog.Logger, allowPrivateTargets bool) *Dispatcher {
+// Dispatcher delivers alerts to notification channels.
+type Dispatcher struct {
+	store    storage.Store
+	senders  map[string]Sender
+	logger   *slog.Logger
+	tests    chan struct{}
+	counters deliveryCounters
+	outbox   *outboxWorker
+}
+
+// NewDispatcher lets email channels use privateSMTPHosts even when private
+// targets are otherwise refused.
+func NewDispatcher(store storage.Store, logger *slog.Logger, allowPrivateTargets bool, privateSMTPHosts ...string) *Dispatcher {
 	d := &Dispatcher{store: store, senders: make(map[string]Sender), logger: logger,
-		queue: newDeliveryQueue(), attemptTimeout: defaultAttemptTimeout, baseBackoff: defaultBaseBackoff}
+		tests: make(chan struct{}, maxConcurrentSends)}
+	d.outbox = &outboxWorker{
+		store: store, queue: storage.OutboxChannels, concurrency: maxConcurrentSends, send: d.deliver,
+		maxAge: channelMaxAge, timeout: emailTimeout,
+		poll: outboxPoll, grace: outboxGrace, backoff: baseBackoff,
+		counters: &d.counters, logger: logger,
+	}
 	d.RegisterSender(&WebhookSender{AllowPrivate: allowPrivateTargets})
-	d.RegisterSender(&EmailSender{AllowPrivate: allowPrivateTargets})
+	d.RegisterSender(&EmailSender{AllowPrivate: allowPrivateTargets, PrivateHosts: privateSMTPHosts, Logger: logger})
 	d.RegisterSender(&TelegramSender{})
 	d.RegisterSender(&DiscordSender{AllowPrivate: allowPrivateTargets})
 	d.RegisterSender(&SlackSender{AllowPrivate: allowPrivateTargets})
@@ -63,214 +95,162 @@ func NewDispatcher(store storage.Store, logger *slog.Logger, allowPrivateTargets
 	return d
 }
 
+// RegisterSender must not be called once deliveries have started.
 func (d *Dispatcher) RegisterSender(s Sender) {
-	d.senderMu.Lock()
-	defer d.senderMu.Unlock()
 	d.senders[s.Type()] = s
 }
 
-func (d *Dispatcher) sender(kind string) Sender {
-	d.senderMu.RLock()
-	defer d.senderMu.RUnlock()
-	return d.senders[kind]
-}
+// Run delivers queued alerts until ctx ends and every attempt has settled.
+func (d *Dispatcher) Run(ctx context.Context) { d.outbox.run(ctx) }
 
-func (d *Dispatcher) Shutdown(ctx context.Context) error { return d.queue.shutdown(ctx) }
-func (d *Dispatcher) Stats() DeliveryStats               { return d.queue.stats() }
+func (d *Dispatcher) Stats() DeliveryStats { return d.counters.stats() }
 
-// The caller context bounds lookup and admission. Accepted alerts use the
-// dispatcher's lifetime so an HTTP response does not cancel their delivery.
-func (d *Dispatcher) NotifyWithPayload(ctx context.Context, payload *Payload) error {
-	return d.notify(ctx, payload, 0, nil)
-}
-
-func (d *Dispatcher) NotifyForMonitor(ctx context.Context, monitorID int64, payload *Payload) error {
-	return d.notify(ctx, payload, monitorID, nil)
-}
-
-// NotifyChannels bypasses event filters for explicit escalation recipients.
-func (d *Dispatcher) NotifyChannels(ctx context.Context, ids []int64, payload *Payload) error {
-	if len(ids) == 0 {
-		return nil
+func (d *Dispatcher) deliver(ctx context.Context, del *storage.OutboxDelivery) error {
+	ch, err := d.store.GetNotificationChannel(ctx, del.ChannelID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errSkip
 	}
-	wanted := make(map[int64]bool, len(ids))
-	for _, id := range ids {
-		wanted[id] = true
+	if err != nil {
+		return fmt.Errorf("load notification channel: %w", err)
 	}
-	return d.notify(ctx, payload, 0, wanted)
-}
-
-func (d *Dispatcher) notify(ctx context.Context, payload *Payload, monitorID int64, wanted map[int64]bool) error {
-	ctx, finish, err := d.queue.begin(ctx)
+	if !ch.Enabled {
+		return errSkip
+	}
+	sender := d.senders[ch.Type]
+	if sender == nil {
+		return permanent(fmt.Errorf("no sender for type: %s", ch.Type))
+	}
+	payload, err := d.payload(ctx, del)
 	if err != nil {
 		return err
 	}
-	defer finish()
-	channels, err := d.store.ListNotificationChannels(ctx)
-	if err != nil {
-		return fmt.Errorf("list notification channels: %w", err)
-	}
-	var assigned map[int64]bool
-	if monitorID > 0 {
-		ids, err := d.store.GetMonitorNotificationChannelIDs(ctx, monitorID)
-		if err != nil {
-			return fmt.Errorf("get monitor notification channels: %w", err)
-		}
-		if len(ids) > 0 {
-			assigned = make(map[int64]bool, len(ids))
-			for _, id := range ids {
-				assigned[id] = true
-			}
-		}
-	}
-	var firstErr error
-	var accountingCtx context.Context
-	for _, ch := range channels {
-		if !ch.Enabled || (wanted != nil && !wanted[ch.ID]) || (assigned != nil && !assigned[ch.ID]) ||
-			(wanted == nil && !matchesEvent(ch.Events, payload.EventType)) {
-			continue
-		}
-		ch, payload := snapshotChannel(ch), snapshotPayload(payload)
-		sender := d.sender(ch.Type)
-		var err error
-		if sender == nil {
-			err = fmt.Errorf("no sender for type: %s", ch.Type)
-			d.queue.rejected.Add(1)
-		} else {
-			err = d.queue.offer(ctx, deliveryJob{
-				run:  func(ctx context.Context) error { return d.sendWithRetry(ctx, sender, ch, payload) },
-				done: func(err error) { d.recordResult(ch, payload, err) },
-			})
-		}
-		if err != nil {
-			// One budget for all rejected recipients, even after caller
-			// cancellation. A blocked database cannot cost two seconds per
-			// configured channel while shutdown waits for this admission.
-			if accountingCtx == nil {
-				batchCtx, cancel := context.WithTimeout(context.Background(), historyTimeout)
-				defer cancel()
-				accountingCtx = batchCtx
-			}
-			d.recordResultContext(accountingCtx, ch, payload, err)
-			if firstErr == nil {
-				firstErr = err
-			}
-		}
-	}
-	return firstErr
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout(ch.Type))
+	defer cancel()
+	return sender.Send(ctx, ch, payload)
 }
 
-// SendTest uses the same bounded queue and concurrency as ordinary alerts,
-// but cancels when the request ends and makes one time-limited attempt.
+func sendTimeout(channelType string) time.Duration {
+	if channelType == "email" {
+		return emailTimeout
+	}
+	return attemptTimeout
+}
+
+// payload completes what the outbox remembered with what senders may show.
+// Reminders and escalations call for action now, so they are dropped once
+// their incident is no longer open. Other alerts report what happened and
+// remain true, however late.
+func (d *Dispatcher) payload(ctx context.Context, del *storage.OutboxDelivery) (*Payload, error) {
+	p := &Payload{
+		EventType: del.EventType, Incident: del.Payload.Incident, Message: del.Payload.Message,
+		EscalationStep: del.Payload.EscalationStep, EscalationTotal: del.Payload.EscalationTotal,
+		DeliveryID: del.DeliveryID, OccurredAt: &del.OccurredAt,
+	}
+	if del.EventType == storage.EventIncidentReminder || del.EventType == storage.EventIncidentEscalated {
+		inc, err := d.store.GetIncident(ctx, del.IncidentID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && inc.Status != "open") {
+			return nil, errSkip
+		}
+		if err != nil {
+			return nil, fmt.Errorf("load incident: %w", err)
+		}
+		p.Incident = inc
+	}
+	if del.Payload.ChangeID != 0 {
+		p.Change = &storage.ContentChange{ID: del.Payload.ChangeID, MonitorID: del.MonitorID, CreatedAt: del.OccurredAt}
+	}
+	if del.MonitorID != 0 {
+		mon, err := d.store.GetMonitor(ctx, del.MonitorID)
+		if errors.Is(err, sql.ErrNoRows) {
+			mon = &storage.Monitor{ID: del.MonitorID, Name: del.Payload.MonitorName}
+		} else if err != nil {
+			return nil, fmt.Errorf("load monitor: %w", err)
+		}
+		p.Monitor = mon
+	}
+	note, err := delayNote(ctx, d.store, del)
+	if err != nil {
+		return nil, err
+	}
+	p.Note = note
+	return redactPayload(p), nil
+}
+
+// delayNote keeps a late alert from reading like current news.
+func delayNote(ctx context.Context, store storage.Store, d *storage.OutboxDelivery) (string, error) {
+	delay := time.Since(d.OccurredAt)
+	if delay < lateAfter {
+		return "", nil
+	}
+	note := "delayed " + strings.TrimSuffix(delay.Round(time.Minute).String(), "0s")
+	if d.EventType != storage.EventIncidentCreated && d.EventType != storage.EventIncidentAcknowledged {
+		return note, nil
+	}
+	inc, err := store.GetIncident(ctx, d.IncidentID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("load incident: %w", err)
+	}
+	if err == nil && inc.Status == "resolved" {
+		note += ", since resolved"
+	}
+	return note, nil
+}
+
+// SendTest makes one time-limited attempt right away and reports its outcome.
 func (d *Dispatcher) SendTest(ctx context.Context, ch *storage.NotificationChannel, inc *storage.Incident) error {
-	ctx, finish, err := d.queue.begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer finish()
-	sender := d.sender(ch.Type)
+	sender := d.senders[ch.Type]
 	if sender == nil {
 		return fmt.Errorf("no sender for type: %s", ch.Type)
 	}
-	ch = snapshotChannel(ch)
-	payload := snapshotPayload(&Payload{EventType: "test", Incident: inc})
-	result := make(chan error, 1)
-	err = d.queue.offer(ctx, deliveryJob{
-		run: func(workerCtx context.Context) error {
-			sendCtx, cancel := context.WithTimeout(ctx, d.attemptTimeout)
-			stop := context.AfterFunc(workerCtx, cancel)
-			defer func() { stop(); cancel() }()
-			if err := sendCtx.Err(); err != nil {
-				return err
-			}
-			return sender.Send(sendCtx, ch, payload)
-		},
-		done: func(err error) { d.recordResult(ch, payload, err); result <- err },
-	})
-	if err != nil {
-		d.recordResult(ch, payload, err)
-		return err
-	}
 	select {
-	case err := <-result:
-		return err
+	case d.tests <- struct{}{}:
+		defer func() { <-d.tests }()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	payload := redactPayload(&Payload{EventType: "test", Incident: inc})
+	err := d.attemptTest(ctx, sender, ch, payload)
+	d.recordTest(ctx, ch, payload, err)
+	return err
 }
 
-func (d *Dispatcher) sendWithRetry(ctx context.Context, sender Sender, ch *storage.NotificationChannel, payload *Payload) error {
-	var lastErr error
-	for attempt := 0; attempt < maxRetries; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
+func (d *Dispatcher) attemptTest(ctx context.Context, sender Sender, ch *storage.NotificationChannel, payload *Payload) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errSenderPanicked
 		}
-		if attempt > 0 {
-			timer := time.NewTimer(d.baseBackoff * time.Duration(1<<(attempt-1)))
-			select {
-			case <-timer.C:
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			}
-		}
-		attemptCtx, cancel := context.WithTimeout(ctx, d.attemptTimeout)
-		err := sender.Send(attemptCtx, ch, payload)
-		cancel()
-		if err == nil {
-			return nil
-		}
-		lastErr = err
-		d.logger.Warn("notification send attempt failed", "channel_id", ch.ID,
-			"channel_type", ch.Type, "attempt", attempt+1, "error", redactErr(err))
-	}
-	return lastErr
-}
-
-func (d *Dispatcher) recordResult(ch *storage.NotificationChannel, payload *Payload, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), historyTimeout)
+	}()
+	ctx, cancel := context.WithTimeout(ctx, min(d.outbox.timeout, sendTimeout(ch.Type)))
 	defer cancel()
-	d.recordResultContext(ctx, ch, payload, err)
+	return sender.Send(ctx, ch, payload)
 }
 
-func (d *Dispatcher) recordResultContext(ctx context.Context, ch *storage.NotificationChannel, payload *Payload, err error) {
-	status, message := "sent", ""
+func (d *Dispatcher) recordTest(ctx context.Context, ch *storage.NotificationChannel, payload *Payload, err error) {
+	h := &storage.NotificationHistory{ChannelID: ch.ID, EventType: payload.EventType, Status: storage.DeliverySent}
 	if err != nil {
-		status, message = "failed", redactErr(err)
-		d.logger.Error("notification delivery failed", "channel_id", ch.ID, "channel_type", ch.Type,
-			"event", payload.EventType, "error", message)
+		h.Status, h.Error = storage.DeliveryFailed, redactErr(err)
+		d.logger.Error("test notification failed", "channel_id", ch.ID, "channel_type", ch.Type, "error", h.Error)
 	}
-	h := &storage.NotificationHistory{ChannelID: ch.ID, EventType: payload.EventType, Status: status, Error: message}
-	if payload.Incident != nil {
-		h.IncidentID = &payload.Incident.ID
-		if payload.Incident.MonitorID != 0 {
-			h.MonitorID = &payload.Incident.MonitorID
+	if inc := payload.Incident; inc != nil {
+		h.IncidentID = &inc.ID
+		if inc.MonitorID != 0 {
+			h.MonitorID = &inc.MonitorID
 		}
-	} else if payload.Monitor != nil {
-		h.MonitorID = &payload.Monitor.ID
 	}
-	if err := ctx.Err(); err != nil {
-		d.logger.Error("notification history budget exhausted", "channel_id", ch.ID, "error", err)
-		return
-	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
+	defer cancel()
 	if err := d.store.InsertNotificationHistory(ctx, h); err != nil {
 		d.logger.Error("record notification history", "channel_id", ch.ID, "error", err)
 	}
 }
 
-func matchesEvent(events []string, eventType string) bool {
-	if len(events) == 0 {
-		return true
-	}
-	for _, e := range events {
-		if e == eventType {
-			return true
-		}
-	}
-	return false
-}
+// FormatMessage is the one-line text of an alert.
+func FormatMessage(p *Payload) string { return p.summary() + p.noteSuffix() }
 
-func FormatMessage(p *Payload) string {
+func (p *Payload) summary() string {
+	if p.Message != "" {
+		return p.Message
+	}
 	switch p.EventType {
 	case "incident.created":
 		if p.Incident != nil {
@@ -301,10 +281,6 @@ func FormatMessage(p *Payload) string {
 		if p.Change != nil {
 			return fmt.Sprintf("[CHANGE] Content changed for monitor #%d", p.Change.MonitorID)
 		}
-	case "sla.breach":
-		if p.Monitor != nil {
-			return fmt.Sprintf("[SLA] SLA target at risk for %s (target: %.2f%%)", p.Monitor.Name, p.Monitor.SLATarget)
-		}
 	case "cert.changed":
 		if p.Monitor != nil {
 			return fmt.Sprintf("[CERT] Certificate fingerprint changed for %s", p.Monitor.Name)
@@ -313,17 +289,4 @@ func FormatMessage(p *Payload) string {
 		return "[TEST] This is a test notification from Asura"
 	}
 	return fmt.Sprintf("[%s] Notification event", p.EventType)
-}
-
-func marshalPayload(p *Payload) ([]byte, error) {
-	if p != nil {
-		copy := *p
-		copy.Monitor = redact.Monitor(p.Monitor)
-		p = &copy
-	}
-	b, err := json.Marshal(p)
-	if err != nil {
-		return nil, fmt.Errorf("marshal payload: %w", err)
-	}
-	return b, nil
 }

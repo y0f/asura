@@ -2,135 +2,105 @@ package web
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"strconv"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/redact"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/validate"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/redact"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/validate"
+	"github.com/y0f/asura/v4/internal/web/views"
+)
+
+const (
+	dashboardMonitors  = 10
+	dashboardIncidents = 10
+	sparklinePoints    = 20
 )
 
 func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	const perPage = 10
-
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	if page < 1 {
-		page = 1
-	}
-
-	typeFilter := r.URL.Query().Get("type")
-	if !validate.ValidMonitorTypes[typeFilter] {
-		typeFilter = ""
-	}
-
-	up, down, degraded, paused, pending, err := h.store.CountMonitorsByStatus(ctx, httputil.MonitorAccess(ctx, "monitors.read")...)
+	params, err := h.dashboard(r)
 	if err != nil {
-		h.logger.Error("web: count monitors by status", "error", err)
-		http.Error(w, "Failed to load dashboard", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load dashboard")
 		return
 	}
-	total := up + down + degraded + paused + pending
-
-	displayMonitors, page, totalPages, err := h.loadMonitorPage(ctx, typeFilter, page, perPage)
-	if err != nil {
-		h.logger.Error("web: list dashboard monitors", "error", err)
-		http.Error(w, "Failed to load dashboard", http.StatusInternalServerError)
-		return
-	}
-
-	var incidentList []*storage.Incident
-	if httputil.GetAPIKey(ctx).HasCapability("incidents.read") {
-		incidentList, err = h.loadOpenIncidents(ctx)
-		if err != nil {
-			h.logger.Error("web: list dashboard incidents", "error", err)
-			http.Error(w, "Failed to load dashboard", http.StatusInternalServerError)
-			return
-		}
-	}
-
-	responseTimes, err := h.store.GetLatestResponseTimes(ctx, httputil.MonitorAccess(ctx, "monitors.read")...)
-	if err != nil {
-		h.logger.Error("web: dashboard response times", "error", err)
-		http.Error(w, "Failed to load dashboard", http.StatusInternalServerError)
-		return
-	}
-	if responseTimes == nil {
-		responseTimes = make(map[int64]int64)
-	}
-
-	monitorIDs := make([]int64, len(displayMonitors))
-	for i, m := range displayMonitors {
-		monitorIDs[i] = m.ID
-	}
-	sparklines, err := h.store.GetMonitorSparklines(ctx, monitorIDs, 20, httputil.MonitorAccess(ctx, "monitors.read")...)
-	if err != nil {
-		h.logger.Error("web: dashboard sparklines", "error", err)
-		http.Error(w, "Failed to load dashboard", http.StatusInternalServerError)
-		return
-	}
-	if sparklines == nil {
-		sparklines = make(map[int64][]*storage.SparklinePoint)
-	}
-
-	lp := h.newLayoutParams(r, "Dashboard", "dashboard")
-	h.renderComponent(w, r, views.DashboardPage(views.DashboardParams{
-		LayoutParams:  lp,
-		Monitors:      displayMonitors,
-		Incidents:     incidentList,
-		ResponseTimes: responseTimes,
-		Sparklines:    sparklines,
-		Total:         int(total),
-		Up:            int(up),
-		Down:          int(down),
-		Degraded:      int(degraded),
-		Paused:        int(paused),
-		Pending:       int(pending),
-		OpenIncidents: len(incidentList),
-		Page:          page,
-		TotalPages:    totalPages,
-		Filter:        typeFilter,
-	}))
+	params.LayoutParams = h.newLayoutParams(w, r, "Dashboard", "dashboard")
+	h.renderComponent(w, r, views.DashboardPage(params))
 }
 
-func (h *Handler) loadMonitorPage(ctx context.Context, typeFilter string, page, perPage int) ([]*storage.Monitor, int, int, error) {
-	result, err := h.store.ListMonitors(ctx, storage.MonitorListFilter{Type: typeFilter, Sort: "status", Access: httputil.MonitorAccess(ctx, "monitors.read")}, storage.Pagination{Page: page, PerPage: perPage})
+func (h *Handler) dashboard(r *http.Request) (views.DashboardParams, error) {
+	ctx, access := r.Context(), actor(r).MonitorAccess("monitors.read")
+	params := views.DashboardParams{Filter: monitorTypeFilter(r)}
+
+	up, down, degraded, paused, pending, err := h.store.CountMonitorsByStatus(ctx, access...)
 	if err != nil {
-		return nil, page, 1, err
+		return params, err
 	}
-	if result == nil {
-		return nil, page, 1, fmt.Errorf("missing monitor result")
+	params.Up, params.Down, params.Degraded, params.Paused, params.Pending = int(up), int(down), int(degraded), int(paused), int(pending)
+	params.Total = params.Up + params.Down + params.Degraded + params.Paused + params.Pending
+
+	page := storage.Pagination{Page: httputil.PageNumber(r, "page"), PerPage: dashboardMonitors}
+	filter := storage.MonitorListFilter{Type: params.Filter, Sort: "status", Access: access}
+	monitors, err := lastPage(page, func(page storage.Pagination) (*storage.PaginatedResult, error) {
+		return h.store.ListMonitors(ctx, filter, page)
+	})
+	if err != nil {
+		return params, err
 	}
-	ml, ok := result.Data.([]*storage.Monitor)
-	if !ok {
-		return nil, page, 1, fmt.Errorf("unexpected monitor result")
+	rows, err := httputil.PageRows[*storage.Monitor](monitors)
+	if err != nil {
+		return params, err
 	}
-	totalPages := result.TotalPages
-	if totalPages < 1 {
-		totalPages = 1
+	params.Monitors = redact.MonitorSummaries(rows)
+	params.Page, params.TotalPages = monitors.Page, max(monitors.TotalPages, 1)
+
+	if params.Incidents, params.OpenIncidents, err = h.openIncidents(ctx, actor(r)); err != nil {
+		return params, err
 	}
-	return redact.MonitorSummaries(ml), result.Page, totalPages, nil
+	if params.ResponseTimes, err = h.store.GetLatestResponseTimes(ctx, access...); err != nil {
+		return params, err
+	}
+	params.Sparklines, err = h.store.GetMonitorSparklines(ctx, monitorIDs(rows), sparklinePoints, access...)
+	return params, err
 }
 
-func (h *Handler) loadOpenIncidents(ctx context.Context) ([]*storage.Incident, error) {
-	result, err := h.store.ListIncidentsFiltered(ctx, storage.IncidentListFilter{Status: incident.StatusOpen, Access: httputil.MonitorAccess(ctx, "incidents.read"), MonitorReadAccess: httputil.MonitorAccess(ctx, "monitors.read"), DiagnosticsReadAccess: httputil.MonitorAccess(ctx, "diagnostics.read")}, storage.Pagination{Page: 1, PerPage: 10})
-	if err == nil {
-		result, err = httputil.IncidentListResponse(ctx, result)
+// openIncidents returns the latest open incidents and how many there are.
+func (h *Handler) openIncidents(ctx context.Context, actor app.Actor) ([]*storage.Incident, int, error) {
+	if !actor.Key.HasCapability("incidents.read") {
+		return nil, 0, nil
 	}
+	result, err := h.store.ListIncidentsFiltered(ctx, storage.IncidentListFilter{
+		Status:                incident.StatusOpen,
+		Access:                actor.MonitorAccess("incidents.read"),
+		MonitorReadAccess:     actor.MonitorAccess("monitors.read"),
+		DiagnosticsReadAccess: actor.MonitorAccess("diagnostics.read"),
+	}, storage.Pagination{Page: 1, PerPage: dashboardIncidents})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if result == nil {
-		return nil, fmt.Errorf("missing incident result")
+	if result, err = httputil.IncidentListResponse(ctx, result); err != nil {
+		return nil, 0, err
 	}
-	il, ok := result.Data.([]*storage.Incident)
-	if !ok {
-		return nil, fmt.Errorf("unexpected incident result")
+	rows, err := httputil.PageRows[*storage.Incident](result)
+	if err != nil {
+		return nil, 0, err
 	}
-	return il, nil
+	return rows, int(result.Total), nil
+}
+
+func monitorIDs(monitors []*storage.Monitor) []int64 {
+	ids := make([]int64, len(monitors))
+	for i, m := range monitors {
+		ids[i] = m.ID
+	}
+	return ids
+}
+
+// monitorTypeFilter ignores an unknown type, like the other list filters.
+func monitorTypeFilter(r *http.Request) string {
+	if monitorType := r.URL.Query().Get("type"); validate.ValidMonitorTypes[monitorType] {
+		return monitorType
+	}
+	return ""
 }

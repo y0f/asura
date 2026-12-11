@@ -1,39 +1,40 @@
 package server
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/monitor"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web"
+	"github.com/y0f/asura/v4/internal/api"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/monitor"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web"
 )
 
 var _ http.Handler = (*Server)(nil)
 
 type Server struct {
-	cfg           *config.Config
-	store         storage.Store
-	pipeline      *monitor.Pipeline
-	notifier      *notifier.Dispatcher
-	logger        *slog.Logger
-	api           *api.Handler
-	web           *web.Handler
-	handler       http.Handler
-	rateLimiter   *httputil.RateLimiter
-	loginRL       *httputil.RateLimiter
-	reqLogWriter  *RequestLogWriter
-	events        *EventBroker
-	statusSlugsMu sync.RWMutex
-	statusSlugs   map[string]int64
-	version       string
+	cfg             *config.Config
+	store           storage.Store
+	pipeline        *monitor.Pipeline
+	notifier        *notifier.Dispatcher
+	logger          *slog.Logger
+	api             *api.Handler
+	web             *web.Handler
+	handler         http.Handler
+	rateLimiter     *httputil.RateLimiter
+	loginRL         *httputil.RateLimiter
+	reqLogWriter    *RequestLogWriter
+	events          *EventBroker
+	statusRefreshMu sync.Mutex
+	statusSlugsMu   sync.RWMutex
+	statusSlugs     map[string]int64
+	version         string
 }
 
 func NewServer(cfg *config.Config, store storage.Store, pipeline *monitor.Pipeline, dispatcher *notifier.Dispatcher, subNotifier *notifier.SubscriberNotifier, logger *slog.Logger, version string) *Server {
@@ -56,13 +57,18 @@ func NewServer(cfg *config.Config, store storage.Store, pipeline *monitor.Pipeli
 	// One login limiter for the API and the web UI, so status page password
 	// guesses through the API header and the web form share one budget.
 	s.loginRL = httputil.NewRateLimiter(cfg.Auth.Login.RateLimitPerSec, cfg.Auth.Login.RateLimitBurst)
-	s.api = api.New(cfg, store, pipeline, dispatcher, logger, s.loginRL)
-	s.api.OnStatusPageChange = s.refreshStatusSlugs
-	s.api.SubNotifier = subNotifier
-
+	services := app.New(app.Deps{
+		Config:             cfg,
+		Store:              store,
+		Pipeline:           pipeline,
+		Notifier:           dispatcher,
+		SubscriberNotifier: subNotifier,
+		Logger:             logger,
+		OnStatusPageChange: s.refreshStatusSlugs,
+	})
+	s.api = api.New(cfg, store, services, pipeline, logger, s.loginRL)
 	if cfg.IsWebUIEnabled() {
-		s.web = web.New(cfg, store, pipeline, dispatcher, subNotifier, logger, version, cspDirective, s.loginRL)
-		s.web.OnStatusPageChange = s.refreshStatusSlugs
+		s.web = web.New(cfg, store, services, logger, version, cspDirective, s.loginRL)
 	}
 
 	s.refreshStatusSlugs()
@@ -70,7 +76,7 @@ func NewServer(cfg *config.Config, store storage.Store, pipeline *monitor.Pipeli
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
 
-	var handler http.Handler = apiJSONErrors(mux, s.p("/api/v1/"))
+	handler := s.routeErrors(mux)
 	if cfg.IsWebUIEnabled() {
 		handler = s.statusPageRouter(handler)
 	}
@@ -78,7 +84,7 @@ func NewServer(cfg *config.Config, store storage.Store, pipeline *monitor.Pipeli
 	// limits before parsing. A normal small request cap cannot round-trip files.
 	handler = bodyLimit(cfg.Server.MaxBodySize, s.p("/api/v1/agent/results"), s.p("/api/v1/import"), s.p("/settings/import"))(handler)
 	s.rateLimiter = httputil.NewRateLimiter(cfg.Server.RateLimitPerSec, cfg.Server.RateLimitBurst)
-	handler = s.rateLimiter.Middleware(cfg.TrustedNets(), writeError)(handler)
+	handler = s.rateLimiter.Middleware(cfg.TrustedNets())(handler)
 	handler = cors(cfg.Server.CORSOrigins)(handler)
 	handler = secureHeaders(cfg.Server.FrameAncestors, cfg.TrustedNets())(handler)
 	handler = requestLogMiddleware(s.reqLogWriter, cfg.Server.BasePath, cfg.TrustedNets())(handler)
@@ -116,28 +122,28 @@ func (s *Server) p(path string) string {
 	return s.cfg.Server.BasePath + path
 }
 
-// apiJSONErrors replaces the mux's plain-text 404 and 405 replies with the
-// API's JSON error format for paths under prefix.
-func apiJSONErrors(mux *http.ServeMux, prefix string) http.Handler {
+// routeErrors replaces the mux's plain-text 404 and 405 replies with the API's
+// JSON errors and, when there is a web UI, its error page.
+func (s *Server) routeErrors(mux *http.ServeMux) http.Handler {
+	apiPrefix := s.p("/api/")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, prefix) {
-			if h, pattern := mux.Handler(r); pattern == "" {
-				// No route matched: h is the mux's 404 or 405 handler. Run it
-				// against a discarding writer to learn which, and keep Allow.
-				rec := &statusRecorder{header: http.Header{}}
-				h.ServeHTTP(rec, r)
-				if allow := rec.header.Get("Allow"); allow != "" {
-					w.Header().Set("Allow", allow)
-				}
-				code := rec.code
-				if code == 0 {
-					code = http.StatusNotFound
-				}
-				writeError(w, code, strings.ToLower(http.StatusText(code)))
-				return
-			}
+		h, pattern := mux.Handler(r)
+		if pattern != "" {
+			mux.ServeHTTP(w, r)
+			return
 		}
-		mux.ServeHTTP(w, r)
+		// No route matched: h is the mux's 404 or 405 handler. Run it
+		// against a discarding writer to learn which, and keep Allow.
+		rec := &statusRecorder{header: http.Header{}, code: http.StatusNotFound}
+		h.ServeHTTP(rec, r)
+		if allow := rec.header.Get("Allow"); allow != "" {
+			w.Header().Set("Allow", allow)
+		}
+		if s.web == nil || strings.HasPrefix(r.URL.Path, apiPrefix) {
+			httputil.WriteError(w, rec.code, strings.ToLower(http.StatusText(rec.code)))
+			return
+		}
+		s.web.Unmatched(w, r, rec.code)
 	})
 }
 
@@ -149,9 +155,3 @@ type statusRecorder struct {
 func (s *statusRecorder) Header() http.Header         { return s.header }
 func (s *statusRecorder) Write(p []byte) (int, error) { return len(p), nil }
 func (s *statusRecorder) WriteHeader(code int)        { s.code = code }
-
-func writeError(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
-}

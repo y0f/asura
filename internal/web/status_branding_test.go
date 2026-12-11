@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestStatusBrandingOnlyWidensExactPublicImageOrigins(t *testing.T) {

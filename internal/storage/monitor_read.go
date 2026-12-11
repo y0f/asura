@@ -23,7 +23,7 @@ func authorizeMonitorRead(ctx context.Context, q monitorReadQuery, id int64, acc
 // monitorReader binds authorization and all related reads to the same SQLite
 // snapshot. Trusted internal calls omit filters and keep the direct pool path.
 // Request callers must pass explicit filters, including an empty deny filter.
-func (s *SQLiteStore) monitorReader(ctx context.Context, id int64, access ...MonitorAccess) (monitorReadQuery, func(), error) {
+func (s *SQLStore) monitorReader(ctx context.Context, id int64, access ...MonitorAccess) (monitorReadQuery, func(), error) {
 	if len(access) == 0 {
 		return s.readDB, func() {}, nil
 	}
@@ -40,7 +40,7 @@ func (s *SQLiteStore) monitorReader(ctx context.Context, id int64, access ...Mon
 
 // MonitorMatchesAccess checks current membership without loading settings or
 // names. Streaming requests use it immediately before sending object metadata.
-func (s *SQLiteStore) MonitorMatchesAccess(ctx context.Context, id int64, access ...MonitorAccess) (bool, error) {
+func (s *SQLStore) MonitorMatchesAccess(ctx context.Context, id int64, access ...MonitorAccess) (bool, error) {
 	clause, args := monitorAccessSQL("m", access)
 	var present int
 	err := s.readDB.QueryRowContext(ctx, "SELECT 1 FROM monitors m WHERE m.id=?"+clause, append([]any{id}, args...)...).Scan(&present)

@@ -6,16 +6,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type slaBudgetStore struct {
 	*countingStore
-	total, up int64
-	reads     int
-	fail      error
+	maintenance, failEnqueue bool
+	total, up                int64
+	reads                    int
+	fail                     error
 }
 
 func (s *slaBudgetStore) GetMonitorSLASnapshot(ctx context.Context, id int64, _, _, _ time.Time, _ ...storage.MonitorAccess) (*storage.MonitorSLASnapshot, error) {
@@ -25,6 +26,17 @@ func (s *slaBudgetStore) GetMonitorSLASnapshot(ctx context.Context, id int64, _,
 		return nil, err
 	}
 	return &storage.MonitorSLASnapshot{Sampled: m.HasSampledMetrics(), Target: m.SLATarget, Period: []*storage.DailyUptime{{TotalChecks: s.total, UpChecks: s.up, DownChecks: s.total - s.up}}}, s.fail
+}
+
+func (s *slaBudgetStore) IsMonitorInMaintenance(context.Context, int64, time.Time) (bool, error) {
+	return s.maintenance, nil
+}
+
+func (s *slaBudgetStore) EnqueueNotification(ctx context.Context, event storage.OutboxEvent) error {
+	if s.failEnqueue {
+		return errors.New("injected queue failure")
+	}
+	return s.SQLStore.EnqueueNotification(ctx, event)
 }
 
 func slaPipelineFixture(t *testing.T) (*slaBudgetStore, *Pipeline, *storage.Monitor) {
@@ -75,9 +87,9 @@ func TestSLABudgetReevaluatesAndEscalatesWithinExistingOutage(t *testing.T) {
 	if events := drainEvents(p); len(events) != 0 {
 		t.Fatalf("duplicate breach alert: %v", events)
 	}
-	p.checkSLABreachAt(ctx, m, now.Add(62*time.Minute))
-	if events := drainEvents(p); countEvents(events, "sla.breach") != 1 {
-		t.Fatalf("hourly reminder missing: %v", events)
+	p.checkSLABreachAt(ctx, m, now.AddDate(0, 0, 10))
+	if events := drainEvents(p); len(events) != 0 {
+		t.Fatalf("breach alert repeated: %v", events)
 	}
 	p.checkSLABreachAt(ctx, m, time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC))
 	if events := drainEvents(p); countEvents(events, "sla.breach") != 1 {
@@ -101,29 +113,25 @@ func TestSLABudgetNoDataMaintenanceAndFailedQueue(t *testing.T) {
 		t.Fatalf("zero allowance without downtime alerted: %v", events)
 	}
 	s.up = 0
-	s.maintenanceFunc = func(int64) bool { return true }
+	s.maintenance = true
 	p.checkSLABreachAt(ctx, m, now.Add(2*time.Minute))
 	if events := drainEvents(p); len(events) != 0 {
 		t.Fatalf("maintenance did not suppress SLA: %v", events)
 	}
-	s.maintenanceFunc = func(int64) bool { return false }
+	s.maintenance = false
 	s.fail = errors.New("unavailable budget")
 	p.checkSLABreachAt(ctx, m, now.Add(3*time.Minute))
 	if events := drainEvents(p); len(events) != 0 {
 		t.Fatalf("failed query became alert: %v", events)
 	}
 	s.fail = nil
-	for len(p.notifyChan) < cap(p.notifyChan) {
-		p.notifyChan <- NotificationEvent{EventType: "fixture"}
-	}
-	deadline, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
-	defer cancel()
-	p.checkSLABreachAt(deadline, m, now.Add(4*time.Minute))
+	s.failEnqueue = true
+	p.checkSLABreachAt(ctx, m, now.Add(4*time.Minute))
 	state, _ := p.slaStates.Load(m.ID)
-	if !state.(slaAlertState).NotifiedAt.IsZero() {
+	if state.(slaAlertState).Level != 0 {
 		t.Fatal("failed queue marked alert delivered")
 	}
-	drainEvents(p)
+	s.failEnqueue = false
 	p.checkSLABreachAt(ctx, m, now.Add(5*time.Minute))
 	if events := drainEvents(p); countEvents(events, "sla.breach") != 1 {
 		t.Fatalf("failed queue did not retry: %v", events)

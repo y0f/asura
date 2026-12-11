@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func generateTestCertPEM(t *testing.T) (certPEM, keyPEM string) {
@@ -258,6 +258,20 @@ func TestValidateMonitorGroup(t *testing.T) {
 	}
 }
 
+func TestValidateAgent(t *testing.T) {
+	for want, agent := range map[string]*storage.Agent{
+		"":                    {Name: strings.Repeat("x", 255), Location: "Amsterdam"},
+		"name is required":    {Name: " "},
+		"name must be at":     {Name: strings.Repeat("x", 256)},
+		"location must be at": {Name: "A", Location: strings.Repeat("x", 256)},
+	} {
+		err := ValidateAgent(agent)
+		if (want == "") != (err == nil) || err != nil && !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%v, want %q", err, want)
+		}
+	}
+}
+
 func TestValidateProxy(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -268,6 +282,9 @@ func TestValidateProxy(t *testing.T) {
 		{"valid socks5", &storage.Proxy{Name: "P", Protocol: "socks5", Host: "proxy.local", Port: 1080}, ""},
 		{"empty name", &storage.Proxy{Protocol: "http", Host: "h", Port: 80}, "name is required"},
 		{"bad protocol", &storage.Proxy{Name: "P", Protocol: "ftp", Host: "h", Port: 80}, "protocol must be"},
+		{"IPv6 host", &storage.Proxy{Name: "P", Protocol: "http", Host: "2001:db8::1", Port: 80}, ""},
+		{"URL as host", &storage.Proxy{Name: "P", Protocol: "http", Host: "http://x y/", Port: 80}, "host must be"},
+		{"host with port", &storage.Proxy{Name: "P", Protocol: "http", Host: "proxy.local:3128", Port: 80}, "host must be"},
 		{"empty host", &storage.Proxy{Name: "P", Protocol: "http", Port: 80}, "host is required"},
 		{"port zero", &storage.Proxy{Name: "P", Protocol: "http", Host: "h", Port: 0}, "port must be"},
 		{"port too high", &storage.Proxy{Name: "P", Protocol: "http", Host: "h", Port: 70000}, "port must be"},
@@ -307,7 +324,7 @@ func TestValidateStatusPage(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateStatusPage(tt.sp)
+			err := ValidateStatusPage(tt.sp, nil)
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Errorf("expected no error, got: %v", err)
@@ -419,14 +436,6 @@ func TestSanitizeCSSMultipleRules(t *testing.T) {
 	}
 }
 
-func TestSanitizeCSSMaxLength(t *testing.T) {
-	input := strings.Repeat("x", 20000)
-	got := sanitizeCSS(input)
-	if len(got) > 10000 {
-		t.Error("should truncate at 10000 chars")
-	}
-}
-
 func TestSanitizeCSSEmpty(t *testing.T) {
 	if got := sanitizeCSS(""); got != "" {
 		t.Errorf("empty input should give empty output, got %q", got)
@@ -437,25 +446,45 @@ func TestValidateSlug(t *testing.T) {
 	tests := []struct {
 		input string
 		want  string
+		valid bool
 	}{
-		{"my-page", "my-page"},
-		{"test", "test"},
-		{"", "status"},
-		{"LOGIN", "status"},
-		{"login", "status"},
-		{"a", "a"},
-		{"ab", "ab"},
-		{"a-b", "a-b"},
-		{"has spaces", "status"},
-		{"a--b", "a--b"},
+		{"my-page", "my-page", true},
+		{"test", "test", true},
+		{"status", "status", true},
+		{" My-Page ", "my-page", true},
+		{"a", "a", true},
+		{"ab", "ab", true},
+		{"a--b", "a--b", true},
+		{strings.Repeat("a", 50), strings.Repeat("a", 50), true},
+		{strings.Repeat("a", 51), "", false},
+		{"", "", false},
+		{"LOGIN", "", false},
+		{"login", "", false},
+		{"has spaces", "", false},
+		{"-a", "", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			if got := ValidateSlug(tt.input); got != tt.want {
-				t.Errorf("ValidateSlug(%q) = %q, want %q", tt.input, got, tt.want)
+			got, err := ValidateSlug(tt.input)
+			if got != tt.want || (err == nil) != tt.valid {
+				t.Errorf("ValidateSlug(%q) = %q, %v; want %q, valid %v", tt.input, got, err, tt.want, tt.valid)
 			}
 		})
+	}
+}
+
+func TestSanitizeHTMLKeepsWhatFollowsADroppedVoidTag(t *testing.T) {
+	for input, want := range map[string]string{
+		`<link rel="x"><p>kept</p>`:                    `<p>kept</p>`,
+		`<meta charset="x"><input name="x"><b>a</b>b`:  `<b>a</b>b`,
+		`<input/><b>a</b>`:                             `<b>a</b>`,
+		`<form>gone<input></input>gone</form><b>a</b>`: `<b>a</b>`,
+		`<script>gone</script><b>a</b>`:                `<b>a</b>`,
+	} {
+		if got := sanitizeHTML(input); got != want {
+			t.Errorf("sanitizeHTML(%q) = %q, want %q", input, got, want)
+		}
 	}
 }
 
@@ -818,5 +847,27 @@ func TestValidateHTTPSettingsMTLS(t *testing.T) {
 				t.Errorf("error = %q, want substring %q", err.Error(), tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestLimitsCountCharacters(t *testing.T) {
+	for length, want := range map[int]bool{255: true, 256: false} {
+		m := validMonitor()
+		m.Name = strings.Repeat("\u00e9", length)
+		if err := ValidateMonitor(m); (err == nil) != want {
+			t.Errorf("name of %d characters: %v", length, err)
+		}
+	}
+	page := &storage.StatusPage{Title: "Page", Slug: "page", CustomCSS: strings.Repeat("x", 10001)}
+	if err := ValidateStatusPage(page, nil); err == nil {
+		t.Error("CSS that is too long is cut off instead of rejected")
+	}
+}
+
+func TestGroupPositionIsNotNegative(t *testing.T) {
+	for order, want := range map[int]bool{0: true, -1: false} {
+		if err := ValidateMonitorGroup(&storage.MonitorGroup{Name: "Group", SortOrder: order}); (err == nil) != want {
+			t.Errorf("position %d: %v", order, err)
+		}
 	}
 }

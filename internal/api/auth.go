@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/y0f/asura/v3/internal/httputil"
+	"github.com/y0f/asura/v4/internal/httputil"
 )
 
 // Auth authenticates the key and requires every coarse capability. Handlers
@@ -15,18 +15,18 @@ func (h *Handler) Auth(scopes ...string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			key := r.Header.Get("X-API-Key")
 			if key == "" {
-				writeError(w, http.StatusUnauthorized, "missing API key")
+				httputil.WriteError(w, http.StatusUnauthorized, "missing API key")
 				return
 			}
 
 			apiKey, ok := h.cfg.LookupAPIKey(key)
 			if !ok {
-				writeError(w, http.StatusUnauthorized, "invalid API key")
+				httputil.WriteError(w, http.StatusUnauthorized, "invalid API key")
 				return
 			}
 
 			if !apiKey.HasAllCapabilities(scopes...) {
-				writeError(w, http.StatusForbidden, "forbidden")
+				httputil.WriteError(w, http.StatusForbidden, "forbidden")
 				return
 			}
 

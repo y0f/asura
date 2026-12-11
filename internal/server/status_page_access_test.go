@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func createTestStatusPage(t *testing.T, srv *Server, password string) *storage.StatusPage {
@@ -19,7 +19,7 @@ func createTestStatusPage(t *testing.T, srv *Server, password string) *storage.S
 	if password != "" {
 		page.PasswordHash = fmt.Sprintf("%x", sha256.Sum256([]byte(password)))
 	}
-	if err := srv.store.CreateStatusPage(context.Background(), page); err != nil {
+	if err := srv.store.(*storage.SQLStore).CreateStatusPage(context.Background(), page); err != nil {
 		t.Fatal(err)
 	}
 	srv.refreshStatusSlugs()
@@ -68,7 +68,7 @@ func TestSubscriptionRespectsStatusPageAccess(t *testing.T) {
 			page := createTestStatusPage(t, srv, tc.password)
 			page.Enabled = !tc.disabled
 			page.APIEnabled = !tc.apiOff
-			if err := srv.store.UpdateStatusPage(context.Background(), page); err != nil {
+			if err := srv.store.(*storage.SQLStore).UpdateStatusPage(context.Background(), page); err != nil {
 				t.Fatal(err)
 			}
 			req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/status-pages/%d/subscribe", page.ID), strings.NewReader(`{"type":"webhook","webhook_url":"https://127.0.0.1/subscriber-test"}`))

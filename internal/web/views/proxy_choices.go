@@ -3,16 +3,18 @@ package views
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/validate"
+	"github.com/y0f/asura/v4/internal/model"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/validate"
 )
 
-// Proxy options follow the same transport registry as writes and checks. DNS
-// needs its current form value as well as a supported transport.
-func proxyChoiceDisabledExpression(protocol string) string {
-	types := make([]string, 0)
+// proxyMonitorTypes lists the monitor types a proxy protocol can carry, using
+// the same transport registry as writes and checks. DNS also needs a server,
+// which the form checks against its current value.
+func proxyMonitorTypes(protocol string) string {
+	var types []string
 	for kind := range validate.ValidMonitorTypes {
 		monitor := &model.Monitor{Type: kind, Settings: json.RawMessage(`{"server":"dns.example.test"}`)}
 		if model.ValidateProxyCompatibility(monitor, protocol) == nil {
@@ -20,8 +22,7 @@ func proxyChoiceDisabledExpression(protocol string) string {
 		}
 	}
 	slices.Sort(types)
-	encoded, _ := json.Marshal(types)
-	return "!" + string(encoded) + ".includes(monitorType) || (monitorType === 'dns' && !proxyDNSServer.trim())"
+	return strings.Join(types, " ")
 }
 
 func (p MonitorFormParams) proxyChoiceDisabled(proxy *storage.Proxy) bool {

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -16,9 +17,7 @@ func TestEscalationPolicyCRUD(t *testing.T) {
 		Enabled:     true,
 		Repeat:      false,
 	}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
+	ep = saveEscalationPolicy(t, store, ep)
 	if ep.ID == 0 {
 		t.Fatal("expected non-zero ID")
 	}
@@ -47,9 +46,7 @@ func TestEscalationPolicyCRUD(t *testing.T) {
 
 	ep.Name = "Updated Policy"
 	ep.Repeat = true
-	if err := store.UpdateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
+	saveEscalationPolicy(t, store, ep)
 	got, err = store.GetEscalationPolicy(ctx, ep.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -73,145 +70,57 @@ func TestEscalationPolicyCRUD(t *testing.T) {
 	}
 }
 
-func TestEscalationPolicySteps(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-
-	ep := &EscalationPolicy{Name: "Steps Test", Enabled: true}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
-
-	steps := []*EscalationPolicyStep{
-		{StepOrder: 0, DelayMinutes: 0, NotificationChannelIDs: []int64{1, 2}},
-		{StepOrder: 1, DelayMinutes: 5, NotificationChannelIDs: []int64{3}},
-		{StepOrder: 2, DelayMinutes: 15, NotificationChannelIDs: []int64{1, 3}},
-	}
-	if err := store.ReplaceEscalationPolicySteps(ctx, ep.ID, steps); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := store.GetEscalationPolicySteps(ctx, ep.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 3 {
-		t.Fatalf("expected 3 steps, got %d", len(got))
-	}
-	if got[0].DelayMinutes != 0 {
-		t.Fatalf("step 0: expected delay 0, got %d", got[0].DelayMinutes)
-	}
-	if got[1].DelayMinutes != 5 {
-		t.Fatalf("step 1: expected delay 5, got %d", got[1].DelayMinutes)
-	}
-	if len(got[2].NotificationChannelIDs) != 2 {
-		t.Fatalf("step 2: expected 2 channel IDs, got %d", len(got[2].NotificationChannelIDs))
-	}
-
-	// Replace with fewer steps
-	newSteps := []*EscalationPolicyStep{
-		{StepOrder: 0, DelayMinutes: 10, NotificationChannelIDs: []int64{5}},
-	}
-	if err := store.ReplaceEscalationPolicySteps(ctx, ep.ID, newSteps); err != nil {
-		t.Fatal(err)
-	}
-	got, err = store.GetEscalationPolicySteps(ctx, ep.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("expected 1 step after replace, got %d", len(got))
-	}
-	if got[0].DelayMinutes != 10 {
-		t.Fatalf("expected delay 10, got %d", got[0].DelayMinutes)
+func TestEscalationPolicyStepsAreReplacedInOrder(t *testing.T) {
+	store, channels := escalationMutationFixture(t)
+	first, second := channels[0].ID, channels[1].ID
+	policy := saveEscalationPolicy(t, store, &EscalationPolicy{Name: "steps", Enabled: true})
+	for _, steps := range [][]*EscalationPolicyStep{
+		{
+			{NotificationChannelIDs: []int64{first, second}},
+			{DelayMinutes: 5, NotificationChannelIDs: []int64{second}},
+			{DelayMinutes: 15, NotificationChannelIDs: []int64{first}},
+		},
+		{{DelayMinutes: 10, NotificationChannelIDs: []int64{second}}},
+	} {
+		policy.Steps = steps
+		saveEscalationPolicy(t, store, policy)
+		got, err := store.GetEscalationPolicy(t.Context(), policy.ID)
+		if err != nil || len(got.Steps) != len(steps) {
+			t.Fatalf("stored %+v, %v", got, err)
+		}
+		for i, step := range got.Steps {
+			if step.StepOrder != i || step.DelayMinutes != steps[i].DelayMinutes || !slices.Equal(step.NotificationChannelIDs, steps[i].NotificationChannelIDs) {
+				t.Errorf("step %d: %+v, want %+v", i, step, steps[i])
+			}
+		}
 	}
 }
 
-func TestEscalationState(t *testing.T) {
+func TestPendingEscalationStates(t *testing.T) {
 	store := testStore(t)
-	ctx := context.Background()
-
-	ep := &EscalationPolicy{Name: "State Test", Enabled: true}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
-
-	mon := &Monitor{
-		Name: "Test Mon", Type: "http", Target: "https://example.com",
-		Interval: 60, Timeout: 10, Enabled: true,
-		FailureThreshold: 3, SuccessThreshold: 1,
-	}
-	if err := store.CreateMonitor(ctx, mon); err != nil {
-		t.Fatal(err)
-	}
-
-	inc := &Incident{
-		MonitorID: mon.ID, Status: "open", Cause: "timeout",
-	}
-	if err := store.CreateIncident(ctx, inc); err != nil {
-		t.Fatal(err)
-	}
-
+	ctx := t.Context()
+	policy := saveEscalationPolicy(t, store, &EscalationPolicy{Name: "policy", Enabled: true})
+	inc := mustFail(t, store, newTestMonitor(t, store, "monitor"))
 	now := time.Now()
-	state := &EscalationState{
-		IncidentID:  inc.ID,
-		PolicyID:    ep.ID,
-		CurrentStep: 0,
-		NextFireAt:  now,
+	startEscalation(t, store, inc.ID, policy.ID, now)
+	due := func(at time.Time, want int) {
+		t.Helper()
+		states, err := store.ListPendingEscalationStates(ctx, at)
+		if err != nil || len(states) != want {
+			t.Fatalf("pending: %+v %v, want %d", states, err, want)
+		}
+		for _, state := range states {
+			if state.IncidentID != inc.ID || state.PolicyID != policy.ID || state.CurrentStep != 0 {
+				t.Fatalf("pending: %+v", state)
+			}
+		}
 	}
-	if err := store.CreateEscalationState(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.PolicyID != ep.ID {
-		t.Fatalf("expected policy ID %d, got %d", ep.ID, got.PolicyID)
-	}
-
-	pending, err := store.ListPendingEscalationStates(ctx, now.Add(time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pending) != 1 {
-		t.Fatalf("expected 1 pending state, got %d", len(pending))
-	}
-
-	// Not yet due
-	notDue, err := store.ListPendingEscalationStates(ctx, now.Add(-time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(notDue) != 0 {
-		t.Fatalf("expected 0 pending states before fire time, got %d", len(notDue))
-	}
-
-	state.CurrentStep = 1
-	state.NextFireAt = now.Add(5 * time.Minute)
-	if err := store.UpdateEscalationState(ctx, state); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err = store.GetEscalationStateByIncident(ctx, inc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.CurrentStep != 1 {
-		t.Fatalf("expected step 1, got %d", got.CurrentStep)
-	}
-
+	due(now.Add(-time.Hour), 0)
+	due(now.Add(time.Second), 1)
 	if err := store.DeleteEscalationStateByIncident(ctx, inc.ID); err != nil {
 		t.Fatal(err)
 	}
-	pending, err = store.ListPendingEscalationStates(ctx, now.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pending) != 0 {
-		t.Fatalf("expected 0 pending states after delete, got %d", len(pending))
-	}
+	due(now.Add(time.Hour), 0)
 }
 
 func TestMonitorEscalationPolicyAssignment(t *testing.T) {
@@ -219,9 +128,7 @@ func TestMonitorEscalationPolicyAssignment(t *testing.T) {
 	ctx := context.Background()
 
 	ep := &EscalationPolicy{Name: "Assign Test", Enabled: true}
-	if err := store.CreateEscalationPolicy(ctx, ep); err != nil {
-		t.Fatal(err)
-	}
+	ep = saveEscalationPolicy(t, store, ep)
 
 	mon := &Monitor{
 		Name: "Test Mon", Type: "http", Target: "https://example.com",

@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
+	"github.com/y0f/asura/v4/internal/safenet"
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
@@ -34,33 +34,42 @@ func (c *ICMPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 		}, nil
 	}
 
-	var lastResult *Result
-	for _, t := range targets {
+	deadline := start.Add(timeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	return probeInTurn(targets, deadline, func(t icmpTarget, deadline time.Time) *Result {
 		if ctx.Err() != nil {
 			return &Result{
 				Status:       "down",
 				ResponseTime: time.Since(start).Milliseconds(),
 				Message:      fmt.Sprintf("context cancelled: %v", ctx.Err()),
-			}, nil
+			}
 		}
 
 		if !c.AllowPrivate && safenet.IsPrivateIP(t.ip) {
-			lastResult = &Result{
+			return &Result{
 				Status:       "down",
 				ResponseTime: time.Since(start).Milliseconds(),
 				Message:      fmt.Sprintf("blocked: connections to private/reserved IP %s are not allowed", t.ip),
 			}
-			continue
 		}
 
-		result := probeICMP(ctx, t.ip, t.isIPv6, start, timeout)
+		return probeICMP(ctx, t.ip, t.isIPv6, deadline)
+	}), nil
+}
+
+// probeInTurn probes targets until one is up. Each target may use an equal
+// share of the time left, so a silent address cannot starve the others.
+func probeInTurn(targets []icmpTarget, deadline time.Time, probe func(icmpTarget, time.Time) *Result) (result *Result) {
+	for i, t := range targets {
+		share := time.Until(deadline) / time.Duration(len(targets)-i)
+		result = probe(t, time.Now().Add(share))
 		if result.Status == "up" {
-			return result, nil
+			break
 		}
-		lastResult = result
 	}
-
-	return lastResult, nil
+	return result
 }
 
 type icmpTarget struct {
@@ -83,7 +92,8 @@ func resolveICMPTargets(ctx context.Context, target string) []icmpTarget {
 	return targets
 }
 
-func probeICMP(ctx context.Context, dst net.IP, isIPv6 bool, start time.Time, timeout time.Duration) *Result {
+func probeICMP(ctx context.Context, dst net.IP, isIPv6 bool, deadline time.Time) *Result {
+	start := time.Now()
 	conn, err := listenICMP(isIPv6)
 	if err != nil {
 		return &Result{Status: "down", ResponseTime: time.Since(start).Milliseconds(), Message: fmt.Sprintf("ICMP listen failed: %v", err)}
@@ -100,13 +110,6 @@ func probeICMP(ctx context.Context, dst net.IP, isIPv6 bool, start time.Time, ti
 		}
 	}
 
-	// Never wait past the check's context deadline: with several resolved
-	// addresses the probes run one after another and would otherwise add up
-	// to N x timeout.
-	deadline := sent.Add(timeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
 	return readEchoReply(conn, dst, sent, deadline, isIPv6, seq)
 }
 
@@ -170,7 +173,9 @@ func sendEchoRequest(conn *icmp.PacketConn, dst net.IP, isIPv6 bool, seq int) er
 var echoID = os.Getpid() & 0xffff
 
 func readEchoReply(conn *icmp.PacketConn, dst net.IP, sent, deadline time.Time, isIPv6 bool, seq int) *Result {
-	conn.SetReadDeadline(deadline)
+	if err := conn.SetReadDeadline(deadline); err != nil {
+		return &Result{Status: "down", Message: fmt.Sprintf("set deadline failed: %v", err)}
+	}
 	proto := 1
 	if isIPv6 {
 		proto = 58

@@ -25,7 +25,7 @@ func testGeneratedKeys(t *testing.T, store *SQLStore) {
 				t.Errorf("create tag: %v", err)
 				return
 			}
-			got, err := store.GetTag(ctx, tag.ID)
+			got, err := findTag(ctx, store, tag.ID)
 			if err != nil || got.Name != tag.Name || tag.ID <= 0 {
 				t.Errorf("generated key %d does not identify %q: got %+v, error %v", tag.ID, tag.Name, got, err)
 			}
@@ -50,7 +50,7 @@ func testGeneratedKeys(t *testing.T, store *SQLStore) {
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.GetTag(ctx, id); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := findTag(ctx, store, id); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("rolled-back generated key remained visible: %v", err)
 	}
 

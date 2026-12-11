@@ -4,15 +4,16 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/assertion"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/assertion"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func testWebHandler(t *testing.T) *Handler {
@@ -328,7 +329,7 @@ func TestAssembleAssertionsSkipsEmptyType(t *testing.T) {
 	}
 }
 
-func TestAssembleAssertionsCap(t *testing.T) {
+func TestAssembleAssertionsKeepsEveryGroup(t *testing.T) {
 	form := url.Values{
 		"group_count":            {"30"},
 		"condition_set_operator": {"and"},
@@ -347,8 +348,8 @@ func TestAssembleAssertionsCap(t *testing.T) {
 	var cs assertion.ConditionSet
 	json.Unmarshal(raw, &cs)
 
-	if len(cs.Groups) != 20 {
-		t.Fatalf("expected cap at 20 groups, got %d", len(cs.Groups))
+	if len(cs.Groups) != 30 {
+		t.Fatalf("expected 30 groups, got %d", len(cs.Groups))
 	}
 }
 
@@ -367,7 +368,7 @@ func TestMonitorToFormDataNil(t *testing.T) {
 	if fd.HTTP.AuthMethod != "none" {
 		t.Errorf("AuthMethod = %q, want none", fd.HTTP.AuthMethod)
 	}
-	if string(fd.HeadersJSON) != "[]" {
+	if fd.HeadersJSON != "[]" {
 		t.Errorf("HeadersJSON = %s, want []", fd.HeadersJSON)
 	}
 }
@@ -396,21 +397,21 @@ func TestMonitorToFormDataHTTP(t *testing.T) {
 	if fd.HTTP.AuthMethod != "basic" {
 		t.Errorf("AuthMethod = %q, want basic (inferred)", fd.HTTP.AuthMethod)
 	}
-	if string(fd.HeadersJSON) == "[]" {
+	if fd.HeadersJSON == "[]" {
 		t.Error("HeadersJSON should not be empty")
 	}
-	if string(fd.AssertionsJSON) == "[]" {
+	if fd.AssertionsJSON == "[]" {
 		t.Error("AssertionsJSON should not be empty")
 	}
 }
 
-func TestMonitorToFormDataBearerInference(t *testing.T) {
+func TestUnusedBearerTokenDoesNotTurnAuthenticationOn(t *testing.T) {
 	settings, _ := json.Marshal(storage.HTTPSettings{BearerToken: "tok123"})
 	mon := &storage.Monitor{Type: "http", Settings: settings}
 	fd := monitorToFormData(mon)
 
-	if fd.HTTP.AuthMethod != "bearer" {
-		t.Errorf("AuthMethod = %q, want bearer (inferred)", fd.HTTP.AuthMethod)
+	if fd.HTTP.AuthMethod != "none" {
+		t.Errorf("AuthMethod = %q, want none", fd.HTTP.AuthMethod)
 	}
 }
 
@@ -442,9 +443,9 @@ func TestParseMonitorFormFormMode(t *testing.T) {
 		"group_0_value_0":        {"200"},
 	}
 
-	h := testWebHandler(t)
 	r := buildFormRequest(form)
-	mon, _, monTags := h.parseMonitorForm(r)
+	mon := parseMonitorForm(r)
+	monTags := mon.MonitorTags
 
 	if mon.Name != "My Monitor" {
 		t.Errorf("Name = %q", mon.Name)
@@ -487,9 +488,8 @@ func TestParseMonitorFormJSONMode(t *testing.T) {
 		"assertions_json":   {`[{"type":"status_code","operator":"eq","value":"200"}]`},
 	}
 
-	h := testWebHandler(t)
 	r := buildFormRequest(form)
-	mon, _, _ := h.parseMonitorForm(r)
+	mon := parseMonitorForm(r)
 
 	var s storage.HTTPSettings
 	json.Unmarshal(mon.Settings, &s)
@@ -519,9 +519,8 @@ func TestParseMonitorFormJSONModeInvalidJSON(t *testing.T) {
 		"assertions_json":   {`[broken`},
 	}
 
-	h := testWebHandler(t)
 	r := buildFormRequest(form)
-	mon, _, _ := h.parseMonitorForm(r)
+	mon := parseMonitorForm(r)
 
 	if mon.Settings != nil {
 		t.Errorf("invalid JSON settings should be nil, got %s", mon.Settings)
@@ -532,17 +531,16 @@ func TestParseMonitorFormJSONModeInvalidJSON(t *testing.T) {
 }
 
 func TestValidateMonitorFormRejectsInvalidJSON(t *testing.T) {
-	mon := &storage.Monitor{Name: "x", Type: "http", Target: "https://example.com", Interval: 60, Timeout: 10, FailureThreshold: 1, SuccessThreshold: 1}
 	r := buildFormRequest(url.Values{"settings_mode": {"json"}, "settings_json": {"{not json"}})
-	if err := validateMonitorForm(r, mon); err == nil || !strings.Contains(err.Error(), "Settings JSON") {
+	if err := validateMonitorForm(r); err == nil || !strings.Contains(err.Error(), "Settings JSON") {
 		t.Fatalf("expected settings JSON error, got %v", err)
 	}
 	r = buildFormRequest(url.Values{"assertions_mode": {"json"}, "assertions_json": {"[1,"}})
-	if err := validateMonitorForm(r, mon); err == nil || !strings.Contains(err.Error(), "Conditions JSON") {
+	if err := validateMonitorForm(r); err == nil || !strings.Contains(err.Error(), "Conditions JSON") {
 		t.Fatalf("expected conditions JSON error, got %v", err)
 	}
 	r = buildFormRequest(url.Values{"settings_mode": {"json"}, "settings_json": {`{"method":"GET"}`}})
-	if err := validateMonitorForm(r, mon); err != nil {
+	if err := validateMonitorForm(r); err != nil {
 		t.Fatalf("valid JSON rejected: %v", err)
 	}
 }
@@ -553,4 +551,53 @@ func TestMonitorFormDataRedactsSecrets(t *testing.T) {
 	if strings.Contains(fd.SettingsJSON, "tok-123") {
 		t.Fatalf("settings JSON exposes the token: %s", fd.SettingsJSON)
 	}
+}
+
+func TestHeartbeatScheduleFromTheForm(t *testing.T) {
+	h, store := storeHandler(t)
+	form := url.Values{
+		"name": {"Backup"}, "type": {"heartbeat"}, "interval": {"60"}, "timeout": {"10"}, "failure_threshold": {"3"}, "success_threshold": {"1"},
+		"heartbeat_interval": {"6"}, "heartbeat_interval_unit": {"3600"}, "heartbeat_grace": {"15"}, "heartbeat_grace_unit": {"60"},
+	}
+	post := func(submit http.HandlerFunc, form url.Values) *httptest.ResponseRecorder {
+		r := adminRequest("POST", "/", form)
+		r.SetPathValue("id", "1")
+		w := httptest.NewRecorder()
+		submit(w, r)
+		return w
+	}
+	check := func(interval, grace int) {
+		t.Helper()
+		m, err := store.GetMonitor(t.Context(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		heartbeat, err := store.GetHeartbeatByMonitorID(t.Context(), 1)
+		if err != nil || m.Interval != interval || heartbeat.Grace != grace {
+			t.Fatalf("interval %d, grace %+v, error %v; want %d and %d", m.Interval, heartbeat, err, interval, grace)
+		}
+	}
+	post(h.MonitorCreate, form)
+	check(6*3600, 15*60)
+
+	r := adminRequest("GET", "/monitors/1/edit", nil)
+	r.SetPathValue("id", "1")
+	w := httptest.NewRecorder()
+	h.MonitorForm(w, r)
+	for _, want := range []string{`value="6"`, `<option value="3600" selected>`, `value="15"`, `<option value="60" selected>`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("the edit form lacks %s", want)
+		}
+	}
+
+	form.Set("heartbeat_grace", "2")
+	form.Set("heartbeat_grace_unit", "3600")
+	post(h.MonitorUpdate, form)
+	check(6*3600, 2*3600)
+
+	form.Set("heartbeat_interval", "9223372036854775807")
+	if w := post(h.MonitorUpdate, form); !strings.Contains(w.Body.String(), `data-field="heartbeat_interval"`) {
+		t.Errorf("an interval that is too long: %d", w.Code)
+	}
+	check(6*3600, 2*3600)
 }

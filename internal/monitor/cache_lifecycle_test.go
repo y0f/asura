@@ -9,9 +9,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func lockReferences(locks *monitorLocks, id int64) int {
@@ -165,12 +165,12 @@ func TestSchedulerRetriesFailedCacheCleanupWithoutHealthyQueries(t *testing.T) {
 }
 
 type heldCacheCheckStore struct {
-	*storage.SQLiteStore
+	*storage.SQLStore
 	hold             atomic.Bool
 	entered, release chan struct{}
 }
 
-func (s *heldCacheCheckStore) RecordMonitorCheck(ctx context.Context, mon *storage.Monitor, result *storage.CheckResult, status *storage.MonitorStatus) error {
+func (s *heldCacheCheckStore) RecordMonitorCheck(ctx context.Context, mon *storage.Monitor, result *storage.CheckResult, status *storage.MonitorStatus, effects *storage.CheckEffects) error {
 	if s.hold.Swap(false) {
 		close(s.entered)
 		select {
@@ -179,11 +179,11 @@ func (s *heldCacheCheckStore) RecordMonitorCheck(ctx context.Context, mon *stora
 			return ctx.Err()
 		}
 	}
-	return s.SQLiteStore.RecordMonitorCheck(ctx, mon, result, status)
+	return s.SQLStore.RecordMonitorCheck(ctx, mon, result, status, effects)
 }
 
 func TestPipelineDeletionDuringActiveAndWaitingChecks(t *testing.T) {
-	store := &heldCacheCheckStore{SQLiteStore: testStore(t), entered: make(chan struct{}), release: make(chan struct{})}
+	store := &heldCacheCheckStore{SQLStore: testStore(t), entered: make(chan struct{}), release: make(chan struct{})}
 	logger := discardLogger()
 	p := NewPipeline(store, checker.NewRegistry(), incident.NewManager(store, logger), 1, false, logger)
 	ctx := context.Background()

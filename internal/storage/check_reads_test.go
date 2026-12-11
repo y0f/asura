@@ -11,19 +11,14 @@ import (
 func TestCheckStorageSummariesExcludePrivateColumns(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	mon := &Monitor{Name: "monitor", Type: "http", Interval: 60, Timeout: 10}
+	mon := &Monitor{Name: "monitor", Type: "http", Interval: 60, Timeout: 10, Enabled: true}
 	if err := s.CreateMonitor(ctx, mon); err != nil {
 		t.Fatal(err)
 	}
-	check := &CheckResult{MonitorID: mon.ID, Status: "down", ResponseTime: 12, StatusCode: 503,
+	check := &CheckResult{Status: "down", ResponseTime: 12, StatusCode: 503,
 		Message: "private-message", Headers: "private-headers", Body: strings.Repeat("private-body", 10000), BodyHash: "private-hash", CertFingerprint: "private-fingerprint", DNSRecords: "private-dns"}
-	if err := s.InsertCheckResult(ctx, check); err != nil {
-		t.Fatal(err)
-	}
-	change := &ContentChange{MonitorID: mon.ID, OldHash: "private-old", NewHash: "private-new", Diff: strings.Repeat("private-diff", 10000)}
-	if err := s.InsertContentChange(ctx, change); err != nil {
-		t.Fatal(err)
-	}
+	change := &ContentChange{OldHash: "private-old", NewHash: "private-new", Diff: strings.Repeat("private-diff", 10000)}
+	change = recordContentChange(t, s, mon, check, change)
 	access := MonitorAccess{MonitorIDs: []int64{mon.ID}}
 	page := Pagination{Page: 1, PerPage: 10}
 	for _, full := range []bool{false, true} {

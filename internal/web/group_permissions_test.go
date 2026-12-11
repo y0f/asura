@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestGroupDetailRequiresIndependentMonitorRead(t *testing.T) {
@@ -71,13 +71,13 @@ func (failingGroupReads) ListMonitorGroups(context.Context) ([]*storage.MonitorG
 
 func TestGroupFailuresAreNotEmptyOrSuccessful(t *testing.T) {
 	h, store := storeHandler(t)
-	h.store = failingGroupReads{store}
+	h.useStore(failingGroupReads{store})
 	w := httptest.NewRecorder()
 	h.Groups(w, adminRequest("GET", "/groups", nil))
 	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "No groups") {
 		t.Fatalf("read failure became empty state: %d", w.Code)
 	}
-	h.store = store
+	h.useStore(store)
 	g := &storage.MonitorGroup{Name: "occupied"}
 	if err := store.CreateMonitorGroup(context.Background(), g); err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestGroupFailuresAreNotEmptyOrSuccessful(t *testing.T) {
 	r.SetPathValue("id", strconvI(g.ID))
 	w = httptest.NewRecorder()
 	h.GroupDelete(w, r)
-	if w.Code != http.StatusConflict || w.Header().Get("Set-Cookie") != "" {
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Set-Cookie"), "toast=error") {
 		t.Fatalf("occupied group reported success: %d %v", w.Code, w.Header())
 	}
 }

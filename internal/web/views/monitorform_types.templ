@@ -1,0 +1,116 @@
+package views
+
+templ monitorTCPSettings(p MonitorFormParams) {
+	@monitorTypeFields("tcp") {
+		@PayloadField(Field{ID: "settings_send_data", Label: "Send data", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.TCP.SendData}}, "send_data", p.storedSecret("tcp", "send_data"))
+		@PayloadField(Field{ID: "settings_expect_data", Label: "Expect data", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.TCP.ExpectData}}, "expect_data", p.storedSecret("tcp", "expect_data"))
+	}
+}
+
+templ monitorDNSSettings(p MonitorFormParams) {
+	@monitorTypeFields("dns") {
+		@SelectField(Field{ID: "settings_record_type", Label: "Record type", Width: "quarter"}) {
+			for _, record := range []string{"A", "AAAA", "CNAME", "MX", "TXT", "NS", "SOA"} {
+				@Option(record, record, p.DNS.RecordType == record)
+			}
+		}
+		@InputField("text", Field{ID: "settings_dns_server", Label: "DNS server", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.DNS.Server, "x-model": "dnsServer", "placeholder": "8.8.8.8"}})
+	}
+}
+
+templ monitorTLSSettings(p MonitorFormParams) {
+	@monitorTypeFields("tls") {
+		@InputField("number", Field{ID: "settings_warn_days_before", Label: "Warn before expiry", Unit: "days", Width: "third", Attrs: templ.Attributes{"value": intOrDefault(p.TLS.WarnDaysBefore, 30), "min": "0", "max": "36500"}})
+	}
+}
+
+templ monitorWSSettings(p MonitorFormParams) {
+	@monitorTypeFields("websocket") {
+		@HeaderListEditor("wsHeaders", "settings_ws_header")
+		@PayloadField(Field{ID: "settings_send_message", Label: "Send message", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.WS.SendMessage}}, "send_message", p.storedSecret("websocket", "send_message"))
+		@PayloadField(Field{ID: "settings_expect_reply", Label: "Expect reply", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.WS.ExpectReply}}, "expect_reply", p.storedSecret("websocket", "expect_reply"))
+	}
+}
+
+templ monitorCommandSettings(p MonitorFormParams) {
+	@monitorTypeFields("command") {
+		@InputField("text", Field{ID: "settings_command", Label: "Command", Attrs: templ.Attributes{"value": p.Cmd.Command, "placeholder": "/usr/bin/check-health"}})
+		@PayloadField(Field{ID: "settings_args", Label: "Arguments", Hint: "Separate arguments with commas.", Optional: true, Attrs: templ.Attributes{"value": p.cmdArgsStr(), "placeholder": "--verbose, --timeout=5"}}, "args", p.storedSecret("command", "args"))
+	}
+}
+
+templ monitorDockerSettings(p MonitorFormParams) {
+	@monitorTypeFields("docker") {
+		@InputField("text", Field{ID: "settings_container_name", Label: "Container name or ID", Hint: "Overrides the target.", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.Docker.ContainerName}})
+		@InputField("text", Field{ID: "settings_socket_path", Label: "Docker socket path", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.Docker.SocketPath, "placeholder": "/var/run/docker.sock"}})
+		<div class="switch-list">
+			@SwitchField(Field{ID: "settings_check_health", Label: "Check container health", Hint: "Use the container's own health status.", Attrs: templ.Attributes{"checked": p.Docker.CheckHealth}})
+		</div>
+	}
+}
+
+templ monitorDomainSettings(p MonitorFormParams) {
+	@monitorTypeFields("domain") {
+		@InputField("number", Field{ID: "settings_domain_warn_days", Label: "Warn before expiry", Unit: "days", Width: "third", Attrs: templ.Attributes{"value": intOrDefault(p.Domain.WarnDaysBefore, 30), "min": "0", "max": "36500"}})
+	}
+}
+
+templ monitorGRPCSettings(p MonitorFormParams) {
+	@monitorTypeFields("grpc") {
+		@InputField("text", Field{ID: "settings_grpc_service", Label: "Service name", Hint: "Leave blank for overall health.", Optional: true, Attrs: templ.Attributes{"value": p.GRPC.ServiceName}})
+		<div class="switch-list">
+			@SwitchField(Field{ID: "settings_grpc_tls", Label: "Use TLS", Attrs: templ.Attributes{"checked": p.GRPC.UseTLS}})
+			@SwitchField(Field{ID: "settings_grpc_skip_verify", Label: "Ignore TLS errors", Hint: "Accept expired or untrusted certificates.", Attrs: templ.Attributes{"checked": p.GRPC.SkipTLSVerify}})
+		</div>
+	}
+}
+
+templ monitorMQTTSettings(p MonitorFormParams) {
+	@monitorTypeFields("mqtt") {
+		@InputField("text", Field{ID: "settings_mqtt_client_id", Label: "Client ID", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.MQTT.ClientID, "placeholder": "asura-monitor"}})
+		@InputField("text", Field{ID: "settings_mqtt_topic", Label: "Topic", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.MQTT.Topic}})
+		@InputField("text", Field{ID: "settings_mqtt_username", Label: "Username", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.MQTT.Username}})
+		@SecretField(Field{ID: "settings_mqtt_password", Label: "Password", Width: "half", Optional: true}, "password", p.storedSecret("mqtt", "password"))
+		@PayloadField(Field{ID: "settings_mqtt_expect", Label: "Expected message", Hint: "Case-sensitive. Requires a topic and a matching message before the monitor timeout.", Optional: true, Attrs: templ.Attributes{"value": p.MQTT.ExpectMessage}}, "expect_message", p.storedSecret("mqtt", "expect_message"))
+		<div class="switch-list">
+			@SwitchField(Field{ID: "settings_mqtt_tls", Label: "Use TLS", Attrs: templ.Attributes{"checked": p.MQTT.UseTLS}})
+		</div>
+	}
+}
+
+templ monitorSMTPSettings(p MonitorFormParams) {
+	@monitorTypeFields("smtp") {
+		@InputField("number", Field{ID: "settings_smtp_port", Label: "Port", Hint: "25, 465 or 587", Width: "quarter", Attrs: p.smtpPortAttrs()})
+		@PayloadField(Field{ID: "settings_smtp_expect_banner", Label: "Expected banner", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.SMTP.ExpectBanner}}, "expect_banner", p.storedSecret("smtp", "expect_banner"))
+		<div class="switch-list">
+			@SwitchField(Field{ID: "settings_smtp_starttls", Label: "Require STARTTLS", Hint: "Fail when the server does not offer it.", Attrs: templ.Attributes{"checked": p.SMTP.STARTTLS}})
+		</div>
+	}
+}
+
+templ monitorSSHSettings(p MonitorFormParams) {
+	@monitorTypeFields("ssh") {
+		@InputField("text", Field{ID: "settings_ssh_fingerprint", Label: "Expected banner fingerprint (SHA-256)", Hint: "Hashes the SSH identification banner. It does not verify the host key.", Optional: true, Attrs: templ.Attributes{"value": p.SSH.ExpectedFingerprint}})
+	}
+}
+
+templ monitorRedisSettings(p MonitorFormParams) {
+	@monitorTypeFields("redis") {
+		@SecretField(Field{ID: "settings_redis_password", Label: "Password", Width: "half", Optional: true}, "password", p.storedSecret("redis", "password"))
+	}
+}
+
+templ monitorPostgreSQLSettings(p MonitorFormParams) {
+	@monitorTypeFields("postgresql") {
+		@InputField("text", Field{ID: "settings_pg_username", Label: "Username", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.PostgreSQL.Username, "placeholder": "postgres"}})
+		@InputField("text", Field{ID: "settings_pg_database", Label: "Database", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.PostgreSQL.Database, "placeholder": "postgres"}})
+		<p class="form-hint">Checks that PostgreSQL accepts connections. It does not sign in.</p>
+	}
+}
+
+templ monitorUDPSettings(p MonitorFormParams) {
+	@monitorTypeFields("udp") {
+		@PayloadField(Field{ID: "settings_udp_send", Label: "Send data", Width: "half", Attrs: templ.Attributes{"value": p.UDP.SendData}}, "send_data", p.storedSecret("udp", "send_data"))
+		@PayloadField(Field{ID: "settings_udp_expect", Label: "Expect data", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.UDP.ExpectData}}, "expect_data", p.storedSecret("udp", "expect_data"))
+	}
+}

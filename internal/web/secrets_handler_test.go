@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"html"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,13 +13,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // storeHandler returns a Handler backed by a real temporary SQLite store.
-func storeHandler(t *testing.T) (*Handler, *storage.SQLiteStore) {
+func storeHandler(t *testing.T) (*Handler, *storage.SQLStore) {
 	t.Helper()
 	f, err := os.CreateTemp("", "asura-web-test-*.db")
 	if err != nil {
@@ -31,7 +33,7 @@ func storeHandler(t *testing.T) (*Handler, *storage.SQLiteStore) {
 	}
 	t.Cleanup(func() { store.Close() })
 	h := testWebHandler(t)
-	h.store = store
+	h.useStore(store)
 	return h, store
 }
 
@@ -60,7 +62,7 @@ func httpMonitorForm(token string, extra url.Values) url.Values {
 	return f
 }
 
-func storedBearer(t *testing.T, store *storage.SQLiteStore, id int64) string {
+func storedBearer(t *testing.T, store *storage.SQLStore, id int64) string {
 	t.Helper()
 	m, err := store.GetMonitor(context.Background(), id)
 	if err != nil {
@@ -71,17 +73,70 @@ func storedBearer(t *testing.T, store *storage.SQLiteStore, id int64) string {
 	return s.BearerToken
 }
 
-func TestMonitorCreateErrorKeepsTypedSecret(t *testing.T) {
+func TestRejectedMonitorNamesItsCredentialsWithoutShowingThem(t *testing.T) {
 	h, _ := storeHandler(t)
-	form := httpMonitorForm("typed-token", url.Values{"target": {""}}) // invalid: target required
-	w := httptest.NewRecorder()
-	h.MonitorCreate(w, adminRequest("POST", "/monitors", form))
-	body := w.Body.String()
-	if !strings.Contains(body, `value="typed-token"`) {
-		t.Fatal("re-shown create form lost the typed token")
+	settings := func(settings string) url.Values {
+		return url.Values{"settings_mode": {"json"}, "settings_json": {settings}}
 	}
-	if strings.Contains(body, "Saved. Leave blank") {
-		t.Fatal("create form claims a secret is saved when nothing was stored")
+	for name, tc := range map[string]struct {
+		extra url.Values
+		want  string
+	}{
+		"fields":  {nil, "re-enter: bearer token."},
+		"target":  {url.Values{"target": {"ftp://me:typed-secret@example.test/kept"}}, "ftp://example.test/kept"},
+		"headers": {settings(`{"method":"KEPT","headers":{"X-Any":"typed-secret"}}`), "re-enter: header values."},
+		"steps":   {settings(`{"steps":[{"url":"https://kept.example","headers":{"X-Any":"typed-secret"}}]}`), "kept.example"},
+		"JSON":    {settings(`{"method":"KEPT","bearer_token":"typed-secret"}`), "KEPT"},
+		"broken":  {settings(`{"method":"KEPT","bearer_token":"typed-secret`), "KEPT"},
+	} {
+		form := httpMonitorForm("typed-secret", url.Values{"target": {""}})
+		maps.Copy(form, tc.extra)
+		w := httptest.NewRecorder()
+		h.MonitorCreate(w, adminRequest("POST", "/monitors", form))
+		body := html.UnescapeString(w.Body.String())
+		if strings.Contains(body, "typed-secret") {
+			t.Errorf("%s: the form shows the credential", name)
+		}
+		if w.Code != http.StatusOK || !strings.Contains(body, tc.want) {
+			t.Errorf("%s: %d, want the form with %q", name, w.Code, tc.want)
+		}
+		if !strings.Contains(body, `data-field="`) || strings.Contains(body, "Saved. Leave blank") {
+			t.Errorf("%s: the form marks no field, or claims that a secret is saved", name)
+		}
+	}
+}
+
+func TestRejectedChannelKeepsItsTextWithoutCredentials(t *testing.T) {
+	h, _ := storeHandler(t)
+	asJSON := func(kind, settings string) url.Values {
+		return url.Values{"type": {kind}, "notif_settings_mode": {"json"}, "settings_json": {settings}}
+	}
+	for name, tc := range map[string]struct {
+		form  url.Values
+		wants []string
+	}{
+		"fields": {url.Values{"type": {"telegram"}, "notif_telegram_bot_token": {"typed-secret"}},
+			[]string{"re-enter: bot token.", "Chat ID is", `data-field="notif_telegram_chat_id"`}},
+		"unknown key": {asJSON("telegram", `{"bot_tokn":"typed-secret","chat_id":"kept"}`),
+			[]string{"kept", `data-field="settings_json"`}},
+		"broken": {asJSON("telegram", `{"bot_token":"typed-secret","chat_id":"kept"`),
+			[]string{"kept", "re-enter: bot token.", `data-field="settings_json"`}},
+		"list as text": {asJSON("email", `{"to":"kept@example.test","password":"typed-secret"}`),
+			[]string{"kept@example.test"}},
+	} {
+		tc.form.Set("name", "Channel")
+		tc.form.Set("event_mode", "all")
+		w := httptest.NewRecorder()
+		h.NotificationCreate(w, adminRequest("POST", "/notifications", tc.form))
+		body := html.UnescapeString(w.Body.String())
+		if strings.Contains(body, "typed-secret") {
+			t.Errorf("%s: the form shows the credential", name)
+		}
+		for _, want := range append(tc.wants, "data-draft=") {
+			if w.Code != http.StatusOK || !strings.Contains(body, want) {
+				t.Errorf("%s: %d, want the form with %q", name, w.Code, want)
+			}
+		}
 	}
 }
 
@@ -184,12 +239,12 @@ func TestAgentCreateRedirectsAndRevealsOnce(t *testing.T) {
 
 	w = httptest.NewRecorder()
 	h.Agents(w, adminRequest("GET", loc, nil))
-	if !strings.Contains(w.Body.String(), "Copy the token now") {
+	if !strings.Contains(w.Body.String(), "ASURA_AGENT_TOKEN=") {
 		t.Fatal("token panel not shown after create")
 	}
 	w = httptest.NewRecorder()
 	h.Agents(w, adminRequest("GET", loc, nil))
-	if strings.Contains(w.Body.String(), "Copy the token now") {
+	if strings.Contains(w.Body.String(), "ASURA_AGENT_TOKEN=") {
 		t.Fatal("token shown a second time on refresh")
 	}
 }

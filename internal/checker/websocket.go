@@ -2,17 +2,14 @@ package checker
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type WebSocketChecker struct {
@@ -21,39 +18,45 @@ type WebSocketChecker struct {
 
 func (c *WebSocketChecker) Type() string { return "websocket" }
 
-func (c *WebSocketChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.WebSocketSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
+// websocketHeaders separates a custom Host from the other headers; the
+// library sends it on its own.
+func websocketHeaders(headers map[string]string) (host string, header http.Header) {
+	header = make(http.Header, len(headers))
+	for k, v := range headers {
+		if strings.EqualFold(k, "Host") {
+			host = v
+			continue
 		}
+		header.Set(k, v)
+	}
+	return host, header
+}
+
+func (c *WebSocketChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
+	settings, err := decodeSettings[model.WebSocketSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	baseDial := (&net.Dialer{
-		Timeout: timeout,
-		Control: safenet.MaybeDialControl(c.AllowPrivate),
-	}).DialContext
-
+	host, header := websocketHeaders(settings.Headers)
 	if HTTPProxyURL(monitor.ProxyURL) != nil {
 		if u, perr := url.Parse(monitor.Target); perr == nil {
 			if err := validateProxyTarget(ctx, u.Host, c.AllowPrivate); err != nil {
 				return &Result{Status: "down", Message: err.Error()}, nil
 			}
+			if err := validateProxiedHost(u, host); err != nil {
+				return &Result{Status: "down", Message: err.Error()}, nil
+			}
 		}
 	}
-	transport := &http.Transport{DialContext: baseDial}
+	baseDial := directDialer(timeout, c.AllowPrivate)
+	transport := &http.Transport{DialContext: baseDial, MaxResponseHeaderBytes: maxResponseHeaderBytes}
 	defer transport.CloseIdleConnections()
-	if monitor.ProxyURL != "" {
-		if socks := ProxyDialer(monitor.ProxyURL, baseDial, c.AllowPrivate); socks != nil {
-			transport.DialContext = socks
-		} else if pu := HTTPProxyURL(monitor.ProxyURL); pu != nil {
-			transport.Proxy = http.ProxyURL(pu)
-		}
-	}
+	applyHTTPProxy(transport, monitor.ProxyURL, baseDial, c.AllowPrivate)
 
 	// websocket.Dial installs its own redirect hook, so an explicit ceiling
 	// is needed to retain net/http's usual ten-hop bound. HTTP proxies also
@@ -62,29 +65,24 @@ func (c *WebSocketChecker) Check(ctx context.Context, monitor *model.Monitor) (*
 	if HTTPProxyURL(monitor.ProxyURL) != nil {
 		checkRedirect = proxiedRedirectPolicy(checkRedirect, c.AllowPrivate)
 	}
-	opts := &websocket.DialOptions{HTTPClient: &http.Client{
-		Transport: transport, CheckRedirect: checkRedirect,
-	}}
-	if len(settings.Headers) > 0 {
-		header := http.Header{}
-		for k, v := range settings.Headers {
-			header.Set(k, v)
-		}
-		opts.HTTPHeader = header
+	opts := &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: transport, CheckRedirect: checkRedirect},
+		HTTPHeader: header,
+		Host:       host,
 	}
 
 	start := time.Now()
-	conn, _, err := websocket.Dial(ctx, monitor.Target, opts)
+	conn, _, err := websocket.Dial(ctx, monitor.Target, opts) //nolint:bodyclose // Dial closes it.
 	elapsed := time.Since(start).Milliseconds()
 
 	if err != nil {
 		return &Result{
 			Status:       "down",
 			ResponseTime: elapsed,
-			Message:      fmt.Sprintf("WebSocket dial failed: %v", err),
+			Message:      fmt.Sprintf("WebSocket dial failed: %v", requestError(err)),
 		}, nil
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 
 	if settings.SendMessage != "" {
 		err := conn.Write(ctx, websocket.MessageText, []byte(settings.SendMessage))

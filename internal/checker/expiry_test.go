@@ -42,9 +42,9 @@ func TestDomainExpiryLastDay(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expiry := time.Now().UTC().Add(tc.remaining)
-			got, err := evaluateDomainExpiry("Registry Expiry Date: "+expiry.Format(time.RFC3339), 10, 30)
-			if err != nil || got.Status != tc.status {
-				t.Fatalf("result=%+v,error=%v; want %s", got, err, tc.status)
+			got := domainResult(domainRecord{expiry: expiry.Truncate(time.Second)}, nil, 30)
+			if got.Status != tc.status {
+				t.Fatalf("result=%+v; want %s", got, tc.status)
 			}
 		})
 	}

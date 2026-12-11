@@ -3,15 +3,15 @@ package httputil
 import (
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
-func TestOverallStatusNeverTreatsMissingChecksAsHealthy(t *testing.T) {
+func TestOverallStatusIsTheWorstKnownStatus(t *testing.T) {
 	for _, test := range []struct {
 		states []string
 		want   string
 	}{
-		{nil, "unknown"}, {[]string{"pending"}, "unknown"}, {[]string{"up", "pending"}, "unknown"},
+		{nil, "unknown"}, {[]string{"pending"}, "unknown"}, {[]string{"up", "pending"}, "operational"}, {[]string{"pending", "up"}, "operational"},
 		{[]string{"up", "up"}, "operational"}, {[]string{"pending", "degraded"}, "degraded"},
 		{[]string{"degraded", "pending", "down"}, "major_outage"}, {[]string{"down", "pending", "degraded"}, "major_outage"},
 	} {

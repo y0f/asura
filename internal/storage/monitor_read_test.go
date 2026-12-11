@@ -22,25 +22,19 @@ func TestMonitorOwnedReadsCheckCurrentScope(t *testing.T) {
 	if err := s.CreateMonitor(ctx, m); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.InsertCheckResult(ctx, &CheckResult{MonitorID: m.ID, Status: "up", ResponseTime: 25, Message: "private check"}); err != nil {
+	if err := createHeartbeat(ctx, s.writeDB, &Heartbeat{MonitorID: m.ID, Token: "fixture-token", Status: "pending"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.InsertContentChange(ctx, &ContentChange{MonitorID: m.ID, OldHash: "old", NewHash: "new", Diff: "private change"}); err != nil {
-		t.Fatal(err)
-	}
+	recordContentChange(t, s, m, &CheckResult{Status: "up", ResponseTime: 25, Message: "private check"},
+		&ContentChange{OldHash: "old", NewHash: "new", Diff: "private change"})
 	if err := s.CreateIncident(ctx, &Incident{MonitorID: m.ID, Status: "open", Cause: "private incident"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CreateHeartbeat(ctx, &Heartbeat{MonitorID: m.ID, Token: "fixture-token", Status: "pending"}); err != nil {
 		t.Fatal(err)
 	}
 	tag := &Tag{Name: "private-tag", Color: "#005bbf"}
 	if err := s.CreateTag(ctx, tag); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetMonitorTags(ctx, m.ID, []MonitorTag{{TagID: tag.ID, Value: "private-value"}}); err != nil {
-		t.Fatal(err)
-	}
+	setMonitorTags(t, s, m.ID, MonitorTag{TagID: tag.ID, Value: "private-value"})
 	before, after := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
 	page := Pagination{Page: 1, PerPage: 10}
 	operations := []struct {
@@ -56,13 +50,8 @@ func TestMonitorOwnedReadsCheckCurrentScope(t *testing.T) {
 		{"heartbeat", func(a ...MonitorAccess) error { _, e := s.GetHeartbeatByMonitorID(ctx, m.ID, a...); return e }},
 		{"incident", func(a ...MonitorAccess) error { _, e := s.GetOpenIncident(ctx, m.ID, a...); return e }},
 		{"daily uptime", func(a ...MonitorAccess) error { _, e := s.GetDailyUptime(ctx, m.ID, before, after, a...); return e }},
-		{"uptime percent", func(a ...MonitorAccess) error { _, e := s.GetUptimePercent(ctx, m.ID, before, after, a...); return e }},
-		{"percentiles", func(a ...MonitorAccess) error {
-			_, _, _, e := s.GetResponseTimePercentiles(ctx, m.ID, before, after, a...)
-			return e
-		}},
-		{"counts", func(a ...MonitorAccess) error {
-			_, _, _, _, e := s.GetCheckCounts(ctx, m.ID, before, after, a...)
+		{"metrics", func(a ...MonitorAccess) error {
+			_, e := s.GetMonitorMetricsSnapshot(ctx, m.ID, before, after, a...)
 			return e
 		}},
 		{"raw chart", func(a ...MonitorAccess) error {

@@ -18,13 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/monitor"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/server"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/monitor"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/server"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 const testAdminKey = "regression-admin-key"
@@ -33,7 +33,7 @@ var admin = map[string]string{"X-API-Key": testAdminKey}
 
 type testEnv struct {
 	srv    *server.Server
-	store  storage.Store
+	store  *storage.SQLStore
 	dbPath string
 }
 
@@ -74,16 +74,12 @@ func newTestEnv(t *testing.T, mutate func(*config.Config), withPipeline bool, su
 	var sn *notifier.SubscriberNotifier
 	if subNotifier != nil {
 		sn = subNotifier(store, cfg)
+		ctx, cancel := context.WithCancel(context.Background())
+		stopped := make(chan struct{})
+		go func() { defer close(stopped); sn.Run(ctx) }()
+		t.Cleanup(func() { cancel(); <-stopped })
 	}
 	dispatcher := notifier.NewDispatcher(store, logger, true)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		dispatcher.Shutdown(ctx)
-		if sn != nil {
-			sn.Shutdown(ctx)
-		}
-	})
 	srv := server.NewServer(cfg, store, p, dispatcher, sn, logger, "test")
 	t.Cleanup(srv.Close)
 	return &testEnv{srv: srv, store: store, dbPath: f.Name()}
@@ -179,7 +175,7 @@ func TestAPIEmailSubscribeSendsConfirmation(t *testing.T) {
 	if err := db.QueryRow(`SELECT token FROM status_page_subscribers WHERE email = ?`, "a@example.com").Scan(&token); err != nil {
 		t.Fatal(err)
 	}
-	if w := env.do("GET", "/s1/confirm?token="+token, "", nil); w.Code != http.StatusOK {
+	if w := env.do("POST", "/s1/confirm?token="+token, "", nil); w.Code != http.StatusOK {
 		t.Fatalf("headless confirm link: %d %s", w.Code, w.Body.String())
 	}
 	subs, _ := env.store.ListConfirmedSubscribers(ctx, sp.ID)
@@ -807,7 +803,7 @@ func TestStatusPagePasswordLimiterSharedWithWebForm(t *testing.T) {
 			}
 		}
 		w := form(env, formPath, "s3cret")
-		if len(w.Result().Cookies()) != 0 || !strings.Contains(w.Header().Get("Location"), "error=1") {
+		if len(w.Result().Cookies()) != 0 || !strings.Contains(w.Header().Get("Location"), "error=limited") {
 			t.Errorf("web form accepted a password after the burst was used by the API: %d %v", w.Code, w.Header())
 		}
 	})
@@ -859,6 +855,11 @@ func TestExportIncludesSecretsByDefault(t *testing.T) {
 	}
 	if w := env.do("GET", "/api/v1/export?redact_secrets=true", "", admin); strings.Contains(w.Body.String(), "secret-path") {
 		t.Errorf("redact_secrets=true kept channel settings: %s", w.Body.String())
+	}
+	for _, value := range []string{"1", "True", "yes"} {
+		if w := env.do("GET", "/api/v1/export?redact_secrets="+value, "", admin); w.Code != http.StatusBadRequest {
+			t.Errorf("redact_secrets=%s = %d, want 400", value, w.Code)
+		}
 	}
 }
 

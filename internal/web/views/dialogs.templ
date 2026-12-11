@@ -1,0 +1,89 @@
+package views
+
+// ConfirmModal is the single app-wide confirmation dialog, opened with
+// confirmPost($el), which POSTs to data-url, or $dispatch('confirm', …) with a
+// callback. Both name the action and say what it does.
+templ ConfirmModal() {
+	<div x-data="confirmDialog" x-cloak @confirm.window="ask($event.detail)">
+		<dialog
+			x-dialog="open"
+			class="modal-dialog max-w-md"
+			role="alertdialog"
+			aria-labelledby="confirm-title"
+			aria-describedby="confirm-msg confirm-unsaved"
+		>
+			<div class="glass-popover modal-panel modal-body">
+				<h2 id="confirm-title" x-text="title"></h2>
+				<p id="confirm-msg" x-show="message" x-text="message"></p>
+				<p id="confirm-unsaved" x-show="unsaved">Your unsaved changes on this page will be lost.</p>
+				<div class="form-actions">
+					<button autofocus @click="open = false" type="button" class="btn-secondary" x-text="cancel"></button>
+					<template x-if="url">
+						<form method="POST" :action="url">
+							<button type="submit" class="btn-danger" x-text="action"></button>
+						</form>
+					</template>
+					<template x-if="!url">
+						<button type="button" @click="proceed()" class="btn-danger" x-text="action"></button>
+					</template>
+				</div>
+			</div>
+		</dialog>
+	</div>
+}
+
+// FormModal is the shared dialog for create and edit forms. show names the
+// boolean in the surrounding Alpine scope that opens it, maxWidth is a max-w-*
+// class, and titleExpr an Alpine expression for the heading. The surrounding
+// scope of a form with a Rejection also holds the boolean rejected.
+templ FormModal(show, maxWidth, titleExpr string) {
+	<dialog x-cloak x-dialog={ show } aria-labelledby={ show + "-title" } class={ "modal-dialog", maxWidth }>
+		<div class="glass-popover modal-panel">
+			<header>
+				<h2 id={ show + "-title" } x-text={ titleExpr }></h2>
+				<button type="button" data-dismiss aria-label="Close" class="icon-btn">
+					@Icon("x")
+				</button>
+			</header>
+			<div class="modal-body">
+				{ children... }
+			</div>
+		</div>
+	</dialog>
+}
+
+// Toast is a status message pinned to the bottom-right corner. Errors stay
+// until dismissed; success and warning messages dismiss themselves.
+templ Toast(kind, msg string) {
+	<div
+		x-data="toast"
+		x-show="show"
+		data-timeout={ toastTimeout(kind) }
+		if kind == "error" {
+			role="alert"
+		} else {
+			role="status"
+		}
+		class="toast glass-popover"
+	>
+		<span class={ templ.KV("text-ok", kind == "success"), templ.KV("text-crit", kind == "error"), templ.KV("text-warn", kind == "warning") }>
+			@StatusIcon(kind)
+		</span>
+		<span class="toast-message">{ msg }</span>
+		<button type="button" @click="show = false" aria-label="Dismiss" class="icon-btn">
+			@Icon("x")
+		</button>
+	</div>
+}
+
+// toastTimeout is how long a message stays up in milliseconds; 0 keeps it.
+func toastTimeout(kind string) string {
+	switch kind {
+	case "success":
+		return "5000"
+	case "warning":
+		return "8000"
+	default:
+		return "0"
+	}
+}

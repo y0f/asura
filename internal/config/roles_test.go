@@ -78,7 +78,7 @@ func TestRoleBindingsUnionOnlyTheSameAction(t *testing.T) {
 		{Role: "viewer", Scope: MonitorAccess{MonitorIDs: []int64{3, 1}, GroupIDs: []int64{2}}},
 		{Role: "viewer", Scope: MonitorAccess{MonitorIDs: []int64{2, 3}, GroupIDs: []int64{3, 2}}},
 	}}}
-	if err := validateAPIKeys(keys); err != nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err != nil {
 		t.Fatal(err)
 	}
 	access := keys[0].AccessFor("monitors.read")
@@ -89,7 +89,7 @@ func TestRoleBindingsUnionOnlyTheSameAction(t *testing.T) {
 		t.Fatal("explicit global compatibility grant widened unrelated actions")
 	}
 	keys[0].RoleBindings = append(keys[0].RoleBindings, RoleBindingConfig{Role: "viewer", Scope: MonitorAccess{All: true}})
-	if err := validateAPIKeys(keys); err != nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err != nil {
 		t.Fatal(err)
 	}
 	if !keys[0].HasPermission("monitors.read") || !keys[0].AccessFor("monitors.read").All || keys[0].HasCapability("monitors.update") {
@@ -173,21 +173,21 @@ func TestRoleValidationRejectsAmbiguousOrInvalidAuthority(t *testing.T) {
 
 func TestRoleRevalidationRevokesCompiledGrants(t *testing.T) {
 	keys := []APIKeyConfig{{Name: "key", Hash: "synthetic", RoleBindings: []RoleBindingConfig{{Role: "viewer", Scope: MonitorAccess{MonitorIDs: []int64{1}}}}}}
-	if err := validateAPIKeys(keys); err != nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err != nil {
 		t.Fatal(err)
 	}
 	keys[0].RoleBindings[0].Scope.MonitorIDs[0] = 2
 	if !keys[0].AllowsMonitor("monitors.read", 1, nil) || keys[0].AllowsMonitor("monitors.read", 2, nil) {
 		t.Fatal("changing source configuration mutated validated grant storage")
 	}
-	if err := validateAPIKeys(keys); err != nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err != nil {
 		t.Fatal(err)
 	}
 	if keys[0].AllowsMonitor("monitors.read", 1, nil) || !keys[0].AllowsMonitor("monitors.read", 2, nil) {
 		t.Fatal("revalidation retained previous object scope")
 	}
 	keys = append(keys, APIKeyConfig{Name: "bad", Hash: "synthetic", RoleBindings: []RoleBindingConfig{{Role: "missing", Scope: MonitorAccess{All: true}}}})
-	if err := validateAPIKeys(keys); err == nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err == nil {
 		t.Fatal("invalid second principal accepted")
 	}
 	if keys[0].HasCapability("monitors.read") {
@@ -203,7 +203,7 @@ func TestBuiltinRolesAndLegacyCompatibility(t *testing.T) {
 		{Name: "operator", Hash: "synthetic", RoleBindings: []RoleBindingConfig{{Role: "operator", Scope: MonitorAccess{All: true}}}},
 		{Name: "administrator", Hash: "synthetic", RoleBindings: []RoleBindingConfig{{Role: "administrator", Scope: MonitorAccess{All: true}}}},
 	}
-	if err := validateAPIKeys(keys); err != nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err != nil {
 		t.Fatal(err)
 	}
 	if !keys[0].SuperAdmin || keys[0].Role != "" || keys[4].SuperAdmin {

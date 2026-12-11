@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/pageauth"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/pageauth"
 )
 
 func TestStatusPagePasswordWebSaveAndLoginUseSaltedFormat(t *testing.T) {
@@ -36,8 +36,8 @@ func TestStatusPagePasswordWebSaveAndLoginUseSaltedFormat(t *testing.T) {
 	r.SetPathValue("id", strconvI(page.ID))
 	w = httptest.NewRecorder()
 	h.StatusPageUpdate(w, r)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("oversized form password accepted: %d", w.Code)
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), form.Get("password")) {
+		t.Fatalf("oversized form password accepted or returned: %d", w.Code)
 	}
 	after, err := store.GetStatusPage(context.Background(), page.ID)
 	if err != nil || after.PasswordHash != page.PasswordHash {

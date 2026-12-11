@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestGroupAndOnCallWriteOnlyNavigation(t *testing.T) {
@@ -40,9 +40,7 @@ func TestGroupAndOnCallWriteOnlyNavigation(t *testing.T) {
 	}
 	g := groups[0]
 	wantHome(mutate(h.GroupUpdate, strconvI(g.ID), url.Values{"name": {"renamed"}, "sort_order": {"3"}}))
-	if w := mutate(h.GroupUpdate, strconvI(g.ID), url.Values{"name": {"wrong"}, "sort_order": {"bad"}}); w.Code != 400 {
-		t.Fatal("invalid sort order silently replaced value")
-	}
+	wantHome(mutate(h.GroupUpdate, strconvI(g.ID), url.Values{"name": {"wrong"}, "sort_order": {"bad"}}))
 	current, err := s.GetMonitorGroup(ctx, g.ID)
 	if err != nil || current.Name != "renamed" || current.SortOrder != 3 || !current.CreatedAt.Equal(g.CreatedAt) {
 		t.Fatal("group update changed unrelated/invalid data")
@@ -82,10 +80,10 @@ func (s unreadableOnCallStore) ListNotificationChannels(context.Context) ([]*sto
 func TestOnCallReadFailuresDoNotRenderEmptyEditableState(t *testing.T) {
 	for _, stage := range []string{"rotations", "channels"} {
 		h, s := storeHandler(t)
-		h.store = unreadableOnCallStore{Store: s, stage: stage}
+		h.useStore(unreadableOnCallStore{Store: s, stage: stage})
 		w := httptest.NewRecorder()
 		h.OnCallRotations(w, adminRequest("GET", "/on-call", nil))
-		if w.Code != 500 || strings.Contains(w.Body.String(), "<form") {
+		if w.Code != 500 || strings.Contains(w.Body.String(), "rotationEditor") {
 			t.Fatalf("%s failure rendered usable empty form: %d", stage, w.Code)
 		}
 	}

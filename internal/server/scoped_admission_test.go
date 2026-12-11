@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
-func scopedServer(t *testing.T, base string, headlessMode bool, permissions []string) (*Server, storage.Store, []*storage.Monitor, []*storage.Incident) {
+func scopedServer(t *testing.T, base string, headlessMode bool, permissions []string) (*Server, *storage.SQLStore, []*storage.Monitor, []*storage.Incident) {
 	t.Helper()
 	srv, store := regressionServer(t, func(cfg *config.Config) {
 		cfg.Server.BasePath = base
@@ -66,7 +66,7 @@ func TestScopedRouteAdmissionKeepsEveryReadObjectBound(t *testing.T) {
 					r := httptest.NewRequest("GET", base+path, nil)
 					if web {
 						r.AddCookie(cookie)
-						r.Header.Set("Origin", "http://example.com")
+						r.Header.Set("Origin", "https://example.com")
 					} else {
 						r.Header.Set("X-API-Key", "scoped-key")
 					}
@@ -127,7 +127,7 @@ func TestScopedSessionUsesCurrentBindingsAndLanding(t *testing.T) {
 			do := func(path string) *httptest.ResponseRecorder {
 				r := httptest.NewRequest("GET", base+path, nil)
 				r.AddCookie(cookie)
-				r.Header.Set("Origin", "http://example.com")
+				r.Header.Set("Origin", "https://example.com")
 				w := httptest.NewRecorder()
 				srv.ServeHTTP(w, r)
 				return w
@@ -168,7 +168,7 @@ func TestScopedSessionUsesCurrentBindingsAndLanding(t *testing.T) {
 			if err := srv.cfg.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			if w := do("/monitors"); w.Code != 303 || w.Header().Get("Location") != base+"/login" {
+			if w := do("/monitors"); w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), base+"/login?next=") {
 				t.Fatalf("key rotation retained session: %d %v", w.Code, w.Header())
 			}
 		})
@@ -194,7 +194,7 @@ func TestScopedBulkChecksAllIDsBeforeEffects(t *testing.T) {
 						r = httptest.NewRequest("POST", base+"/monitors/bulk", strings.NewReader(form.Encode()))
 						r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 						r.AddCookie(cookie)
-						r.Header.Set("Origin", "http://example.com")
+						r.Header.Set("Origin", "https://example.com")
 					} else {
 						body, _ := json.Marshal(map[string]any{"action": "pause", "ids": ids})
 						r = httptest.NewRequest("POST", base+"/api/v1/monitors/bulk", strings.NewReader(string(body)))
@@ -245,7 +245,7 @@ func TestScopedCapabilitiesNeverUnionDifferentActionTargets(t *testing.T) {
 			r := httptest.NewRequest(tc.method, fmt.Sprintf(tc.path, m.ID), nil)
 			if tc.web {
 				r.AddCookie(cookie)
-				r.Header.Set("Origin", "http://example.com")
+				r.Header.Set("Origin", "https://example.com")
 			} else {
 				r.Header.Set("X-API-Key", "scoped-key")
 			}

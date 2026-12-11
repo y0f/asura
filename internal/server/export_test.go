@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/api"
+	"github.com/y0f/asura/v4/internal/app"
 )
 
 func seedTestData(t *testing.T, srv *Server, adminKey string) {
@@ -60,7 +60,7 @@ func post(t *testing.T, srv *Server, key, path string, body map[string]any, expe
 	}
 }
 
-func getExport(t *testing.T, srv *Server, adminKey, query string) api.ConfigurationFile {
+func getExport(t *testing.T, srv *Server, adminKey, query string) app.ConfigurationFile {
 	t.Helper()
 	url := "/api/v1/export"
 	if query != "" {
@@ -73,14 +73,14 @@ func getExport(t *testing.T, srv *Server, adminKey, query string) api.Configurat
 	if w.Code != http.StatusOK {
 		t.Fatalf("export: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	var data api.ConfigurationFile
+	var data app.ConfigurationFile
 	if err := json.NewDecoder(w.Body).Decode(&data); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	return data
 }
 
-func doImport(t *testing.T, srv *Server, adminKey string, exportJSON []byte, mode string) api.ImportStats {
+func doImport(t *testing.T, srv *Server, adminKey string, exportJSON []byte, mode string) app.ImportStats {
 	t.Helper()
 	req := httptest.NewRequest("POST", "/api/v1/import?mode="+mode, bytes.NewReader(exportJSON))
 	req.Header.Set("X-API-Key", adminKey)
@@ -90,7 +90,7 @@ func doImport(t *testing.T, srv *Server, adminKey string, exportJSON []byte, mod
 	if w.Code != http.StatusOK {
 		t.Fatalf("import: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	var stats api.ImportStats
+	var stats app.ImportStats
 	json.NewDecoder(w.Body).Decode(&stats)
 	return stats
 }
@@ -225,7 +225,7 @@ func TestImportMergeSkipsDuplicates(t *testing.T) {
 func TestImportInvalidVersion(t *testing.T) {
 	srv, adminKey := testServer(t)
 
-	body, _ := json.Marshal(api.ExportData{Version: 99})
+	body, _ := json.Marshal(app.ConfigurationFile{Version: 99})
 	req := httptest.NewRequest("POST", "/api/v1/import", bytes.NewReader(body))
 	req.Header.Set("X-API-Key", adminKey)
 	req.Header.Set("Content-Type", "application/json")
@@ -240,7 +240,7 @@ func TestImportInvalidVersion(t *testing.T) {
 func TestImportInvalidMode(t *testing.T) {
 	srv, adminKey := testServer(t)
 
-	body, _ := json.Marshal(api.ExportData{Version: 1})
+	body, _ := json.Marshal(app.ConfigurationFile{Version: 1})
 	req := httptest.NewRequest("POST", "/api/v1/import?mode=invalid", bytes.NewReader(body))
 	req.Header.Set("X-API-Key", adminKey)
 	req.Header.Set("Content-Type", "application/json")
@@ -268,7 +268,7 @@ func TestImportRequiresWritePermission(t *testing.T) {
 	srv, _ := testServer(t)
 	readKey := "test-read-key"
 
-	body, _ := json.Marshal(api.ExportData{Version: 1})
+	body, _ := json.Marshal(app.ConfigurationFile{Version: 1})
 	req := httptest.NewRequest("POST", "/api/v1/import", bytes.NewReader(body))
 	req.Header.Set("X-API-Key", readKey)
 	req.Header.Set("Content-Type", "application/json")

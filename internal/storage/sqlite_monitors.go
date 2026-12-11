@@ -1,16 +1,19 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"time"
 )
 
-func (s *SQLiteStore) CreateMonitor(ctx context.Context, m *Monitor, access ...MonitorAccess) error {
+func (s *SQLStore) CreateMonitor(ctx context.Context, m *Monitor, access ...MonitorAccess) error {
 	return s.createMonitor(ctx, m, nil, access...)
 }
 
@@ -25,11 +28,11 @@ func validateMonitorCreateOptions(m *Monitor, options MonitorCreateOptions) erro
 	return nil
 }
 
-func (s *SQLiteStore) CreateMonitorWithRelations(ctx context.Context, m *Monitor, options MonitorCreateOptions, access ...MonitorAccess) error {
+func (s *SQLStore) CreateMonitorWithRelations(ctx context.Context, m *Monitor, options MonitorCreateOptions, access ...MonitorAccess) error {
 	return s.createMonitor(ctx, m, &options, access...)
 }
 
-func (s *SQLiteStore) createMonitor(ctx context.Context, m *Monitor, options *MonitorCreateOptions, access ...MonitorAccess) error {
+func (s *SQLStore) createMonitor(ctx context.Context, m *Monitor, options *MonitorCreateOptions, access ...MonitorAccess) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("create monitor begin: %w", err)
@@ -51,7 +54,7 @@ func (s *SQLiteStore) createMonitor(ctx context.Context, m *Monitor, options *Mo
 
 // insertMonitor is shared by creation and cloning; its caller owns the writer
 // transaction and must not expose output values before committing it.
-func (s *SQLiteStore) insertMonitor(ctx context.Context, tx *sqlTransaction, m *Monitor, options *MonitorCreateOptions, access ...MonitorAccess) (*Monitor, *Heartbeat, error) {
+func (s *SQLStore) insertMonitor(ctx context.Context, tx *sqlTransaction, m *Monitor, options *MonitorCreateOptions, access ...MonitorAccess) (*Monitor, *Heartbeat, error) {
 	if options != nil {
 		if err := validateMonitorCreateOptions(m, *options); err != nil {
 			return nil, nil, err
@@ -77,7 +80,7 @@ func (s *SQLiteStore) insertMonitor(ctx context.Context, tx *sqlTransaction, m *
 // insertPreparedMonitor writes a private, validated snapshot using ciphertext
 // prepared before any configuration replacement. The caller owns the transaction
 // and must expose neither the monitor nor fresh heartbeat token before commit.
-func (s *SQLiteStore) insertPreparedMonitor(ctx context.Context, tx *sqlTransaction, m *Monitor, settings string, options *MonitorCreateOptions) (*Monitor, *Heartbeat, error) {
+func (s *SQLStore) insertPreparedMonitor(ctx context.Context, tx *sqlTransaction, m *Monitor, settings string, options *MonitorCreateOptions) (*Monitor, *Heartbeat, error) {
 	if options != nil {
 		if err := validateMonitorCreateOptions(m, *options); err != nil {
 			return nil, nil, err
@@ -158,14 +161,18 @@ const selectMonitorSQL = `SELECT m.id, m.name, m.description, m.type, m.target, 
 		 FROM monitors m
 		 LEFT JOIN monitor_status ms ON ms.monitor_id = m.id`
 
-func (s *SQLiteStore) GetMonitor(ctx context.Context, id int64, access ...MonitorAccess) (*Monitor, error) {
+func (s *SQLStore) GetMonitor(ctx context.Context, id int64, access ...MonitorAccess) (*Monitor, error) {
 	clause, args := monitorAccessSQL("m", access)
 	args = append([]any{id}, args...)
 	row := s.readDB.QueryRowContext(ctx, selectMonitorSQL+` WHERE m.id = ?`+clause, args...)
-	return s.scanMonitor(row)
+	m, err := s.scanMonitor(row)
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
-func (s *SQLiteStore) ListMonitors(ctx context.Context, f MonitorListFilter, p Pagination) (*PaginatedResult, error) {
+func (s *SQLStore) ListMonitors(ctx context.Context, f MonitorListFilter, p Pagination) (*PaginatedResult, error) {
 	where := "1=1"
 	clause, args := monitorAccessSQL("m", f.Access)
 	where += clause
@@ -177,7 +184,7 @@ func (s *SQLiteStore) ListMonitors(ctx context.Context, f MonitorListFilter, p P
 	if f.Search != "" {
 		// Search only public names. Matching raw targets would let an ordinary
 		// reader probe redacted URI credentials through result counts.
-		where += " AND " + s.readDB.dialect.like("m.name", "? || '%'")
+		where += " AND " + s.readDB.dialect.like("m.name", "'%' || ? || '%'")
 		args = append(args, f.Search)
 	}
 	if f.GroupID != nil {
@@ -250,7 +257,7 @@ func (s *SQLiteStore) ListMonitors(ctx context.Context, f MonitorListFilter, p P
 	}, nil
 }
 
-func (s *SQLiteStore) UpdateMonitor(ctx context.Context, m *Monitor, access ...MonitorAccess) error {
+func (s *SQLStore) UpdateMonitor(ctx context.Context, m *Monitor, access ...MonitorAccess) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -270,7 +277,7 @@ func (s *SQLiteStore) UpdateMonitor(ctx context.Context, m *Monitor, access ...M
 	return nil
 }
 
-func (s *SQLiteStore) updateMonitor(ctx context.Context, writer *sqlTransaction, m *Monitor, access ...MonitorAccess) error {
+func (s *SQLStore) updateMonitor(ctx context.Context, writer *sqlTransaction, m *Monitor, access ...MonitorAccess) error {
 	tags, _ := json.Marshal(m.Tags)
 	now := formatTime(time.Now())
 	var groupID any
@@ -309,6 +316,15 @@ func (s *SQLiteStore) updateMonitor(ctx context.Context, writer *sqlTransaction,
 			return err
 		}
 	}
+	if m.Enabled {
+		if err := resumeHeartbeats(ctx, writer, "id=?"+clause, append([]any{m.ID}, accessArgs...)); err != nil {
+			return err
+		}
+	}
+	changed, err := s.responseChanged(ctx, writer, m)
+	if err != nil {
+		return err
+	}
 	args := []any{
 		m.Name, m.Description, m.Type, m.Target, m.Interval, m.Timeout, boolToInt(m.Enabled),
 		string(tags), settings, string(m.Assertions), boolToInt(m.TrackChanges),
@@ -322,39 +338,118 @@ func (s *SQLiteStore) updateMonitor(ctx context.Context, writer *sqlTransaction,
 	if err := scopedMutationResult(result, err, access); err != nil {
 		return monitorRelationError(err)
 	}
+	if changed {
+		for _, statement := range []string{"DELETE FROM monitor_certificates WHERE monitor_id=?", "UPDATE monitor_status SET last_body_hash='' WHERE monitor_id=?"} {
+			if _, err := writer.ExecContext(ctx, statement, m.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if err := setHeartbeatGrace(ctx, writer, m); err != nil {
+		return err
+	}
 	m.UpdatedAt = parseTime(now)
 	return nil
 }
 
-func (s *SQLiteStore) DeleteMonitor(ctx context.Context, id int64, access ...MonitorAccess) error {
-	clause, args := monitorAccessSQL("", access)
-	result, err := s.writeDB.ExecContext(ctx, "DELETE FROM monitors WHERE id=?"+clause, append([]any{id}, args...)...)
-	return scopedMutationResult(result, err, access)
+// responseChanged reports whether saving m may lead its checks to another
+// certificate or response, which makes comparing with the last one pointless.
+// Any setting may: the method, headers, body and credentials all can.
+func (s *SQLStore) responseChanged(ctx context.Context, tx *sqlTransaction, m *Monitor) (bool, error) {
+	var kind, target, settings string
+	var proxyID sql.NullInt64
+	err := tx.QueryRowContext(ctx, "SELECT type, target, settings, proxy_id FROM monitors WHERE id=?", m.ID).Scan(&kind, &target, &settings, &proxyID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	sameProxy := proxyID.Valid == (m.ProxyID != nil) && (m.ProxyID == nil || proxyID.Int64 == *m.ProxyID)
+	if kind != m.Type || target != m.Target || !sameProxy {
+		return true, nil
+	}
+	settings, err = s.decryptSettings(settings)
+	return err != nil || !sameJSON([]byte(settings), m.Settings), nil
 }
 
-func (s *SQLiteStore) SetMonitorEnabled(ctx context.Context, id int64, enabled bool, access ...MonitorAccess) error {
-	now := formatTime(time.Now())
-	clause, args := monitorAccessSQL("", access)
-	result, err := s.writeDB.ExecContext(ctx,
-		"UPDATE monitors SET enabled=?, updated_at=? WHERE id=?"+clause,
-		append([]any{boolToInt(enabled), now, id}, args...)...)
-	return scopedMutationResult(result, err, access)
+// sameJSON ignores formatting, as a form may save what it shows in another order.
+func sameJSON(a, b []byte) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return bytes.Equal(a, b)
+	}
+	return reflect.DeepEqual(x, y)
 }
 
-func (s *SQLiteStore) BulkSetMonitorsEnabled(ctx context.Context, ids []int64, enabled bool, access ...MonitorAccess) (int64, error) {
-	return s.mutateMonitorSet(ctx, ids, access, nil, "UPDATE monitors SET enabled=?, updated_at=?", []any{boolToInt(enabled), formatTime(time.Now())})
+func (s *SQLStore) DeleteMonitor(ctx context.Context, id int64, access ...MonitorAccess) error {
+	if err := s.deleteMonitorHistory(ctx, []int64{id}, access); err != nil {
+		return err
+	}
+	_, err := s.deleteMonitors(ctx, []int64{id}, access)
+	if len(access) == 0 && errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
-func (s *SQLiteStore) BulkDeleteMonitors(ctx context.Context, ids []int64, access ...MonitorAccess) (int64, error) {
-	return s.mutateMonitorSet(ctx, ids, access, nil, "DELETE FROM monitors", nil)
+func (s *SQLStore) deleteMonitors(ctx context.Context, ids []int64, access []MonitorAccess) (int64, error) {
+	forget := func(ctx context.Context, tx *sqlTransaction, _ string, _ []any) error {
+		return s.forgetMonitors(ctx, tx, func(id int64) bool { return slices.Contains(ids, id) })
+	}
+	return s.mutateMonitorSet(ctx, ids, access, nil, forget, "DELETE FROM monitors", nil)
 }
 
-func (s *SQLiteStore) BulkSetMonitorGroup(ctx context.Context, ids []int64, groupID *int64, access ...MonitorAccess) (int64, error) {
+func (s *SQLStore) SetMonitorEnabled(ctx context.Context, id int64, enabled bool, access ...MonitorAccess) error {
+	_, err := s.BulkSetMonitorsEnabled(ctx, []int64{id}, enabled, access...)
+	if len(access) == 0 && errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
+}
+
+func (s *SQLStore) BulkSetMonitorsEnabled(ctx context.Context, ids []int64, enabled bool, access ...MonitorAccess) (int64, error) {
+	var prepare monitorSetPreparation
+	if enabled {
+		prepare = resumeHeartbeats
+	}
+	return s.mutateMonitorSet(ctx, ids, access, nil, prepare, "UPDATE monitors SET enabled=?, updated_at=?", []any{boolToInt(enabled), formatTime(time.Now())})
+}
+
+func (s *SQLStore) BulkDeleteMonitors(ctx context.Context, ids []int64, access ...MonitorAccess) (int64, error) {
+	if err := s.deleteMonitorHistory(ctx, ids, access); err != nil {
+		return 0, err
+	}
+	return s.deleteMonitors(ctx, ids, access)
+}
+
+// deleteMonitorHistory deletes what grows with every check in small writes,
+// so that deleting the monitors next does not hold up everything else. After a
+// failure part of the history is gone and deleting again finishes the job.
+func (s *SQLStore) deleteMonitorHistory(ctx context.Context, ids []int64, access []MonitorAccess) error {
+	for _, id := range ids {
+		if ok, err := s.MonitorMatchesAccess(ctx, id, access...); err != nil {
+			return err
+		} else if !ok && len(access) > 0 {
+			return sql.ErrNoRows
+		}
+	}
+	for _, id := range ids {
+		for _, table := range []string{"check_results", "content_changes"} {
+			if _, err := s.deleteInBatches(ctx, table, "monitor_id=?", id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *SQLStore) BulkSetMonitorGroup(ctx context.Context, ids []int64, groupID *int64, access ...MonitorAccess) (int64, error) {
 	var gid any
 	if groupID != nil {
 		gid = *groupID
 	}
-	return s.mutateMonitorSet(ctx, ids, access, &monitorDestination{groupID: groupID}, "UPDATE monitors SET group_id=?, updated_at=?", []any{gid, formatTime(time.Now())})
+	return s.mutateMonitorSet(ctx, ids, access, &monitorDestination{groupID: groupID}, nil, "UPDATE monitors SET group_id=?, updated_at=?", []any{gid, formatTime(time.Now())})
 }
 
 func bulkArgs(ids []int64) (string, []any) {
@@ -370,7 +465,7 @@ func bulkArgs(ids []int64) (string, []any) {
 	return string(placeholders), args
 }
 
-func (s *SQLiteStore) GetAllEnabledMonitors(ctx context.Context) ([]*Monitor, error) {
+func (s *SQLStore) GetAllEnabledMonitors(ctx context.Context) ([]*Monitor, error) {
 	rows, err := s.readDB.QueryContext(ctx,
 		selectMonitorSQL+` WHERE m.enabled = 1 ORDER BY m.id`)
 	if err != nil {
@@ -382,6 +477,9 @@ func (s *SQLiteStore) GetAllEnabledMonitors(ctx context.Context) ([]*Monitor, er
 	for rows.Next() {
 		m, err := s.scanMonitor(rows)
 		if err != nil {
+			if m != nil && s.skipUnreadable(m.ID, err) {
+				continue
+			}
 			return nil, err
 		}
 		monitors = append(monitors, m)
@@ -392,16 +490,14 @@ func (s *SQLiteStore) GetAllEnabledMonitors(ctx context.Context) ([]*Monitor, er
 	return monitors, nil
 }
 
-// --- Monitor Status ---
-
-func (s *SQLiteStore) GetMonitorStatus(ctx context.Context, monitorID int64) (*MonitorStatus, error) {
+func (s *SQLStore) GetMonitorStatus(ctx context.Context, monitorID int64) (*MonitorStatus, error) {
 	var ms MonitorStatus
 	var lastCheck, baselineUpdated sql.NullString
 	err := s.readDB.QueryRowContext(ctx,
-		`SELECT monitor_id, status, last_check_at, consec_fails, consec_successes, last_body_hash, last_cert_fingerprint,
+		`SELECT monitor_id, status, last_check_at, consec_fails, consec_successes, last_body_hash,
 		        last_response_time, baseline_avg, baseline_stddev, baseline_updated_at, config_revision, observation_kind
 		 FROM monitor_status WHERE monitor_id=?`, monitorID).
-		Scan(&ms.MonitorID, &ms.Status, &lastCheck, &ms.ConsecFails, &ms.ConsecSuccesses, &ms.LastBodyHash, &ms.LastCertFingerprint,
+		Scan(&ms.MonitorID, &ms.Status, &lastCheck, &ms.ConsecFails, &ms.ConsecSuccesses, &ms.LastBodyHash,
 			&ms.ResponseTime, &ms.BaselineAvg, &ms.BaselineStddev, &baselineUpdated, &ms.ConfigRevision, &ms.ObservationKind)
 	if err != nil {
 		return nil, err
@@ -411,7 +507,7 @@ func (s *SQLiteStore) GetMonitorStatus(ctx context.Context, monitorID int64) (*M
 	return &ms, nil
 }
 
-func (s *SQLiteStore) UpsertMonitorStatus(ctx context.Context, st *MonitorStatus) error {
+func (s *SQLStore) UpsertMonitorStatus(ctx context.Context, st *MonitorStatus) error {
 	return upsertMonitorStatus(ctx, s.writeDB, st)
 }
 
@@ -425,22 +521,21 @@ func upsertMonitorStatus(ctx context.Context, writer monitorWriteExecutor, st *M
 		lastCheck = formatTime(*st.LastCheckAt)
 	}
 	_, err := writer.ExecContext(ctx,
-		`INSERT INTO monitor_status (monitor_id, status, last_check_at, consec_fails, consec_successes, last_body_hash, last_cert_fingerprint, last_response_time, config_revision, observation_kind)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO monitor_status (monitor_id, status, last_check_at, consec_fails, consec_successes, last_body_hash, last_response_time, config_revision, observation_kind)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(monitor_id) DO UPDATE SET
 		   status=excluded.status, last_check_at=excluded.last_check_at,
 		   consec_fails=excluded.consec_fails, consec_successes=excluded.consec_successes,
 		   last_body_hash=excluded.last_body_hash,
-		   last_cert_fingerprint=excluded.last_cert_fingerprint,
 		   baseline_avg=CASE WHEN monitor_status.observation_kind!='probe' AND excluded.observation_kind='probe' THEN 0 ELSE monitor_status.baseline_avg END,
 		   baseline_stddev=CASE WHEN monitor_status.observation_kind!='probe' AND excluded.observation_kind='probe' THEN 0 ELSE monitor_status.baseline_stddev END,
 		   baseline_updated_at=CASE WHEN monitor_status.observation_kind!='probe' AND excluded.observation_kind='probe' THEN NULL ELSE monitor_status.baseline_updated_at END,
 		   last_response_time=excluded.last_response_time, config_revision=excluded.config_revision, observation_kind=excluded.observation_kind`,
-		st.MonitorID, st.Status, nullStr(lastCheck), st.ConsecFails, st.ConsecSuccesses, st.LastBodyHash, st.LastCertFingerprint, st.ResponseTime, st.ConfigRevision, kind)
+		st.MonitorID, st.Status, nullStr(lastCheck), st.ConsecFails, st.ConsecSuccesses, st.LastBodyHash, st.ResponseTime, st.ConfigRevision, kind)
 	return err
 }
 
-func (s *SQLiteStore) UpdateBaseline(ctx context.Context, monitorID int64, avg, stddev float64) error {
+func (s *SQLStore) UpdateBaseline(ctx context.Context, monitorID int64, avg, stddev float64) error {
 	_, err := s.writeDB.ExecContext(ctx,
 		`UPDATE monitor_status SET baseline_avg=?, baseline_stddev=?, baseline_updated_at=?
 		 WHERE monitor_id=?`,
@@ -448,7 +543,7 @@ func (s *SQLiteStore) UpdateBaseline(ctx context.Context, monitorID int64, avg, 
 	return err
 }
 
-func (s *SQLiteStore) GetResponseTimeStats(ctx context.Context, monitorID int64, from time.Time) (avg, stddev float64, count int64, err error) {
+func (s *SQLStore) GetResponseTimeStats(ctx context.Context, monitorID int64, from time.Time) (avg, stddev float64, count int64, err error) {
 	err = s.readDB.QueryRowContext(ctx,
 		`SELECT COALESCE(AVG(response_time), 0), COALESCE(
 			CASE WHEN COUNT(*) > 1 THEN
@@ -462,12 +557,10 @@ func (s *SQLiteStore) GetResponseTimeStats(ctx context.Context, monitorID int64,
 	return
 }
 
-// --- Check Results ---
-
 // InsertCheckResult is a trusted probe-fixture insertion path. Runtime checks
 // use RecordMonitorCheck; manual transitions have a separate insertion method.
 // Incoming observation kinds are never trusted.
-func (s *SQLiteStore) InsertCheckResult(ctx context.Context, r *CheckResult) error {
+func (s *SQLStore) InsertCheckResult(ctx context.Context, r *CheckResult) error {
 	return insertCheckResult(ctx, s.writeDB, r)
 }
 
@@ -491,7 +584,7 @@ func insertCheckResult(ctx context.Context, writer monitorWriteExecutor, r *Chec
 	return nil
 }
 
-func (s *SQLiteStore) GetMonitorSparklines(ctx context.Context, monitorIDs []int64, n int, access ...MonitorAccess) (map[int64][]*SparklinePoint, error) {
+func (s *SQLStore) GetMonitorSparklines(ctx context.Context, monitorIDs []int64, n int, access ...MonitorAccess) (map[int64][]*SparklinePoint, error) {
 	result := make(map[int64][]*SparklinePoint, len(monitorIDs))
 	if len(monitorIDs) == 0 || n <= 0 {
 		return result, nil
@@ -539,7 +632,7 @@ func (s *SQLiteStore) GetMonitorSparklines(ctx context.Context, monitorIDs []int
 	return result, nil
 }
 
-func (s *SQLiteStore) GetMonitorNotificationChannelIDs(ctx context.Context, monitorID int64, access ...MonitorAccess) ([]int64, error) {
+func (s *SQLStore) GetMonitorNotificationChannelIDs(ctx context.Context, monitorID int64, access ...MonitorAccess) ([]int64, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err
@@ -561,31 +654,4 @@ func (s *SQLiteStore) GetMonitorNotificationChannelIDs(ctx context.Context, moni
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
-}
-
-func (s *SQLiteStore) SetMonitorNotificationChannels(ctx context.Context, monitorID int64, channelIDs []int64) error {
-	tx, err := s.writeDB.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("set monitor notifications begin: %w", err)
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM monitor_notifications WHERE monitor_id=?`, monitorID); err != nil {
-		return err
-	}
-
-	if len(channelIDs) > 0 {
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO monitor_notifications (monitor_id, channel_id) VALUES (?, ?)`)
-		if err != nil {
-			return err
-		}
-		defer stmt.Close()
-		for _, cid := range channelIDs {
-			if _, err := stmt.ExecContext(ctx, monitorID, cid); err != nil {
-				return err
-			}
-		}
-	}
-
-	return tx.Commit()
 }

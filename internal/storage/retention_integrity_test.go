@@ -2,32 +2,39 @@ package storage
 
 import (
 	"context"
-	"errors"
+	"math"
 	"testing"
 	"time"
 )
 
-type failedRollupStore struct {
-	Store
-	purged bool
-}
-
-func (s *failedRollupStore) RollupPending(context.Context, time.Time) error {
-	return errors.New("injected rollup failure")
-}
-
-func (s *failedRollupStore) PurgeOldData(context.Context, time.Time) (int64, error) {
-	s.purged = true
-	return 0, errors.New("unexpected purge")
-}
-
 func TestRetentionWorkerSkipsPurgeOnRollupFailure(t *testing.T) {
-	s := &failedRollupStore{}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	NewRetentionWorker(s, 7, 7, time.Hour, discardLogger()).Run(ctx)
-	if s.purged {
+	s := testStore(t)
+	m := newTestMonitor(t, s, "kept")
+	insertRollupCheck(t, s, m.ID, time.Now().UTC().AddDate(0, 0, -30), "up", 100)
+	restore := rejectWrites(t, s, "BEFORE INSERT", "check_result_daily", "")
+	worker := NewRetentionWorker(s, 7, 7, time.Hour, discardLogger())
+	run := func() (left int) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		worker.Run(ctx)
+		if err := s.readDB.QueryRow("SELECT COUNT(*) FROM check_results").Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		return left
+	}
+	if _, err := s.writeDB.Exec(`INSERT INTO audit_log (action,entity,created_at) VALUES ('old','test',?)`, formatTime(time.Now().AddDate(0, 0, -30))); err != nil {
+		t.Fatal(err)
+	}
+	if run() != 1 {
 		t.Fatal("worker purged source history after rollup failed")
+	}
+	var audits int
+	if err := s.readDB.QueryRow("SELECT COUNT(*) FROM audit_log WHERE action='old'").Scan(&audits); err != nil || audits != 0 {
+		t.Fatalf("a failed rollup held up the rest: %d audit entries, %v", audits, err)
+	}
+	restore()
+	if run() != 0 {
+		t.Fatal("worker kept expired history after the rollup succeeded")
 	}
 }
 
@@ -68,9 +75,7 @@ func TestRollupCheckpointHandlesOpenHoursLateRowsAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	insertRollupCheck(t, s, m.ID, old, "down", 300)
-	if _, err := s.writeDB.Exec(`CREATE TRIGGER fail_daily BEFORE INSERT ON check_result_daily BEGIN SELECT RAISE(FAIL, 'injected daily failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	restore := rejectWrites(t, s, "BEFORE INSERT", "check_result_daily", "")
 	if err := s.RollupPending(ctx, now.Add(time.Hour)); err == nil {
 		t.Fatal("injected daily failure ignored")
 	}
@@ -78,9 +83,7 @@ func TestRollupCheckpointHandlesOpenHoursLateRowsAndRetry(t *testing.T) {
 	if err := s.readDB.QueryRow(`SELECT value FROM meta WHERE key='rollup_scan_id'`).Scan(&after); err != nil || after != checkpoint {
 		t.Fatalf("failed pass advanced checkpoint: before=%s, after=%s, error=%v", checkpoint, after, err)
 	}
-	if _, err := s.writeDB.Exec(`DROP TRIGGER fail_daily`); err != nil {
-		t.Fatal(err)
-	}
+	restore()
 	if err := s.RollupPending(ctx, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -102,10 +105,7 @@ func TestInterruptedPurgeProtectsCompleteSummary(t *testing.T) {
 		times[i] = hour
 	}
 	seedChecks(t, s, m.ID, times, func(int) string { return "up" })
-	if _, err := s.writeDB.Exec(`CREATE TRIGGER interrupt_purge BEFORE DELETE ON check_results
-		WHEN OLD.id > 5000 BEGIN SELECT RAISE(FAIL, 'injected deletion failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	rejectWrites(t, s, "BEFORE DELETE", "check_results", "OLD.id > 5000")
 	if _, err := s.PurgeOldData(ctx, hour.Add(time.Hour)); err == nil {
 		t.Fatal("expected second purge batch to fail")
 	}
@@ -207,9 +207,7 @@ func TestPurgeRetainsRawOnSummaryFailure(t *testing.T) {
 	m := newTestMonitor(t, s, "summary failure")
 	old := time.Now().UTC().AddDate(0, 0, -10)
 	insertRollupCheck(t, s, m.ID, old, "down", 100)
-	if _, err := s.writeDB.Exec(`CREATE TRIGGER fail_rollup BEFORE INSERT ON check_result_hourly BEGIN SELECT RAISE(FAIL, 'injected rollup failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	rejectWrites(t, s, "BEFORE INSERT", "check_result_hourly", "")
 	if _, err := s.PurgeOldData(context.Background(), old.Add(24*time.Hour)); err == nil {
 		t.Error("purge succeeded despite a failed summary")
 	}
@@ -223,6 +221,7 @@ func TestPurgeRetainsRawOnSummaryFailure(t *testing.T) {
 }
 
 func TestRollupPreservesPurgedSourcesAfterRestart(t *testing.T) {
+	sqliteOnly(t)
 	s := testStore(t)
 	m := newTestMonitor(t, s, "purge restart")
 	ctx := context.Background()
@@ -275,5 +274,78 @@ func TestRollupPreservesPurgedSourcesAfterRestart(t *testing.T) {
 	}
 	if total != 6 || up != 6 {
 		t.Errorf("purged daily summary replaced: total=%d, up=%d; want 6, 6", total, up)
+	}
+}
+
+func TestDeletingMonitorsDeletesTheirHistoryFirst(t *testing.T) {
+	s := testStore(t)
+	kept := newTestMonitor(t, s, "kept")
+	var ids []int64
+	for _, name := range []string{"one", "two", "three"} {
+		ids = append(ids, newTestMonitor(t, s, name).ID)
+	}
+	for _, id := range append(ids, kept.ID) {
+		insertRollupCheck(t, s, id, time.Now(), "up", 100)
+	}
+	count := func(table string) (n int) {
+		t.Helper()
+		if err := s.readDB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	expect := func(monitors, checks int) {
+		t.Helper()
+		if m, c := count("monitors"), count("check_results"); m != monitors || c != checks {
+			t.Fatalf("%d monitors with %d checks, want %d with %d", m, c, monitors, checks)
+		}
+	}
+	none := MonitorAccess{MonitorIDs: []int64{kept.ID}}
+	if err := s.DeleteMonitor(t.Context(), ids[0], none); err == nil {
+		t.Fatal("deleted a monitor without access")
+	}
+	if _, err := s.BulkDeleteMonitors(t.Context(), append(ids, kept.ID), none); err == nil {
+		t.Fatal("deleted monitors without access")
+	}
+	expect(4, 4)
+	allow := rejectWrites(t, s, "BEFORE DELETE", "monitors", "")
+	if err := s.DeleteMonitor(t.Context(), ids[0]); err == nil {
+		t.Fatal("ignored a failure")
+	}
+	expect(4, 3)
+	allow()
+	if err := s.DeleteMonitor(t.Context(), ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	expect(3, 3)
+	if n, err := s.BulkDeleteMonitors(t.Context(), ids[1:]); err != nil || n != 2 {
+		t.Fatalf("bulk delete: %d %v", n, err)
+	}
+	expect(1, 1)
+}
+
+func TestRollupSurvivesHugeResponseTimes(t *testing.T) {
+	s := testStore(t)
+	m := newTestMonitor(t, s, "huge")
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -3)
+	for _, rt := range []int64{math.MaxInt64, math.MaxInt64, math.MinInt64, 100} {
+		insertRollupCheck(t, s, m.ID, day, "up", rt)
+	}
+	// As saved before response times were limited.
+	for _, hour := range []string{"T10", "T11"} {
+		if _, err := s.writeDB.Exec(`INSERT INTO check_result_hourly (monitor_id,hour,observation_kind,sum_rt,avg_rt,min_rt,max_rt,p95_rt,up_count,down_count,total)
+			VALUES (?,?,'probe',?,?,0,0,0,1,0,1)`, m.ID, day.Format("2006-01-02")+hour, int64(math.MaxInt64), int64(math.MaxInt64)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RollupPending(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var sum, total int64
+	if err := s.readDB.QueryRow("SELECT sum_rt, total FROM check_result_daily WHERE monitor_id=?", m.ID).Scan(&sum, &total); err != nil {
+		t.Fatal(err)
+	}
+	if total != 6 || sum != 4*MaxResponseTime+100 {
+		t.Fatalf("sum %d of %d checks", sum, total)
 	}
 }

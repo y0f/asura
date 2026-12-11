@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/checker"
+	"github.com/y0f/asura/v4/internal/checker"
 )
 
 func TestAgentControlRedirectsDoNotForwardTokens(t *testing.T) {
@@ -35,7 +35,7 @@ func TestAgentControlRedirectsDoNotForwardTokens(t *testing.T) {
 			if _, err := fetchJobs(context.Background(), a.client, a.server, a.token); err == nil {
 				t.Error("redirected jobs request succeeded")
 			}
-			if err := postResults(context.Background(), a.client, a.server, a.token, []result{{MonitorID: 1, ConfigRevision: 1, Status: "up"}}); err == nil {
+			if _, _, err := postResultBatch(context.Background(), a.client, a.server, a.token, []byte(`[{}]`), 1); err == nil {
 				t.Error("redirected results request succeeded")
 			}
 			if redirected.Load() != 0 || leaked.Load() != 0 {

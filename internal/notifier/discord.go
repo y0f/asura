@@ -1,15 +1,12 @@
 package notifier
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type DiscordSettings struct {
@@ -25,14 +22,15 @@ func (s *DiscordSender) Type() string { return "discord" }
 func (s *DiscordSender) Send(ctx context.Context, channel *storage.NotificationChannel, payload *Payload) error {
 	var settings DiscordSettings
 	if err := json.Unmarshal(channel.Settings, &settings); err != nil {
-		return fmt.Errorf("invalid discord settings: %w", err)
+		return permanent(fmt.Errorf("invalid discord settings: %w", err))
 	}
 
 	if settings.WebhookURL == "" {
-		return fmt.Errorf("discord webhook_url is required")
+		return permanent(fmt.Errorf("discord webhook_url is required"))
 	}
 
 	title, description, color := formatDiscordEmbed(payload)
+	description += payload.noteSuffix()
 
 	var fields []map[string]any
 	if payload.Incident != nil {
@@ -49,35 +47,24 @@ func (s *DiscordSender) Send(ctx context.Context, channel *storage.NotificationC
 		"title":       title,
 		"description": description,
 		"color":       color,
-		"timestamp":   time.Now().UTC().Format(time.RFC3339),
+		"timestamp":   payload.occurredAt().Format(time.RFC3339),
 	}
 	if len(fields) > 0 {
 		embed["fields"] = fields
 	}
 
-	body, _ := json.Marshal(map[string]any{
+	return postJSON(ctx, "discord", settings.WebhookURL, s.AllowPrivate, map[string]any{
 		"username": "Asura",
 		"embeds":   []map[string]any{embed},
 	})
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.WebhookURL, bytes.NewReader(body))
-	if err != nil {
-		return err
+// incidentState reverses storage.SeverityForStatus.
+func incidentState(inc *storage.Incident) string {
+	if inc.Severity == storage.SeverityForStatus("degraded") {
+		return "degraded"
 	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := newHTTPClient(s.AllowPrivate).Do(req)
-	if err != nil {
-		return fmt.Errorf("discord request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("discord returned status %d", resp.StatusCode)
-	}
-
-	return nil
+	return "down"
 }
 
 func formatDiscordEmbed(p *Payload) (title, description string, color int) {
@@ -86,7 +73,7 @@ func formatDiscordEmbed(p *Payload) (title, description string, color int) {
 		color = 0xE74C3C
 		title = "Incident Opened"
 		if p.Incident != nil {
-			description = fmt.Sprintf("**%s** is down", p.Incident.MonitorName)
+			description = fmt.Sprintf("**%s** is %s", p.Incident.MonitorName, incidentState(p.Incident))
 		}
 	case "incident.resolved":
 		color = 0x2ECC71
@@ -104,7 +91,7 @@ func formatDiscordEmbed(p *Payload) (title, description string, color int) {
 		color = 0xE74C3C
 		title = "Incident Reminder"
 		if p.Incident != nil {
-			description = fmt.Sprintf("**%s** is still down", p.Incident.MonitorName)
+			description = fmt.Sprintf("**%s** is still %s", p.Incident.MonitorName, incidentState(p.Incident))
 		}
 	case "incident.escalated":
 		color = 0xE67E22
@@ -126,10 +113,8 @@ func formatDiscordEmbed(p *Payload) (title, description string, color int) {
 		}
 	case "sla.breach":
 		color = 0xE74C3C
-		title = "SLA Breach"
-		if p.Monitor != nil {
-			description = fmt.Sprintf("SLA target at risk for **%s**", p.Monitor.Name)
-		}
+		title = "SLA"
+		description = p.summary()
 	case "test":
 		color = 0x9B59B6
 		title = "Test Notification"
@@ -137,7 +122,7 @@ func formatDiscordEmbed(p *Payload) (title, description string, color int) {
 	default:
 		color = 0x95A5A6
 		title = p.EventType
-		description = FormatMessage(p)
+		description = p.summary()
 	}
 	return
 }

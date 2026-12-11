@@ -4,18 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/sla"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/sla"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestSLARequestsScopeRowsAndMonitorNamesIndependently(t *testing.T) {
@@ -37,7 +34,7 @@ func TestSLARequestsScopeRowsAndMonitorNamesIndependently(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	h := api.New(cfg, env.store, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h := newHandler(cfg, env.store, nil, nil)
 	do := func(handler http.HandlerFunc, id int64) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/api/v1/reports/sla", nil)
 		r.SetPathValue("id", fmt.Sprint(id))

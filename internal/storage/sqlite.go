@@ -7,7 +7,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -21,25 +23,38 @@ import (
 
 // SQLStore shares transactional queries across the supported SQL dialects.
 type SQLStore struct {
-	readDB      *sqlPool
-	writeDB     *sqlPool
-	dbPath      string
-	enc         *Encryptor
+	readDB  *sqlPool
+	writeDB *sqlPool
+	dbPath  string
+	enc     *Encryptor
+	logger  *slog.Logger // nil discards
+
+	notifySubscribers bool
+
 	rollupMu    sync.Mutex
 	beforeClose func() error
 	closeOnce   sync.Once
 	closeErr    error
 }
 
-// SQLiteStore preserves the existing constructor and concrete-type API.
-type SQLiteStore = SQLStore
+// skipUnreadable reports whether err is about the one monitor with id, so that
+// it must not hold up the others.
+func (s *SQLStore) skipUnreadable(id int64, err error) bool {
+	if !errors.Is(err, ErrUnreadableSecret) {
+		return false
+	}
+	if s.logger != nil {
+		s.logger.Error("monitor skipped: its settings cannot be read with database.encryption_key", "monitor_id", id)
+	}
+	return true
+}
 
-func (s *SQLiteStore) SetEncryptor(enc *Encryptor) {
+func (s *SQLStore) SetEncryptor(enc *Encryptor) {
 	s.enc = enc
 }
 
 // NewSQLiteStore opens the database with separate read and write pools.
-func NewSQLiteStore(path string, maxReadConns int) (*SQLiteStore, error) {
+func NewSQLiteStore(path string, maxReadConns int) (*SQLStore, error) {
 	if maxReadConns <= 0 {
 		maxReadConns = runtime.NumCPU()
 	}
@@ -61,7 +76,6 @@ func NewSQLiteStore(path string, maxReadConns int) (*SQLiteStore, error) {
 	writeDB.SetMaxOpenConns(1)
 	writeDB.SetMaxIdleConns(1)
 
-	// Read pool: multiple connections
 	readDB, err := sql.Open("sqlite", fileURI+pragmas+"&mode=ro")
 	if err != nil {
 		writeDB.Close()
@@ -70,7 +84,6 @@ func NewSQLiteStore(path string, maxReadConns int) (*SQLiteStore, error) {
 	readDB.SetMaxOpenConns(maxReadConns)
 	readDB.SetMaxIdleConns(maxReadConns)
 
-	// Run migrations on write connection
 	if err := runMigrations(writeDB); err != nil {
 		readDB.Close()
 		writeDB.Close()
@@ -83,7 +96,7 @@ func NewSQLiteStore(path string, maxReadConns int) (*SQLiteStore, error) {
 		return nil, fmt.Errorf("hash legacy tokens: %w", err)
 	}
 
-	return &SQLiteStore{readDB: &sqlPool{DB: readDB}, writeDB: &sqlPool{DB: writeDB}, dbPath: path}, nil
+	return &SQLStore{readDB: &sqlPool{DB: readDB}, writeDB: &sqlPool{DB: writeDB, writer: true}, dbPath: path}, nil
 }
 
 // hashLegacyTokens is a one-time data migration that rewrites any agent or
@@ -95,7 +108,7 @@ func hashLegacyTokens(db *sql.DB) error {
 	if err == nil && done == "1" {
 		return nil
 	}
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("check tokens_hashed: %w", err)
 	}
 
@@ -216,14 +229,14 @@ func runMigrations(db *sql.DB) error {
 	return nil
 }
 
-func (s *SQLiteStore) Vacuum(ctx context.Context) error {
+func (s *SQLStore) Vacuum(ctx context.Context) error {
 	_, err := s.writeDB.ExecContext(ctx, "VACUUM")
 	return err
 }
 
 // IncrementalVacuum reclaims free pages without rewriting the whole database.
 // It only has an effect when the database uses auto_vacuum=INCREMENTAL.
-func (s *SQLiteStore) IncrementalVacuum(ctx context.Context) error {
+func (s *SQLStore) IncrementalVacuum(ctx context.Context) error {
 	if s.writeDB.dialect == postgresDialect {
 		// PostgreSQL manages dead tuples through autovacuum; it has no SQLite
 		// page-reclamation operation to perform on the periodic timer.
@@ -236,13 +249,13 @@ func (s *SQLiteStore) IncrementalVacuum(ctx context.Context) error {
 // EnsureKDFSalt loads the persisted 16-byte PBKDF2 salt, generating and
 // storing one on first use. The returned salt is passed to NewEncryptor so the
 // derived key is stable across restarts.
-func (s *SQLiteStore) EnsureKDFSalt(ctx context.Context) ([]byte, error) {
+func (s *SQLStore) EnsureKDFSalt(ctx context.Context) ([]byte, error) {
 	var stored string
 	err := s.writeDB.QueryRowContext(ctx, "SELECT value FROM meta WHERE key='kdf_salt'").Scan(&stored)
 	if err == nil {
 		return decodeKDFSalt(stored)
 	}
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("read kdf salt: %w", err)
 	}
 
@@ -275,7 +288,7 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s *SQLiteStore) DBSize() (int64, error) {
+func (s *SQLStore) DBSize() (int64, error) {
 	if s.readDB.dialect == postgresDialect {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -287,15 +300,19 @@ func (s *SQLiteStore) DBSize() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return info.Size(), nil
+	size := info.Size()
+	if wal, err := os.Stat(s.dbPath + "-wal"); err == nil {
+		size += wal.Size()
+	}
+	return size, nil
 }
 
-func (s *SQLiteStore) Close() error {
+func (s *SQLStore) Close() error {
 	s.closeOnce.Do(func() { s.closeErr = s.close() })
 	return s.closeErr
 }
 
-func (s *SQLiteStore) close() error {
+func (s *SQLStore) close() error {
 	var firstErr error
 	if s.beforeClose != nil {
 		firstErr = s.beforeClose()
@@ -334,8 +351,6 @@ func parseTimePtr(s sql.NullString) *time.Time {
 	return &t
 }
 
-// --- Helpers ---
-
 func boolToInt(b bool) int {
 	if b {
 		return 1
@@ -354,7 +369,9 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-func (s *SQLiteStore) scanMonitor(row scanner) (*Monitor, error) {
+// scanMonitor returns the monitor even when its settings are unreadable, for
+// callers that skip it.
+func (s *SQLStore) scanMonitor(row scanner) (*Monitor, error) {
 	var m Monitor
 	var tagsStr, settingsStr, assertionsStr string
 	var createdAt, updatedAt string
@@ -386,7 +403,7 @@ func (s *SQLiteStore) scanMonitor(row scanner) (*Monitor, error) {
 	}
 	settingsStr, err = s.decryptSettings(settingsStr)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt settings: %w", err)
+		return &m, fmt.Errorf("decrypt settings: %w", err)
 	}
 	m.Settings = json.RawMessage(settingsStr)
 	m.Assertions = json.RawMessage(assertionsStr)

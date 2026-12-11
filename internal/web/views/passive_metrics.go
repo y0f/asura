@@ -1,7 +1,6 @@
 package views
 
 import (
-	"fmt"
 	"strconv"
 	"time"
 )
@@ -20,11 +19,8 @@ func (p MonitorFormParams) slaTargetValue() string {
 	return strconv.FormatFloat(p.Monitor.SLATarget, 'f', -1, 64)
 }
 
-// Preserve an unchanged inactive target. An active monitor with a positive
-// target must submit an explicit zero before becoming passive.
-func (p MonitorFormParams) inactiveSLADisabledExpression() string {
-	if (p.Monitor.ID != 0 && !p.Monitor.HasSampledMetrics()) || p.Monitor.SLATarget == 0 {
-		return fmt.Sprintf("(monitorType === 'manual' || monitorType === 'heartbeat') && Number(slaTarget) === %s", p.slaTargetValue())
-	}
-	return "false"
+// keepsInactiveSLA reports whether the saved SLA target may stay on a passive
+// monitor. An active monitor with a target must submit an explicit zero first.
+func (p MonitorFormParams) keepsInactiveSLA() bool {
+	return (p.Monitor.ID != 0 && !p.Monitor.HasSampledMetrics()) || p.Monitor.SLATarget == 0
 }

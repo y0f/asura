@@ -24,7 +24,7 @@ func TestProxyRoutingMutationsAreAtomic(t *testing.T) {
 		t.Fatalf("implicit direct fallback: %v", err)
 	}
 	p.Protocol = "http"
-	if err := s.UpdateProxy(ctx, p); !errors.Is(err, ErrInvalidMonitorProxy) {
+	if err := replaceProxy(ctx, s, p); !errors.Is(err, ErrInvalidMonitorProxy) {
 		t.Fatalf("unsupported protocol change: %v", err)
 	}
 	savedProxy, err := s.GetProxy(ctx, p.ID)

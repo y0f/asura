@@ -202,8 +202,8 @@ func (ic *configurationImport) checkReferences() error {
 		}
 		if m.Type == "heartbeat" {
 			heartbeats[m.ID] = true
-			if grace, ok := ic.data.HeartbeatGrace[m.ID]; !ok || grace < 0 || grace > 86400 {
-				return invalidConfiguration("heartbeat %d requires grace between 0 and 86400 seconds", m.ID)
+			if grace, ok := ic.data.HeartbeatGrace[m.ID]; !ok || checkHeartbeatGrace(grace) != nil {
+				return invalidConfiguration("heartbeat %d requires grace between 0 and %d seconds", m.ID, MaxHeartbeatGrace)
 			}
 		}
 	}
@@ -260,9 +260,27 @@ func (ic *configurationImport) checkReferences() error {
 	return nil
 }
 
+// matchHeartbeatGrace settles files in which the grace period in the settings
+// and the one beside them differ: the settings are what people edit.
+func (ic *configurationImport) matchHeartbeatGrace(m *Monitor) error {
+	grace, found, err := heartbeatGrace(m.Settings)
+	if err != nil {
+		return invalidConfiguration("heartbeat %d: %v", m.ID, err)
+	}
+	if found {
+		ic.data.HeartbeatGrace[m.ID] = grace
+		return nil
+	}
+	if ic.data.HeartbeatGrace[m.ID] == 0 {
+		return nil
+	}
+	m.Settings, err = withHeartbeatGrace(m.Settings, ic.data.HeartbeatGrace[m.ID])
+	return err
+}
+
 // Prepare every ciphertext and fresh heartbeat credential before the first
 // DELETE or INSERT. The writer transaction protects the already checked maps.
-func (ic *configurationImport) prepareSecrets(s *SQLiteStore) error {
+func (ic *configurationImport) prepareSecrets(s *SQLStore) error {
 	ic.monitorSettings = make(map[int64]string, len(ic.data.Monitors))
 	ic.channelSettings = make(map[int64]string, len(ic.data.Channels))
 	ic.proxyPasswords = make(map[int64]string, len(ic.data.Proxies))
@@ -273,6 +291,11 @@ func (ic *configurationImport) prepareSecrets(s *SQLiteStore) error {
 		}
 		if m.Assertions == nil {
 			m.Assertions = json.RawMessage("[]")
+		}
+		if m.Type == "heartbeat" {
+			if err := ic.matchHeartbeatGrace(m); err != nil {
+				return err
+			}
 		}
 		if !json.Valid(m.Settings) || !json.Valid(m.Assertions) {
 			return invalidConfiguration("monitor %d has invalid settings or assertions JSON", m.ID)

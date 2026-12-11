@@ -1,8 +1,8 @@
 package views
 
 import (
-	"github.com/y0f/asura/v3/internal/redact"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/redact"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func (p LayoutParams) canReadDiagnostics(action string, monitorID int64, groupID *int64) bool {

@@ -2,139 +2,126 @@ package web
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
-	"net/url"
-	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/redact"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
+
+const (
+	noticeSubscribed = "subscribed"
+	noticePending    = "confirm"
+)
+
+// subscriptionNotices are the texts behind a public page's ?msg= codes. A link
+// can select one, but cannot make the page say anything else.
+var subscriptionNotices = map[string]string{
+	noticeSubscribed: "Subscribed successfully.",
+	noticePending:    "Check your email to confirm your subscription.",
+}
 
 func (h *Handler) StatusPageSubscribe(w http.ResponseWriter, r *http.Request, pageID int64) {
 	if !h.cfg.Subscriptions.Enabled {
-		http.Error(w, "Subscriptions are disabled", http.StatusServiceUnavailable)
+		h.errorPage(w, r, http.StatusServiceUnavailable, "This status page does not take subscriptions.")
 		return
 	}
-	ctx := r.Context()
-	sp, err := h.store.GetStatusPage(ctx, pageID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		http.Error(w, "Failed to load status page", http.StatusInternalServerError)
+	page, ok := h.publicStatusPage(w, r, pageID)
+	if !ok || !h.requireStatusPageAuth(w, r, page) {
 		return
 	}
-	if err != nil || sp == nil || !sp.Enabled {
-		http.NotFound(w, r)
+	if !h.parseForm(w, r) {
 		return
 	}
-	if !h.requireStatusPageAuth(w, r, sp) {
+	input := app.SubscriptionInput{Type: r.PostForm.Get("type"), Email: r.PostForm.Get("email"), WebhookURL: r.PostForm.Get("webhook_url")}
+	if !h.loginRL.Allow(httputil.ExtractIP(r, h.cfg.TrustedNets())) {
+		h.rejectSubscription(w, r, pageID, input, "Too many requests. Try again later.")
 		return
 	}
-	ip := httputil.ExtractIP(r, h.cfg.TrustedNets())
-	if !h.loginRL.Allow(ip) {
-		h.redirectToStatusPage(w, r, sp.Slug, "Too many requests. Try again later.")
+	page, err := h.app.Subscribers.Subscribe(r.Context(), page, storage.PublicStatusPageWebSubscription, input)
+	if err == nil {
+		h.redirectToNotice(w, r, page, acceptedNotice(input.Type))
 		return
 	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid subscription form", http.StatusBadRequest)
+	reason := subscriptionRejection(input.Type, err)
+	if reason == "" {
+		h.fail(w, r, err)
 		return
 	}
-	input := httputil.SubscriptionInput{Type: r.PostForm.Get("type"), Email: r.PostForm.Get("email"), WebhookURL: r.PostForm.Get("webhook_url")}
-	if msg := input.Validate(ctx, h.cfg.Monitor.AllowPrivateTargets); msg != "" {
-		h.redirectToStatusPage(w, r, sp.Slug, msg)
-		return
+	h.rejectSubscription(w, r, pageID, input, reason)
+}
+
+// rejectSubscription shows an invalid subscription again, so that it can be
+// corrected.
+func (h *Handler) rejectSubscription(w http.ResponseWriter, r *http.Request, pageID int64, in app.SubscriptionInput, reason string) {
+	h.renderStatusPage(w, r, pageID, &views.SubscriptionDraft{
+		Type: in.Type, Email: in.Email, WebhookURL: redact.SubmittedURL(in.WebhookURL), Error: reason,
+	})
+}
+
+func acceptedNotice(subscription string) string {
+	if subscription == "email" {
+		return noticePending
 	}
-	sub := &storage.StatusPageSubscriber{StatusPageID: sp.ID, Type: input.Type, Email: input.Email, WebhookURL: input.WebhookURL, Confirmed: input.Type == "webhook"}
-	slugBefore := sp.Slug
-	sp, err = h.store.CreatePublicStatusPageSubscriber(ctx, sub, storage.PublicStatusPageAccess{ExpectedPasswordHash: sp.PasswordHash, Audience: storage.PublicStatusPageWebSubscription})
-	if errors.Is(err, storage.ErrSubscriberExists) {
-		if input.Type == "email" {
-			h.redirectToStatusPage(w, r, sp.Slug, "Check your email to confirm your subscription.")
-		} else {
-			h.redirectToStatusPage(w, r, sp.Slug, "Subscribed successfully.")
-		}
-		return
+	return noticeSubscribed
+}
+
+// subscriptionRejection returns "" when err needs an error page instead.
+func subscriptionRejection(subscription string, err error) string {
+	kind := app.AsError(err).Kind
+	switch {
+	case errors.Is(err, storage.ErrSubscriberLimit):
+		return "This status page is not accepting new subscribers."
+	case kind == app.Unavailable:
+		return "Confirmation email unavailable. Try again later."
+	case kind != app.Invalid:
+		return ""
+	case subscription == "email":
+		return "Enter a valid email address."
+	case subscription == "webhook":
+		return "Enter a valid public https webhook URL."
+	default:
+		return "Choose an email or webhook subscription."
 	}
-	if errors.Is(err, storage.ErrSubscriberLimit) {
-		h.redirectToStatusPage(w, r, slugBefore, "This status page is not accepting new subscribers.")
-		return
-	}
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		h.logger.Error("web: create subscriber", "error", err)
-		http.Error(w, "Failed to create subscription", http.StatusInternalServerError)
-		return
-	}
-	if input.Type == "email" {
-		err := fmt.Errorf("email subscriptions are unavailable")
-		if h.subNotifier != nil {
-			err = h.subNotifier.QueueConfirmationEmail(ctx, sub, sp)
-		}
-		if err != nil {
-			cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			if cleanupErr := h.store.DeleteSubscriber(cleanupCtx, sp.ID, sub.ID); cleanupErr != nil {
-				h.logger.Error("remove rejected subscription", "subscriber_id", sub.ID, "error", cleanupErr)
-			}
-			h.logger.Error("queue confirmation email", "subscriber_id", sub.ID, "error", err)
-			h.redirectToStatusPage(w, r, sp.Slug, "Confirmation email unavailable. Try again later.")
-			return
-		}
-		h.redirectToStatusPage(w, r, sp.Slug, "Check your email to confirm your subscription.")
-		return
-	}
-	h.redirectToStatusPage(w, r, sp.Slug, "Subscribed successfully.")
 }
 
 func (h *Handler) StatusPageConfirm(w http.ResponseWriter, r *http.Request, pageID int64) {
-	token := r.URL.Query().Get("token")
-	if token == "" {
-		http.NotFound(w, r)
-		return
-	}
-	if err := h.store.ConfirmPageSubscriber(r.Context(), pageID, token); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		h.logger.Error("web: confirm subscriber", "error", err)
-		http.Error(w, "Failed to confirm subscription", http.StatusInternalServerError)
-		return
-	}
-	h.subscriptionResult(w, r, "Subscription Confirmed", "Your subscription is active.")
+	h.subscriberLink(w, r, pageID, h.app.Subscribers.Confirm, views.SubscriberPageParams{
+		Heading: "Confirm your subscription", Message: "You will be notified when an incident is opened or resolved.", Action: "Confirm subscription",
+	}, views.SubscriberPageParams{Heading: "Subscription confirmed", Message: "Your subscription is active."})
 }
 
 func (h *Handler) StatusPageUnsubscribe(w http.ResponseWriter, r *http.Request, pageID int64) {
-	token := r.URL.Query().Get("token")
-	if token == "" {
-		http.NotFound(w, r)
-		return
-	}
-	if err := h.store.DeletePageSubscriberByToken(r.Context(), pageID, token); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		h.logger.Error("web: unsubscribe", "error", err)
-		http.Error(w, "Failed to unsubscribe", http.StatusInternalServerError)
-		return
-	}
-	h.subscriptionResult(w, r, "Unsubscribed", "You are no longer subscribed to updates.")
+	h.subscriberLink(w, r, pageID, h.app.Subscribers.Unsubscribe, views.SubscriberPageParams{
+		Heading: "Unsubscribe", Message: "You will no longer be notified of incidents.", Action: "Unsubscribe",
+	}, views.SubscriberPageParams{Heading: "Unsubscribed", Message: "You are no longer subscribed to updates."})
 }
 
-// Token results are generic: invalid or previously removed links must not
-// disclose a page's current private branding or redirect the token elsewhere.
-func (h *Handler) subscriptionResult(w http.ResponseWriter, r *http.Request, heading, message string) {
+// subscriberLink asks before it acts on an emailed link, because mail scanners
+// open every link. The pages are generic: an invalid or removed link must not
+// disclose the status page's private branding, or pass its token on.
+func (h *Handler) subscriberLink(w http.ResponseWriter, r *http.Request, pageID int64, act func(context.Context, int64, string) error, ask, done views.SubscriberPageParams) {
+	page := ask
+	if r.Method == http.MethodPost {
+		page = done
+	} else {
+		act = h.app.Subscribers.CheckLink
+	}
+	if err := act(r.Context(), pageID, r.URL.Query().Get("token")); err != nil {
+		failure := app.AsError(err)
+		h.logFailure(r, failure)
+		h.errorPage(w, r, httputil.StatusOf(failure), sentence(failure.Message))
+		return
+	}
+	page.BasePath = h.cfg.Server.BasePath
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	h.renderComponent(w, r, views.SubscriberResultPage(views.SubscriberResultParams{Title: "Subscription", BasePath: h.cfg.Server.BasePath, Heading: heading, Message: message, Success: true}))
+	h.renderComponent(w, r, views.SubscriberPage(page))
 }
 
-func (h *Handler) redirectToStatusPage(w http.ResponseWriter, r *http.Request, slug, msg string) {
-	target := h.cfg.Server.BasePath + "/" + slug
-	if msg != "" {
-		target += "?msg=" + url.QueryEscape(msg)
-	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+func (h *Handler) redirectToNotice(w http.ResponseWriter, r *http.Request, page *storage.StatusPage, notice string) {
+	http.Redirect(w, r, h.cfg.Server.BasePath+"/"+page.Slug+"?msg="+notice, http.StatusSeeOther)
 }

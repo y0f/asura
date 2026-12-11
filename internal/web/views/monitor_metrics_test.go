@@ -1,12 +1,14 @@
 package views
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"golang.org/x/net/html"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/assertion"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestPassiveMonitorDetailsOmitResponseMeasurements(t *testing.T) {
@@ -66,5 +68,21 @@ func TestMonitorUptimeWindowsKeepIndependentEvidence(t *testing.T) {
 	}
 	if durationPercentile(0, 0) != "—" || durationPercentile(0, 1) != "0ms" {
 		t.Fatal("missing duration samples and a measured zero must remain distinguishable")
+	}
+}
+
+// The editor must offer every operator that a saved condition can have, or
+// saving the form would change the condition.
+func TestMonitorFormKnowsEveryOperator(t *testing.T) {
+	script, err := os.ReadFile("../../../web/static/monitors.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, operators := range assertion.Operators {
+		for _, operator := range operators {
+			if !strings.Contains(string(script), operator+": '") {
+				t.Errorf("monitors.js has no label for %s, used by %s", operator, kind)
+			}
+		}
 	}
 }

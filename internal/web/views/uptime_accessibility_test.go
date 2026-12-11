@@ -38,15 +38,14 @@ func elements(node *html.Node, name string) []*html.Node {
 func TestUptimeTooltipTextCannotBecomeMarkupOrJavaScript(t *testing.T) {
 	label := `A "quoted" day & 'single' <script>bad()</script>`
 	doc := render(t, templ.Raw(UptimeBarsSVG([]DailyBar{{Label: label, UptimePct: 50, HasData: true}})))
-	var tooltip, handler string
+	var got string
 	for _, node := range elements(doc, "rect") {
-		tooltip, _ = attr(node, "data-tooltip")
-		handler, _ = attr(node, "@mouseenter")
+		got, _ = attr(node, "data-label")
 	}
-	if tooltip != label+" — 50.00% uptime" {
-		t.Fatalf("tooltip text did not round trip: %q", tooltip)
+	if got != label+": 50.00% uptime" {
+		t.Fatalf("label did not round trip: %q", got)
 	}
-	if strings.Contains(handler, label) || !strings.Contains(handler, "$el.dataset.tooltip") || len(elements(doc, "script")) != 0 {
-		t.Fatal("tooltip text crossed its HTML/JavaScript boundary")
+	if len(elements(doc, "script")) != 0 {
+		t.Fatal("label text became markup")
 	}
 }

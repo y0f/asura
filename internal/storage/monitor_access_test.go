@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func accessFixture(t *testing.T) (*SQLiteStore, []*MonitorGroup, []*Monitor) {
+func accessFixture(t *testing.T) (*SQLStore, []*MonitorGroup, []*Monitor) {
 	t.Helper()
 	store := testStore(t)
 	ctx := context.Background()

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // The monitor form's agent_ids[] field sets, replaces and clears the agent
@@ -102,7 +102,7 @@ func TestMonitorFormAgentAssignment(t *testing.T) {
 }
 
 // failingAgentStore injects failure at the new complete mutation boundary.
-type failingAgentStore struct{ *storage.SQLiteStore }
+type failingAgentStore struct{ *storage.SQLStore }
 
 func (failingAgentStore) CreateMonitorWithRelations(context.Context, *storage.Monitor, storage.MonitorCreateOptions, ...storage.MonitorAccess) error {
 	return errors.New("disk full")
@@ -121,7 +121,7 @@ func TestMonitorCreateAgentAssignmentFailure(t *testing.T) {
 	if err := store.CreateAgent(ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	h.store = failingAgentStore{store}
+	h.useStore(failingAgentStore{store})
 	w := httptest.NewRecorder()
 	h.MonitorCreate(w, adminRequest("POST", "/monitors", httpMonitorForm("", url.Values{"agent_enabled": {"on"}, "agent_ids[]": {strconvI(a.ID)}})))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Failed to create monitor") {
@@ -161,7 +161,7 @@ func errorToast(w *httptest.ResponseRecorder) bool {
 }
 
 // runsOn reports whether agent is offered monitor id.
-func runsOn(t *testing.T, store *storage.SQLiteStore, agent, id int64) bool {
+func runsOn(t *testing.T, store *storage.SQLStore, agent, id int64) bool {
 	t.Helper()
 	jobs, err := store.ListAgentJobs(context.Background(), agent)
 	if err != nil {
@@ -194,7 +194,7 @@ func TestMonitorUpdateAgentAssignmentFailure(t *testing.T) {
 	if err := store.SetMonitorAgentIDs(ctx, mon.ID, []int64{other.ID}); err != nil {
 		t.Fatal(err)
 	}
-	h.store = failingAgentStore{store}
+	h.useStore(failingAgentStore{store})
 
 	id := strconvI(mon.ID)
 	w := httptest.NewRecorder()
@@ -216,7 +216,7 @@ func TestMonitorUpdateAgentAssignmentFailure(t *testing.T) {
 	}
 
 	// With a working store the assignment is saved and agent checks are on.
-	h.store = store
+	h.useStore(store)
 	w = httptest.NewRecorder()
 	r = adminRequest("POST", "/monitors/"+id, httpMonitorForm("", url.Values{"agent_enabled": {"on"}, "agent_ids[]": {strconvI(assigned.ID)}}))
 	r.SetPathValue("id", id)
@@ -248,7 +248,7 @@ func TestMonitorCloneAgentAssignmentFailure(t *testing.T) {
 	if err := store.SetMonitorAgentIDs(ctx, src.ID, []int64{assigned.ID}); err != nil {
 		t.Fatal(err)
 	}
-	h.store = failingAgentStore{store}
+	h.useStore(failingAgentStore{store})
 
 	id := strconvI(src.ID)
 	w := httptest.NewRecorder()

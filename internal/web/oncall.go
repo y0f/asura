@@ -1,159 +1,157 @@
 package web
 
 import (
-	"errors"
 	"net/http"
-	"strconv"
-	"strings"
+	"slices"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
 func (h *Handler) OnCallRotations(w http.ResponseWriter, r *http.Request) {
+	h.renderRotations(w, r, views.OnCallListParams{})
+}
+
+// renderRotations lists the rotations. params may hold a rejected submission,
+// shown again in its form with the reason.
+func (h *Handler) renderRotations(w http.ResponseWriter, r *http.Request, params views.OnCallListParams) {
 	rotations, err := h.store.ListOnCallRotations(r.Context())
 	if err != nil {
-		h.logger.Error("web: list on-call rotations", "error", err)
-		http.Error(w, "Failed to load on-call rotations", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load on-call rotations")
 		return
 	}
-	var channels []*storage.NotificationChannel
-	if httputil.GetAPIKey(r.Context()).HasPermission("notifications.read") {
-		channels, err = h.store.ListNotificationChannels(r.Context())
-		if err != nil {
-			h.logger.Error("web: list on-call channels", "error", err)
-			http.Error(w, "Failed to load on-call channels", http.StatusInternalServerError)
-			return
-		}
+	channels, err := h.readableChannels(r)
+	if err != nil {
+		h.failRead(w, r, err, "failed to load on-call channels")
+		return
 	}
-	lp := h.newLayoutParams(r, "On-Call", "on-call")
-	h.renderComponent(w, r, views.OnCallListPage(views.OnCallListParams{
-		LayoutParams: lp,
-		Rotations:    rotations,
-		Channels:     channels,
-	}))
+	params.LayoutParams = h.newLayoutParams(w, r, "On-call", "on-call")
+	params.Rotations, params.Channels = rotations, channels
+	h.renderComponent(w, r, views.OnCallListPage(params))
 }
 
 func (h *Handler) OnCallCreate(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid on-call form", http.StatusBadRequest)
+	if !h.parseForm(w, r) {
 		return
 	}
-	if !httputil.GetAPIKey(r.Context()).HasPermission("notifications.read") {
-		http.Error(w, "Notification read access is required to assign channels", http.StatusForbidden)
+	rotation, err := rotationForm(r)
+	if err == nil {
+		err = h.app.OnCall.Create(r.Context(), actor(r), rotation)
+	}
+	if err != nil {
+		h.rejectRotation(w, r, rotation, err)
 		return
 	}
-	name := r.FormValue("name")
-	period := r.FormValue("period")
-	if name == "" {
-		h.setError(w, "Name is required")
-		h.redirectToReadable(w, r, "/on-call")
+	h.done(w, r, "Rotation created", "/on-call")
+}
+
+func (h *Handler) OnCallUpdate(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
-	if period != "daily" && period != "weekly" {
-		h.setError(w, "Period must be daily or weekly")
-		h.redirectToReadable(w, r, "/on-call")
+	if !h.parseForm(w, r) {
 		return
 	}
-	var channelIDs []int64
-	for _, v := range r.Form["channel_ids[]"] {
-		id, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-		if err != nil || id <= 0 {
-			h.setError(w, "Select valid notification channels")
-			h.redirectToReadable(w, r, "/on-call")
-			return
-		}
-		channelIDs = append(channelIDs, id)
+	submitted, err := rotationForm(r)
+	if err == nil {
+		_, err = h.app.OnCall.Update(r.Context(), actor(r), id, func(rotation *storage.OnCallRotation) error {
+			rotation.Name, rotation.Period = submitted.Name, submitted.Period
+			if r.Form.Has("channels_present") {
+				reassign(rotation, submitted.ChannelIDs)
+			}
+			return nil
+		})
 	}
-	if len(channelIDs) == 0 {
-		h.setError(w, "Select at least one channel")
-		h.redirectToReadable(w, r, "/on-call")
+	if err != nil {
+		submitted.ID = id
+		h.rejectRotation(w, r, submitted, err)
 		return
 	}
-	rot := &storage.OnCallRotation{
-		Name:       name,
-		ChannelIDs: channelIDs,
-		Period:     period,
+	h.done(w, r, "Rotation updated", "/on-call")
+}
+
+// reassign changes the channels and keeps the turn of the current one, if it
+// stays in the rotation.
+func reassign(rotation *storage.OnCallRotation, channelIDs []int64) {
+	var current int64
+	if rotation.CurrentIndex < len(rotation.ChannelIDs) {
+		current = rotation.ChannelIDs[rotation.CurrentIndex]
 	}
-	if err := h.store.CreateOnCallRotation(r.Context(), rot); err != nil {
-		h.logger.Error("web: create on-call rotation", "error", err)
-		if errors.Is(err, storage.ErrInvalidRotation) {
-			h.setError(w, err.Error())
-		} else {
-			h.setError(w, "Failed to create rotation")
-		}
-		h.redirectToReadable(w, r, "/on-call")
+	rotation.ChannelIDs = channelIDs
+	rotation.CurrentIndex = max(0, slices.Index(channelIDs, current))
+}
+
+func rotationForm(r *http.Request) (*storage.OnCallRotation, error) {
+	rotation := &storage.OnCallRotation{Name: r.FormValue("name"), Period: r.FormValue("period")}
+	var err error
+	if rotation.ChannelIDs, err = positiveIDs(r.Form["channel_ids[]"]); err != nil {
+		return rotation, app.InvalidInput("select valid notification channels")
+	}
+	return rotation, nil
+}
+
+// rejectRotation shows an invalid submission again, so that it can be
+// corrected.
+func (h *Handler) rejectRotation(w http.ResponseWriter, r *http.Request, rotation *storage.OnCallRotation, err error) {
+	if !h.correctable(r, "/on-call", err) {
+		h.failOn(w, r, "/on-call", err)
 		return
 	}
-	h.audit(r, "create", "on_call_rotation", rot.ID, rot.Name)
-	h.setFlash(w, "Rotation created")
-	h.redirectToReadable(w, r, "/on-call")
+	h.renderRotations(w, r, views.OnCallListParams{Draft: rotation, Rejection: rejection(err)})
 }
 
 func (h *Handler) OnCallDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		h.redirectToReadable(w, r, "/on-call")
-		return
-	}
-	if err := h.store.DeleteOnCallRotation(r.Context(), id); err != nil {
-		h.logger.Error("web: delete on-call rotation", "error", err)
-		h.setError(w, "Failed to delete rotation")
-		h.redirectToReadable(w, r, "/on-call")
-		return
-	}
-	h.audit(r, "delete", "on_call_rotation", id, "")
-	h.setFlash(w, "Rotation deleted")
-	h.redirectToReadable(w, r, "/on-call")
+	h.remove(w, r, h.app.OnCall.Delete, "Rotation deleted", "/on-call")
 }
 
 func (h *Handler) OnCallOverride(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid on-call form", http.StatusBadRequest)
+	if !h.parseForm(w, r) {
 		return
 	}
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		h.redirectToReadable(w, r, "/on-call")
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
-	channelValue, expiryValue := r.FormValue("override_channel_id"), r.FormValue("override_until")
-	var channelID *int64
-	var expiry *time.Time
-	if channelValue != "" {
-		chID, idErr := strconv.ParseInt(channelValue, 10, 64)
-		until, timeErr := time.Parse("2006-01-02T15:04", expiryValue)
-		if idErr != nil || chID <= 0 || timeErr != nil || !until.After(time.Now()) {
-			h.setError(w, "Select a channel and a future override expiry in UTC")
-			h.redirectToReadable(w, r, "/on-call")
-			return
-		}
-		if !httputil.GetAPIKey(r.Context()).HasPermission("notifications.read") {
-			http.Error(w, "Notification read access is required to assign channels", http.StatusForbidden)
-			return
-		}
-		channelID, expiry = &chID, &until
+	channelID, until, err := overrideForm(r)
+	if err == nil {
+		_, err = h.app.OnCall.Override(r.Context(), actor(r), id, channelID, until)
 	}
-	_, err = h.store.UpdateOnCallRotation(r.Context(), id, func(rot *storage.OnCallRotation) error {
-		rot.OverrideChannelID, rot.OverrideUntil = channelID, expiry
-		return nil
-	})
 	if err != nil {
-		h.logger.Error("web: override on-call", "error", err)
-		if errors.Is(err, storage.ErrInvalidRotation) {
-			h.setError(w, err.Error())
-		} else {
-			h.setError(w, "Failed to set override")
-		}
-	} else {
-		h.audit(r, "override", "on_call_rotation", id, "")
-		if channelID != nil {
-			h.setFlash(w, "Override set")
-		} else {
-			h.setFlash(w, "Override cleared")
-		}
+		h.rejectOverride(w, r, id, err)
+		return
 	}
-	h.redirectToReadable(w, r, "/on-call")
+	message := "Override cleared"
+	if channelID != nil {
+		message = "Override set"
+	}
+	h.done(w, r, message, "/on-call")
+}
+
+// rejectOverride shows an invalid override again, so that it can be corrected.
+func (h *Handler) rejectOverride(w http.ResponseWriter, r *http.Request, id int64, err error) {
+	if !h.correctable(r, "/on-call", err) {
+		h.failOn(w, r, "/on-call", err)
+		return
+	}
+	draft := &views.OverrideDraft{RotationID: id, ChannelID: r.FormValue("override_channel_id"), Until: r.FormValue("override_until")}
+	h.renderRotations(w, r, views.OnCallListParams{Override: draft, Rejection: views.Rejection{
+		Field: "override_until", Message: rejection(err).Message,
+	}})
+}
+
+// overrideForm returns nil values when no channel is selected, which clears
+// the override.
+func overrideForm(r *http.Request) (*int64, *time.Time, error) {
+	if r.FormValue("override_channel_id") == "" {
+		return nil, nil, nil
+	}
+	channelID := optionalID(r.FormValue("override_channel_id"))
+	until, err := formTime(r, "override_until")
+	if channelID == nil || err != nil || !until.After(time.Now()) {
+		return nil, nil, app.InvalidInput("choose when the override ends, in the future")
+	}
+	return channelID, &until, nil
 }

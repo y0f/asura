@@ -2,12 +2,23 @@ package storage
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 	"time"
 )
 
-func (s *SQLiteStore) ListPendingIncidentIDs(ctx context.Context, afterID int64, limit int) ([]int64, error) {
+// EscalationStepAlert is the escalation step to announce, numbered from one.
+type EscalationStepAlert struct {
+	Number, Total int
+	ChannelIDs    []int64
+}
+
+func (s *SQLStore) ListPendingIncidentIDs(ctx context.Context, afterID int64, limit int) ([]int64, error) {
+	// The second condition makes the partial index usable.
 	rows, err := s.readDB.QueryContext(ctx, `SELECT id FROM incidents
-		WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1)
+		WHERE status='open' AND status IN ('open','acknowledged')
+		AND (announcement_pending=1 OR escalation_pending=1)
 		AND id>? ORDER BY id LIMIT ?`, afterID, limit)
 	if err != nil {
 		return nil, err
@@ -24,10 +35,62 @@ func (s *SQLiteStore) ListPendingIncidentIDs(ctx context.Context, afterID int64,
 	return ids, rows.Err()
 }
 
+// AdvanceEscalation queues the alerts of the step state is on and moves the
+// chain to next, or ends it when next is nil. It reports false, changing
+// nothing, when the incident or the chain moved on since state was read, or
+// while the monitor is paused.
+func (s *SQLStore) AdvanceEscalation(ctx context.Context, state, next *EscalationState, step EscalationStepAlert) (bool, error) {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	inc, err := incidentByIDTx(ctx, tx, state.IncidentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if inc.Status != "open" {
+		return false, nil
+	}
+	var watched bool
+	if err := tx.QueryRowContext(ctx, "SELECT enabled=1 FROM monitors WHERE id=?", inc.MonitorID).Scan(&watched); err != nil || !watched {
+		return false, err
+	}
+	const unchanged = " WHERE id=? AND current_step=? AND next_fire_at=?"
+	guard := []any{state.ID, state.CurrentStep, formatTime(state.NextFireAt)}
+	var result sql.Result
+	if next == nil {
+		result, err = tx.ExecContext(ctx, "DELETE FROM escalation_states"+unchanged, guard...)
+	} else {
+		result, err = tx.ExecContext(ctx, "UPDATE escalation_states SET current_step=?, next_fire_at=?"+unchanged,
+			append([]any{next.CurrentStep, formatTime(next.NextFireAt)}, guard...)...)
+	}
+	if err != nil {
+		return false, err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	event := incidentEvent(EventIncidentEscalated, fmt.Sprintf("escalated:%d:%s", step.Number, formatTime(state.NextFireAt)), inc)
+	event.supersedes = fmt.Sprintf("incident:%d:escalated:%d:", inc.ID, step.Number)
+	event.Payload.EscalationStep, event.Payload.EscalationTotal = step.Number, step.Total
+	event.ChannelIDs = append([]int64{}, step.ChannelIDs...)
+	if err := s.enqueueEvent(ctx, tx, event); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // PrepareIncidentEscalation acknowledges pending setup in the same transaction
 // that creates its state. A nil state means the monitor has no enabled steps.
 // A retry cannot restart a chain that has already completed and been removed.
-func (s *SQLiteStore) PrepareIncidentEscalation(ctx context.Context, incidentID int64, state *EscalationState) error {
+func (s *SQLStore) PrepareIncidentEscalation(ctx context.Context, incidentID int64, state *EscalationState) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

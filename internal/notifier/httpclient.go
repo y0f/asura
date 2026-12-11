@@ -1,7 +1,6 @@
 package notifier
 
 import (
-	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -9,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/safenet"
 )
 
 // Two shared clients (private targets blocked / allowed) so senders reuse
@@ -38,18 +37,19 @@ func buildHTTPClient(allowPrivate bool) *http.Client {
 		// endpoint. Redirects can forward custom authentication headers or turn
 		// a POST into a successful GET without delivering the notification.
 		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("notification redirects are not allowed")
+			return errRedirect
 		},
 		Transport: &http.Transport{
 			DialContext: (&net.Dialer{
 				Timeout: 10 * time.Second,
 				Control: safenet.MaybeDialControl(allowPrivate),
 			}).DialContext,
-			ForceAttemptHTTP2:   true,
-			MaxIdleConns:        100,
-			MaxIdleConnsPerHost: 10,
-			IdleConnTimeout:     90 * time.Second,
-			TLSHandshakeTimeout: 10 * time.Second,
+			ForceAttemptHTTP2:      true,
+			MaxIdleConns:           100,
+			MaxIdleConnsPerHost:    10,
+			IdleConnTimeout:        90 * time.Second,
+			TLSHandshakeTimeout:    10 * time.Second,
+			MaxResponseHeaderBytes: maxResponseBytes,
 		},
 	}
 }

@@ -4,17 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestEscalationRequestsKeepChannelAuthorityAndMetadataEditsSeparate(t *testing.T) {
@@ -24,7 +21,7 @@ func TestEscalationRequestsKeepChannelAuthorityAndMetadataEditsSeparate(t *testi
 	if err := env.store.CreateNotificationChannel(ctx, channel); err != nil {
 		t.Fatal(err)
 	}
-	h := api.New(config.Defaults(), env.store, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h := newHandler(config.Defaults(), env.store, nil, nil)
 	do := func(handler http.HandlerFunc, id int64, body string, permissions ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/v1/escalation-policies", strings.NewReader(body))
 		r.SetPathValue("id", fmt.Sprint(id))
@@ -52,8 +49,8 @@ func TestEscalationRequestsKeepChannelAuthorityAndMetadataEditsSeparate(t *testi
 	if err != nil || stored.Name != "metadata-only" || !stored.Enabled {
 		t.Fatalf("omitted policy fields lost: %+v %v", stored, err)
 	}
-	steps, err := env.store.GetEscalationPolicySteps(ctx, id)
-	if err != nil || len(steps) != 1 || steps[0].NotificationChannelIDs[0] != channel.ID {
+	steps := stored.Steps
+	if len(steps) != 1 || steps[0].NotificationChannelIDs[0] != channel.ID {
 		t.Fatalf("hidden assignments cleared: %+v %v", steps, err)
 	}
 	for _, tc := range []struct {

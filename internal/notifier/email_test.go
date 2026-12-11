@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestSanitizeHeader(t *testing.T) {
@@ -74,6 +74,22 @@ func TestBuildHTMLBody(t *testing.T) {
 			wantText:  "test notification",
 		},
 		{
+			name:      "incident escalated",
+			subject:   "Escalated",
+			payload:   &Payload{EventType: "incident.escalated", EscalationStep: 2, EscalationTotal: 3, Incident: &storage.Incident{MonitorName: "MyMonitor", Cause: "timeout"}},
+			wantColor: "#f87171",
+			wantLabel: "Escalation step 2/3",
+			wantText:  "timeout",
+		},
+		{
+			name:      "SLA budget",
+			subject:   "Error budget spent",
+			payload:   &Payload{EventType: "sla.breach"},
+			wantColor: "#f87171",
+			wantLabel: "SLA",
+			wantText:  "Error budget spent",
+		},
+		{
 			name:      "cert changed",
 			subject:   "Cert",
 			payload:   &Payload{EventType: "cert.changed", Monitor: &storage.Monitor{Name: "example.com"}},
@@ -125,83 +141,6 @@ func TestBuildHTMLBodyXSSEscape(t *testing.T) {
 	}
 	if !strings.Contains(html, "&lt;script&gt;") {
 		t.Error("expected escaped &lt;script&gt; in HTML body")
-	}
-}
-
-func TestBuildEmailMessage(t *testing.T) {
-	s := EmailSettings{
-		From: "from@example.com",
-		To:   []string{"to@example.com"},
-		CC:   []string{"cc@example.com"},
-	}
-	payload := &Payload{EventType: "incident.created", Incident: &storage.Incident{MonitorName: "m", Cause: "c"}}
-	subject := "Test Subject"
-
-	msg := string(buildEmailMessage(s, subject, payload))
-
-	checks := []string{
-		"From: from@example.com",
-		"To: to@example.com",
-		"Cc: cc@example.com",
-		"Subject: Test Subject",
-		"MIME-Version: 1.0",
-		"Content-Type: text/html; charset=UTF-8",
-		"<!DOCTYPE html>",
-	}
-	for _, want := range checks {
-		if !strings.Contains(msg, want) {
-			t.Errorf("expected %q in email message", want)
-		}
-	}
-}
-
-func TestBuildEmailMessageNoBCC(t *testing.T) {
-	s := EmailSettings{
-		From: "from@example.com",
-		To:   []string{"to@example.com"},
-		BCC:  []string{"bcc@example.com"},
-	}
-	payload := &Payload{EventType: "test"}
-	msg := string(buildEmailMessage(s, "subj", payload))
-
-	// BCC must not appear in headers
-	if strings.Contains(msg, "Bcc:") || strings.Contains(msg, "bcc@example.com") {
-		t.Error("BCC address must not appear in email headers")
-	}
-	// CC header should be absent when CC is empty
-	if strings.Contains(msg, "Cc:") {
-		t.Error("Cc header should not appear when CC is empty")
-	}
-}
-
-func TestEmailSettingsPortDefaults(t *testing.T) {
-	tests := []struct {
-		tlsMode  string
-		wantPort int
-	}{
-		{"smtps", 465},
-		{"none", 25},
-		{"starttls", 587},
-		{"", 587},
-	}
-	for _, tc := range tests {
-		t.Run(tc.tlsMode, func(t *testing.T) {
-			s := EmailSettings{TLSMode: tc.tlsMode}
-			port := s.Port
-			if port == 0 {
-				switch s.TLSMode {
-				case "smtps":
-					port = 465
-				case "none":
-					port = 25
-				default:
-					port = 587
-				}
-			}
-			if port != tc.wantPort {
-				t.Errorf("TLSMode=%q: got port %d, want %d", tc.tlsMode, port, tc.wantPort)
-			}
-		})
 	}
 }
 
@@ -307,7 +246,7 @@ func TestEmailSenderInvalidSettings(t *testing.T) {
 		Settings: []byte("not json"),
 	}
 	sender := &EmailSender{AllowPrivate: true}
-	err := sender.Send(nil, ch, &Payload{EventType: "test"})
+	err := sender.Send(t.Context(), ch, &Payload{EventType: "test"})
 	if err == nil {
 		t.Fatal("expected error for invalid settings JSON")
 	}
@@ -326,7 +265,7 @@ func TestEmailSenderMissingRequired(t *testing.T) {
 			b, _ := json.Marshal(tc.settings)
 			ch := &storage.NotificationChannel{Settings: b}
 			sender := &EmailSender{AllowPrivate: true}
-			err := sender.Send(nil, ch, &Payload{EventType: "test"})
+			err := sender.Send(t.Context(), ch, &Payload{EventType: "test"})
 			if err == nil {
 				t.Fatal("expected error for missing required field")
 			}

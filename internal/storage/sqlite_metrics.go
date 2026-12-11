@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) InsertContentChange(ctx context.Context, c *ContentChange) error {
+func insertContentChange(ctx context.Context, writer insertIDExecutor, c *ContentChange) error {
 	now := formatTime(time.Now())
-	id, err := insertID(ctx, s.writeDB,
+	id, err := insertID(ctx, writer,
 		`INSERT INTO content_changes (monitor_id, old_hash, new_hash, diff, old_body, new_body, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		c.MonitorID, c.OldHash, c.NewHash, c.Diff, c.OldBody, c.NewBody, now)
@@ -22,15 +22,15 @@ func (s *SQLiteStore) InsertContentChange(ctx context.Context, c *ContentChange)
 	return nil
 }
 
-func (s *SQLiteStore) ListContentChanges(ctx context.Context, monitorID int64, p Pagination, access ...MonitorAccess) (*PaginatedResult, error) {
+func (s *SQLStore) ListContentChanges(ctx context.Context, monitorID int64, p Pagination, access ...MonitorAccess) (*PaginatedResult, error) {
 	return s.listContentChanges(ctx, monitorID, p, true, access...)
 }
 
-func (s *SQLiteStore) ListContentChangeSummaries(ctx context.Context, monitorID int64, p Pagination, access ...MonitorAccess) (*PaginatedResult, error) {
+func (s *SQLStore) ListContentChangeSummaries(ctx context.Context, monitorID int64, p Pagination, access ...MonitorAccess) (*PaginatedResult, error) {
 	return s.listContentChanges(ctx, monitorID, p, false, access...)
 }
 
-func (s *SQLiteStore) listContentChanges(ctx context.Context, monitorID int64, p Pagination, diagnostics bool, access ...MonitorAccess) (*PaginatedResult, error) {
+func (s *SQLStore) listContentChanges(ctx context.Context, monitorID int64, p Pagination, diagnostics bool, access ...MonitorAccess) (*PaginatedResult, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err
@@ -83,17 +83,34 @@ func (s *SQLiteStore) listContentChanges(ctx context.Context, monitorID int64, p
 	}, nil
 }
 
-// --- Analytics ---
-
-func (s *SQLiteStore) GetResponseTimeSeries(ctx context.Context, monitorID int64, from, to time.Time, maxPoints int, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
-	span := to.Sub(from)
-	if span > 90*24*time.Hour {
-		return s.GetTimeSeriesFromDaily(ctx, monitorID, from, to, access...)
+func (s *SQLStore) GetResponseTimeSeries(ctx context.Context, monitorID int64, from, to time.Time, maxPoints int, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
+	rollups := s.GetTimeSeriesFromHourly
+	switch span := to.Sub(from); {
+	case span <= 7*24*time.Hour:
+		return s.rawTimeSeries(ctx, monitorID, from, to, maxPoints, access...)
+	case span > 90*24*time.Hour:
+		rollups = s.GetTimeSeriesFromDaily
 	}
-	if span > 7*24*time.Hour {
-		return s.GetTimeSeriesFromHourly(ctx, monitorID, from, to, maxPoints, access...)
+	points, err := rollups(ctx, monitorID, from, to, access...)
+	if err != nil || len(points) > 0 {
+		return points, err
 	}
 
+	// Rollups hold completed hours and days only, so a new monitor has none yet.
+	// Its results span a small part of the range: divide only that into points.
+	var first string
+	if err := s.readDB.QueryRowContext(ctx, `SELECT COALESCE(MIN(created_at), '') FROM check_results
+		WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?`,
+		monitorID, formatTime(from), formatTime(to)).Scan(&first); err != nil {
+		return nil, fmt.Errorf("first check of time series: %w", err)
+	}
+	if first == "" {
+		return []*TimeSeriesPoint{}, nil
+	}
+	return s.rawTimeSeries(ctx, monitorID, parseTime(first), to, maxPoints, access...)
+}
+
+func (s *SQLStore) rawTimeSeries(ctx context.Context, monitorID int64, from, to time.Time, maxPoints int, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err
@@ -173,31 +190,7 @@ func (s *SQLiteStore) GetResponseTimeSeries(ctx context.Context, monitorID int64
 	return points, nil
 }
 
-func (s *SQLiteStore) GetUptimePercent(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) (float64, error) {
-	days, err := s.GetDailyUptime(ctx, monitorID, from, to, access...)
-	if err != nil {
-		return 0, err
-	}
-	var total, up int64
-	for _, day := range days {
-		total += day.TotalChecks
-		up += day.UpChecks
-	}
-	if total == 0 {
-		return 0, ErrNoMetricSamples
-	}
-	return float64(up) / float64(total) * 100, nil
-}
-
-func (s *SQLiteStore) GetResponseTimePercentiles(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) (p50, p95, p99 float64, err error) {
-	result, err := s.GetResponseTimeSummary(ctx, monitorID, from, to, access...)
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	return result.P50, result.P95, result.P99, nil
-}
-
-func (s *SQLiteStore) GetLatestResponseTimes(ctx context.Context, access ...MonitorAccess) (map[int64]int64, error) {
+func (s *SQLStore) GetLatestResponseTimes(ctx context.Context, access ...MonitorAccess) (map[int64]int64, error) {
 	clause, args := monitorAccessSQL("m", access)
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT ms.monitor_id, ms.last_response_time FROM monitor_status ms
@@ -221,23 +214,7 @@ func (s *SQLiteStore) GetLatestResponseTimes(ctx context.Context, access ...Moni
 	return result, nil
 }
 
-func (s *SQLiteStore) GetCheckCounts(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) (total, up, down, degraded int64, err error) {
-	reader, release, err := s.monitorReader(ctx, monitorID, access...)
-	if err != nil {
-		return 0, 0, 0, 0, err
-	}
-	defer release()
-	err = reader.QueryRowContext(ctx,
-		`SELECT COUNT(*),
-		        COALESCE(SUM(CASE WHEN status='up' THEN 1 ELSE 0 END), 0),
-		        COALESCE(SUM(CASE WHEN status='down' THEN 1 ELSE 0 END), 0),
-		        COALESCE(SUM(CASE WHEN status='degraded' THEN 1 ELSE 0 END), 0)
-		 FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?`,
-		monitorID, formatTime(from), formatTime(to)).Scan(&total, &up, &down, &degraded)
-	return
-}
-
-func (s *SQLiteStore) CountMonitorsByStatus(ctx context.Context, access ...MonitorAccess) (up, down, degraded, paused, pending int64, err error) {
+func (s *SQLStore) CountMonitorsByStatus(ctx context.Context, access ...MonitorAccess) (up, down, degraded, paused, pending int64, err error) {
 	clause, args := monitorAccessSQL("m", access)
 	err = s.readDB.QueryRowContext(ctx,
 		`SELECT

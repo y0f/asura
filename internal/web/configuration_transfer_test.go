@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type settingsFailureStore struct {
@@ -38,7 +38,7 @@ func (s settingsFailureStore) ListMonitors(context.Context, storage.MonitorListF
 func TestSettingsDoesNotPresentFailedReadsAsZero(t *testing.T) {
 	for _, sizeError := range []bool{false, true} {
 		h := testWebHandler(t)
-		h.store = settingsFailureStore{sizeError: sizeError}
+		h.useStore(settingsFailureStore{sizeError: sizeError})
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/settings", nil)
 		r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, &config.APIKeyConfig{SuperAdmin: true}))
@@ -76,7 +76,7 @@ func TestConfigurationWebRendersFreshHeartbeatURLWithoutRedirect(t *testing.T) {
 	h.cfg.Server.BasePath = "/asura"
 	h.cfg.Server.ExternalURL = "https://monitor.example.test/asura"
 	grace := 30
-	file := api.ConfigurationFile{Version: 2, Monitors: []api.ConfigurationMonitor{{ID: 9, Name: "Nightly <backup>", Type: "heartbeat", Interval: 60, Timeout: 10, Enabled: true, FailureThreshold: 1, SuccessThreshold: 1, HeartbeatGrace: &grace}}}
+	file := app.ConfigurationFile{Version: 2, Monitors: []app.ConfigurationMonitor{{ID: 9, Name: "Nightly <backup>", Type: "heartbeat", Interval: 60, Timeout: 10, Enabled: true, FailureThreshold: 1, SuccessThreshold: 1, HeartbeatGrace: &grace}}}
 	body, _ := json.Marshal(file)
 	r := configurationUpload(t, body, "merge")
 	w := httptest.NewRecorder()
@@ -102,10 +102,10 @@ func TestConfigurationWebRendersFreshHeartbeatURLWithoutRedirect(t *testing.T) {
 
 func TestConfigurationWebUploadRemovesTemporarySecretFile(t *testing.T) {
 	h, _ := storeHandler(t)
-	file := api.ConfigurationFile{Version: 2}
+	file := app.ConfigurationFile{Version: 2}
 	settings, _ := json.Marshal(map[string]string{"body": strings.Repeat("private request data ", 60)})
 	for i := range 1000 {
-		file.Monitors = append(file.Monitors, api.ConfigurationMonitor{ID: int64(i + 1), Name: fmt.Sprintf("monitor%d", i), Type: "http", Target: "https://example.test", Interval: 60, Timeout: 10, Enabled: true, FailureThreshold: 1, SuccessThreshold: 1, Settings: settings})
+		file.Monitors = append(file.Monitors, app.ConfigurationMonitor{ID: int64(i + 1), Name: fmt.Sprintf("monitor%d", i), Type: "http", Target: "https://example.test", Interval: 60, Timeout: 10, Enabled: true, FailureThreshold: 1, SuccessThreshold: 1, Settings: settings})
 	}
 	body, _ := json.Marshal(file)
 	if len(body) <= 1<<20 {

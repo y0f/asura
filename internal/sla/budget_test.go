@@ -34,18 +34,15 @@ func TestMonthlyBudgetExactDecimalAndSampleBoundaries(t *testing.T) {
 
 func TestBudgetInvalidAndFractionalInputs(t *testing.T) {
 	for _, target := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), 0, -1, 100} {
-		if got := ErrorBudgetSecs(target, 30*86400); got != 0 {
-			t.Errorf("invalid/zero allowance %v=%d", target, got)
+		if got := monthlyBudget(target, 0, 0, 30*86400, 0); got.Total != 0 {
+			t.Errorf("invalid/zero allowance %v=%d", target, got.Total)
 		}
 	}
-	if got := ErrorBudgetSecs(99.999, 30*86400); got != 25 {
-		t.Errorf("fractional allowance rounded upward: %d", got)
+	if got := monthlyBudget(99.999, 0, 0, 30*86400, 0); got.Total != 25 {
+		t.Errorf("fractional allowance rounded upward: %d", got.Total)
 	}
-	if got := ErrorBudgetSecs(99.9, -1); got != 0 {
-		t.Errorf("negative period accepted: %d", got)
-	}
-	if got := DowntimeSecs(99.9, 30*86400); got != 2592 {
-		t.Errorf("decimal downtime lost a second: %d", got)
+	if got := monthlyBudget(99.9, 0, 0, -1, 0); got.Total != 0 {
+		t.Errorf("negative period accepted: %d", got.Total)
 	}
 }
 

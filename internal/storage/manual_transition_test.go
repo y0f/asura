@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func manualTransitionFixture(t *testing.T) (*SQLiteStore, *Monitor) {
+func manualTransitionFixture(t *testing.T) (*SQLStore, *Monitor) {
 	t.Helper()
 	s := testStore(t)
 	mon := &Monitor{Name: "manual", Type: "manual", Enabled: true, Interval: 60, Timeout: 10,
@@ -26,7 +26,7 @@ func TestManualTransitionCommitsHistoryAndStatus(t *testing.T) {
 	}
 	for i, state := range []string{"up", "degraded", "down", "up"} {
 		current, err := s.RecordManualStatus(ctx, mon.ID, state, "operator message", MonitorAccess{MonitorIDs: []int64{mon.ID}})
-		if err != nil || current == nil || current.FailureThreshold != 3 || current.SuccessThreshold != 2 {
+		if err != nil || current.Monitor.FailureThreshold != 3 || current.Monitor.SuccessThreshold != 2 {
 			t.Fatalf("transition config=%+v err=%v", current, err)
 		}
 		status, err := s.GetMonitorStatus(ctx, mon.ID)
@@ -57,14 +57,11 @@ func TestManualTransitionCommitsHistoryAndStatus(t *testing.T) {
 }
 
 func TestManualTransitionRollsBackOnEitherWriteFailure(t *testing.T) {
-	for _, table := range []string{"check_results", "monitor_status"} {
+	for _, table := range []string{"check_results", "monitor_status", "incidents"} {
 		t.Run(table, func(t *testing.T) {
 			s, mon := manualTransitionFixture(t)
 			ctx := context.Background()
-			if _, err := s.writeDB.Exec(`CREATE TRIGGER fail_manual BEFORE INSERT ON ` + table +
-				` BEGIN SELECT RAISE(ABORT, 'injected failure'); END`); err != nil {
-				t.Fatal(err)
-			}
+			rejectWrites(t, s, "BEFORE INSERT", table, "")
 			if _, err := s.RecordManualStatus(ctx, mon.ID, "down", "failure"); err == nil {
 				t.Fatal("failed write reported success")
 			}
@@ -122,7 +119,7 @@ func TestManualTransitionRejectsInvalidStateAndCancellation(t *testing.T) {
 	assertManualUnchanged(t, s, mon.ID)
 }
 
-func assertManualUnchanged(t *testing.T, s *SQLiteStore, id int64) {
+func assertManualUnchanged(t *testing.T, s *SQLStore, id int64) {
 	t.Helper()
 	ctx := context.Background()
 	checks, err := s.ListCheckResults(ctx, id, Pagination{Page: 1, PerPage: 10})

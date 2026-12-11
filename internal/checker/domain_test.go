@@ -1,8 +1,14 @@
 package checker
 
 import (
+	"context"
+	"errors"
+	"net"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 func TestExtractTLD(t *testing.T) {
@@ -41,9 +47,9 @@ func TestWhoisServerForTLD(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.tld, func(t *testing.T) {
-			got := whoisServerForTLD(tt.tld)
+			got := _whoisServers[tt.tld]
 			if got != tt.want {
-				t.Errorf("whoisServerForTLD(%q) = %q, want %q", tt.tld, got, tt.want)
+				t.Errorf("_whoisServers[%q] = %q, want %q", tt.tld, got, tt.want)
 			}
 		})
 	}
@@ -165,5 +171,17 @@ func TestDomainExpiryThresholds(t *testing.T) {
 				t.Errorf("threshold check: days=%d, warnDays=%d, got %q, want %q", daysUntil, tt.warnDays, status, tt.wantStatus)
 			}
 		})
+	}
+}
+
+func TestDomainLookupReportsFailedConnection(t *testing.T) {
+	refused := errors.New("connection refused")
+	c := &DomainChecker{dial: func(context.Context, string, string) (net.Conn, error) { return nil, refused }}
+	got, err := c.Check(t.Context(), &model.Monitor{Type: "domain", Target: "example.zz", Timeout: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "down" || !strings.Contains(got.Message, "connection refused") {
+		t.Fatalf("got %s: %s", got.Status, got.Message)
 	}
 }

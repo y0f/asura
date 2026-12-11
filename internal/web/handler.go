@@ -3,42 +3,36 @@ package web
 import (
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/a-h/templ"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/monitor"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
 type Handler struct {
-	cfg                *config.Config
-	store              storage.Store
-	pipeline           *monitor.Pipeline
-	notifier           *notifier.Dispatcher
-	subNotifier        *notifier.SubscriberNotifier
-	logger             *slog.Logger
-	version            string
-	startTime          time.Time
-	cspFrameDirective  string
-	OnStatusPageChange func()
-	loginRL            *httputil.RateLimiter
-	totpKeyRL          *httputil.RateLimiter
-	totpMu             sync.Mutex
-	totpChallenges     map[string]*totpChallenge
-	revealMu           sync.Mutex
-	agentReveals       map[string]agentReveal
-	done               chan struct{}
+	cfg               *config.Config
+	store             storage.Store
+	app               *app.App
+	logger            *slog.Logger
+	version           string
+	startTime         time.Time
+	cspFrameDirective string
+	loginRL           *httputil.RateLimiter
+	totpKeyRL         *httputil.RateLimiter
+	totpMu            sync.Mutex
+	totpChallenges    map[string]*totpChallenge
+	revealMu          sync.Mutex
+	agentReveals      map[string]agentReveal
+	stopped           chan struct{}
 }
 
 func (h *Handler) Stop() {
-	close(h.done)
+	close(h.stopped)
 	if h.totpKeyRL != nil {
 		h.totpKeyRL.Stop()
 	}
@@ -54,15 +48,12 @@ const (
 // New returns the web UI handler. loginRL throttles login and password form
 // attempts per client IP; it is shared with the API, and the caller owns and
 // stops it.
-func New(cfg *config.Config, store storage.Store, pipeline *monitor.Pipeline,
-	dispatcher *notifier.Dispatcher, subNotifier *notifier.SubscriberNotifier,
-	logger *slog.Logger, version, cspDirective string, loginRL *httputil.RateLimiter) *Handler {
+func New(cfg *config.Config, store storage.Store, services *app.App, logger *slog.Logger,
+	version, cspDirective string, loginRL *httputil.RateLimiter) *Handler {
 	h := &Handler{
 		cfg:               cfg,
 		store:             store,
-		pipeline:          pipeline,
-		notifier:          dispatcher,
-		subNotifier:       subNotifier,
+		app:               services,
 		logger:            logger,
 		version:           version,
 		startTime:         time.Now(),
@@ -70,40 +61,29 @@ func New(cfg *config.Config, store storage.Store, pipeline *monitor.Pipeline,
 		loginRL:           loginRL,
 		totpKeyRL:         httputil.NewRateLimiter(totpKeyFailuresPerSec, totpKeyFailureBurst),
 		totpChallenges:    make(map[string]*totpChallenge),
-		done:              make(chan struct{}),
+		stopped:           make(chan struct{}),
 	}
 	go h.cleanupTOTPChallenges()
 	return h
 }
 
-func (h *Handler) newLayoutParams(r *http.Request, title, active string) views.LayoutParams {
-	perms := make(map[string]bool)
-	superAdmin := false
-	if k := httputil.GetAPIKey(r.Context()); k != nil {
-		perms = k.PermissionMap()
-		superAdmin = k.SuperAdmin
-	}
-	toastKind, toastMsg := "", ""
-	if c, err := r.Cookie("toast"); err == nil {
-		raw, _ := url.QueryUnescape(c.Value)
-		if idx := strings.Index(raw, ":"); idx > 0 {
-			toastKind = raw[:idx]
-			toastMsg = raw[idx+1:]
-		} else {
-			toastKind = "success"
-			toastMsg = raw
-		}
-	}
+// newLayoutParams describes the page being rendered and shows a pending toast.
+func (h *Handler) newLayoutParams(w http.ResponseWriter, r *http.Request, title, active string) views.LayoutParams {
+	lp := h.navigation(r)
+	lp.Title, lp.Active = title, active
+	lp.ToastKind, lp.ToastMsg = h.takeToast(w, r)
+	return lp
+}
+
+// navigation describes what the signed-in key may visit.
+func (h *Handler) navigation(r *http.Request) views.LayoutParams {
+	key := httputil.GetAPIKey(r.Context())
 	return views.LayoutParams{
-		Title:      title,
-		Active:     active,
-		Username:   httputil.GetAPIKeyName(r.Context()),
-		Perms:      perms,
-		Access:     httputil.GetAPIKey(r.Context()),
-		SuperAdmin: superAdmin,
+		Username:   actor(r).Name(),
+		Perms:      key.PermissionMap(),
+		Access:     key,
+		SuperAdmin: actor(r).SuperAdmin(),
 		Version:    h.version,
-		ToastKind:  toastKind,
-		ToastMsg:   toastMsg,
 		BasePath:   h.cfg.Server.BasePath,
 	}
 }
@@ -115,57 +95,37 @@ func (h *Handler) renderComponent(w http.ResponseWriter, r *http.Request, c temp
 const componentCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
 
 func (h *Handler) renderComponentWithCSP(w http.ResponseWriter, r *http.Request, c templ.Component, policy string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", policy)
+	setPageHeaders(w, policy)
 	if err := c.Render(r.Context(), w); err != nil {
 		h.logger.Error("templ render", "error", err)
 	}
+}
+
+func setPageHeaders(w http.ResponseWriter, policy string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", policy)
 }
 
 func (h *Handler) redirect(w http.ResponseWriter, r *http.Request, path string) {
 	http.Redirect(w, r, h.cfg.Server.BasePath+path, http.StatusSeeOther)
 }
 
+// RedirectTo leads to path, or to a page the key may read.
+func (h *Handler) RedirectTo(path string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { h.redirectToReadable(w, r, path) }
+}
+
+// redirectToReadable redirects to path, or to the first page the key may read
+// when it may not read that one.
 func (h *Handler) redirectToReadable(w http.ResponseWriter, r *http.Request, path string) {
-	lp := h.newLayoutParams(r, "", "")
-	if !lp.CanVisit(path) {
-		lp.BasePath = ""
-		path = lp.HomePath()
+	h.redirect(w, r, h.readablePath(r, path))
+}
+
+func (h *Handler) readablePath(r *http.Request, path string) string {
+	nav := h.navigation(r)
+	if nav.CanVisit(path) {
+		return path
 	}
-	h.redirect(w, r, path)
-}
-
-func (h *Handler) setToast(w http.ResponseWriter, kind, msg string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     "toast",
-		Value:    url.QueryEscape(kind + ":" + msg),
-		Path:     h.cfg.Server.BasePath + "/",
-		MaxAge:   5,
-		HttpOnly: true,
-		Secure:   h.cfg.Auth.Session.CookieSecure,
-		SameSite: http.SameSiteLaxMode,
-	})
-}
-
-// setFlash reports a successful action.
-func (h *Handler) setFlash(w http.ResponseWriter, msg string) {
-	h.setToast(w, "success", msg)
-}
-
-// setError reports a failed action. Error toasts stay until dismissed.
-func (h *Handler) setError(w http.ResponseWriter, msg string) {
-	h.setToast(w, "error", msg)
-}
-
-func (h *Handler) audit(r *http.Request, action, entity string, entityID int64, detail string) {
-	entry := &storage.AuditEntry{
-		Action:     action,
-		Entity:     entity,
-		EntityID:   entityID,
-		APIKeyName: httputil.GetAPIKeyName(r.Context()),
-		Detail:     detail,
-	}
-	if err := h.store.InsertAudit(r.Context(), entry); err != nil {
-		h.logger.Error("audit log failed", "error", err)
-	}
+	nav.BasePath = ""
+	return nav.HomePath()
 }

@@ -6,14 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/assertion"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type HTTPMultiChecker struct {
@@ -25,6 +24,8 @@ const (
 	maxMultiURL      = 8 << 10
 	maxMultiHeaders  = 64 << 10 // Combined names and values per request.
 	maxMultiBody     = 1 << 20
+
+	maxMultiRedirects = 10
 )
 
 var errExpansionLimit = errors.New("expanded value exceeds limit")
@@ -35,9 +36,9 @@ func (c *HTTPMultiChecker) Check(ctx context.Context, monitor *model.Monitor) (*
 	if len(monitor.Settings) > maxMultiSettings {
 		return &Result{Status: "down", Message: "multi-step settings exceed 1 MiB"}, nil
 	}
-	var settings model.MultiStepHTTPSettings
-	if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-		return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
+	settings, err := decodeSettings[model.MultiStepHTTPSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 	if len(settings.Steps) == 0 {
 		return &Result{Status: "down", Message: "no steps defined"}, nil
@@ -47,123 +48,128 @@ func (c *HTTPMultiChecker) Check(ctx context.Context, monitor *model.Monitor) (*
 	}
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
-	client := &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			DialContext: (&net.Dialer{
-				Timeout: timeout,
-				Control: safenet.MaybeDialControl(c.AllowPrivate),
-			}).DialContext,
+	run := multiStepRun{
+		client: &http.Client{
+			Timeout:       timeout,
+			Transport:     &http.Transport{DialContext: directDialer(timeout, c.AllowPrivate), MaxResponseHeaderBytes: maxResponseHeaderBytes},
+			CheckRedirect: redirectPolicy(maxMultiRedirects),
 		},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return fmt.Errorf("too many redirects")
-			}
-			return nil
-		},
+		vars: make(map[string]string),
 	}
 	// The transport is per check: keep connections alive across steps, then
 	// release them so idle conns and their goroutines do not accumulate.
-	defer client.CloseIdleConnections()
-
-	vars := make(map[string]string)
-	var totalRT int64
+	defer run.client.CloseIdleConnections()
 
 	for i, step := range settings.Steps {
-		stepName := step.Name
-		if stepName == "" {
-			stepName = fmt.Sprintf("Step %d", i+1)
+		name := step.Name
+		if name == "" {
+			name = fmt.Sprintf("Step %d", i+1)
 		}
-
-		failExpansion := func(field string) (*Result, error) {
-			return &Result{Status: "down", ResponseTime: totalRT,
-				Message: fmt.Sprintf("step %d: expanded %s exceed request size limits", i+1, field)}, nil
+		failure := run.step(ctx, step)
+		if failure == "" {
+			failure = stepStatusFailure(monitor, settings.Steps, i, run.statusCode)
 		}
-		url, err := interpolateVars(step.URL, vars, maxMultiURL)
-		if err != nil {
-			return failExpansion("URL bytes")
-		}
-		body, err := interpolateVars(step.Body, vars, maxMultiBody)
-		if err != nil {
-			return failExpansion("body bytes")
-		}
-		headers := make(http.Header, len(step.Headers))
-		remainingHeaders := maxMultiHeaders
-		for k, v := range step.Headers {
-			if len(k) > remainingHeaders {
-				return failExpansion("header bytes")
-			}
-			remainingHeaders -= len(k)
-			value, err := interpolateVars(v, vars, remainingHeaders)
-			if err != nil {
-				return failExpansion("header bytes")
-			}
-			remainingHeaders -= len(value)
-			headers.Set(k, value)
-		}
-		method := step.Method
-		if method == "" {
-			method = "GET"
-		}
-
-		req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
-		if err != nil {
+		if failure != "" {
 			return &Result{
 				Status:       "down",
-				ResponseTime: totalRT,
-				Message:      fmt.Sprintf("%s: invalid request: %v", stepName, err),
+				ResponseTime: run.elapsed,
+				StatusCode:   run.statusCode,
+				Message:      name + ": " + failure,
 			}, nil
-		}
-
-		req.Header = headers
-
-		start := time.Now()
-		resp, err := client.Do(req)
-		stepRT := time.Since(start).Milliseconds()
-		totalRT += stepRT
-
-		if err != nil {
-			return &Result{
-				Status:       "down",
-				ResponseTime: totalRT,
-				Message:      fmt.Sprintf("%s: request failed: %v", stepName, err),
-			}, nil
-		}
-
-		respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyRead))
-		resp.Body.Close()
-		if err != nil {
-			return &Result{
-				Status:       "down",
-				ResponseTime: totalRT,
-				StatusCode:   resp.StatusCode,
-				Message:      fmt.Sprintf("%s: response body read failed: %v", stepName, err),
-			}, nil
-		}
-
-		if step.ExpectedStatus > 0 && resp.StatusCode != step.ExpectedStatus {
-			return &Result{
-				Status:       "down",
-				ResponseTime: totalRT,
-				StatusCode:   resp.StatusCode,
-				Message:      fmt.Sprintf("%s: expected status %d, got %d", stepName, step.ExpectedStatus, resp.StatusCode),
-			}, nil
-		}
-
-		if step.ExtractVar != "" {
-			val := extractVariable(string(respBody), step.ExtractRegex, step.ExtractJSON)
-			if val != "" {
-				vars[step.ExtractVar] = val
-			}
 		}
 	}
 
 	return &Result{
 		Status:       "up",
-		ResponseTime: totalRT,
-		StatusCode:   200,
+		ResponseTime: run.elapsed,
+		StatusCode:   run.statusCode,
 		Message:      fmt.Sprintf("all %d steps passed", len(settings.Steps)),
 	}, nil
+}
+
+// stepStatusFailure applies status_code assertions to the last step only: its
+// status is the one the check reports.
+func stepStatusFailure(monitor *model.Monitor, steps []model.HTTPStep, i, code int) string {
+	if i < len(steps)-1 {
+		monitor = &model.Monitor{}
+	}
+	return statusFailure(monitor, code, steps[i].ExpectedStatus)
+}
+
+// multiStepRun is the state carried from one step of a check to the next.
+type multiStepRun struct {
+	client     *http.Client
+	vars       map[string]string
+	elapsed    int64 // milliseconds over all steps
+	statusCode int   // of the latest step, 0 without a response
+}
+
+// step sends one request and stores the variable it extracts. It returns why
+// the request failed, or "".
+func (r *multiStepRun) step(ctx context.Context, step model.HTTPStep) string {
+	r.statusCode = 0
+	req, err := r.request(ctx, step)
+	if err != nil {
+		return err.Error()
+	}
+
+	start := time.Now()
+	resp, err := r.client.Do(req)
+	r.elapsed += time.Since(start).Milliseconds()
+	if err != nil {
+		return fmt.Sprintf("request failed: %v", requestError(err))
+	}
+	defer resp.Body.Close()
+	r.statusCode = resp.StatusCode
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyRead))
+	if err != nil {
+		return fmt.Sprintf("response body read failed: %v", err)
+	}
+	if step.ExtractVar != "" {
+		if val := extractVariable(string(body), step.ExtractRegex, step.ExtractJSON); val != "" {
+			r.vars[step.ExtractVar] = val
+		}
+	}
+	return ""
+}
+
+// request builds a step's request from the variables extracted so far. Errors
+// never quote expanded values, which can be credentials.
+func (r *multiStepRun) request(ctx context.Context, step model.HTTPStep) (*http.Request, error) {
+	tooLarge := func(field string) error {
+		return fmt.Errorf("expanded %s exceed request size limits", field)
+	}
+	target, err := interpolateVars(step.URL, r.vars, maxMultiURL)
+	if err != nil {
+		return nil, tooLarge("URL bytes")
+	}
+	body, err := interpolateVars(step.Body, r.vars, maxMultiBody)
+	if err != nil {
+		return nil, tooLarge("body bytes")
+	}
+	method := step.Method
+	if method == "" {
+		method = "GET"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(body))
+	if err != nil {
+		return nil, errors.New("invalid request method or URL")
+	}
+	remaining := maxMultiHeaders
+	for k, v := range step.Headers {
+		if len(k) > remaining {
+			return nil, tooLarge("header bytes")
+		}
+		remaining -= len(k)
+		value, err := interpolateVars(v, r.vars, remaining)
+		if err != nil {
+			return nil, tooLarge("header bytes")
+		}
+		remaining -= len(value)
+		setRequestHeader(req, k, value)
+	}
+	return req, nil
 }
 
 // interpolateVars expands only placeholders in the original text. Extracted
@@ -240,8 +246,8 @@ func extractVariable(body, regexPattern, jsonPath string) string {
 
 func extractJSONPath(body, path string) string {
 	parts := strings.Split(path, ".")
-	var current any
-	if err := json.Unmarshal([]byte(body), &current); err != nil {
+	current, err := assertion.DecodeJSON(body)
+	if err != nil {
 		return ""
 	}
 
@@ -259,8 +265,8 @@ func extractJSONPath(body, path string) string {
 	switch v := current.(type) {
 	case string:
 		return v
-	case float64:
-		return fmt.Sprintf("%g", v)
+	case json.Number:
+		return assertion.FormatNumber(v)
 	case bool:
 		return fmt.Sprintf("%t", v)
 	default:

@@ -2,19 +2,19 @@ package api
 
 import (
 	"bytes"
-	"database/sql"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/redact"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/validate"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/validate"
 )
+
+const monitorMissing = "monitor not found"
 
 // monitorAlias avoids JSON recursion when wrapping storage.Monitor in a DTO.
 type monitorAlias storage.Monitor
@@ -41,9 +41,13 @@ func (req *monitorUpdateRequest) UnmarshalJSON(data []byte) error {
 	if err := decoder.Decode((*plain)(req)); err != nil {
 		return err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
 		return err
+	}
+	fields := make(map[string]json.RawMessage, len(members))
+	for name, value := range members {
+		fields[strings.ToLower(name)] = value // the decoder ignores case too
 	}
 	req.fields = storage.MonitorRelationChanges{
 		Group: fields["group_id"] != nil, Proxy: fields["proxy_id"] != nil,
@@ -55,490 +59,305 @@ func (req *monitorUpdateRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// update converts the request into the edit the service applies.
+func (req *monitorUpdateRequest) update() app.MonitorUpdate {
+	return app.MonitorUpdate{
+		Monitor:      storage.Monitor(req.monitorAlias),
+		Relations:    req.fields,
+		ClearSecrets: req.ClearSecrets,
+		Complete:     req.complete,
+	}
+}
+
+func (req *monitorUpdateRequest) complete(candidate, current *storage.Monitor) error {
+	if !req.agentIDsSet {
+		candidate.AgentIDs = current.AgentIDs
+	}
+	if !req.agentEnabledSet {
+		candidate.AgentEnabled = current.AgentEnabled && (!req.agentIDsSet || len(candidate.AgentIDs) > 0)
+	}
+	if req.Enabled != nil {
+		candidate.Enabled = *req.Enabled
+	}
+	return nil
+}
+
 func (h *Handler) ListMonitors(w http.ResponseWriter, r *http.Request) {
-	p := httputil.ParsePagination(r)
-	filter, err := monitorListFilter(r)
+	q := httputil.NewQuery(r)
+	page := q.Pagination()
+	filter, err := monitorListFilter(q, actor(r))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	result, err := h.store.ListMonitors(r.Context(), filter, p)
+	result, err := h.store.ListMonitors(r.Context(), filter, page)
+	if err == nil {
+		result, err = httputil.ProjectPage(result, func(m *storage.Monitor) *storage.Monitor {
+			return monitorReadResponse(r, m)
+		})
+	}
 	if err != nil {
-		h.logger.Error("list monitors", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to list monitors")
+		h.fail(w, r, app.StoreError(err, "", "failed to list monitors"))
 		return
 	}
-	if monitors, ok := result.Data.([]*storage.Monitor); ok {
-		for i, monitor := range monitors {
-			monitors[i] = monitorReadResponse(r, monitor)
-		}
+	httputil.WriteJSON(w, http.StatusOK, result)
+}
+
+func monitorListFilter(q *httputil.Query, caller app.Actor) (storage.MonitorListFilter, error) {
+	f := storage.MonitorListFilter{
+		Access:  caller.MonitorAccess("monitors.read"),
+		Type:    q.String("type"),
+		Search:  strings.TrimSpace(q.String("q")),
+		Status:  q.OneOf("status", "up", "down", "degraded", "paused", "pending"),
+		Sort:    q.OneOf("sort", "name", "status", "last_check", "response_time"),
+		GroupID: q.ID("group"),
+		TagID:   q.ID("tag"),
 	}
-	writeJSON(w, http.StatusOK, result)
+	if f.Type != "" && !validate.ValidMonitorTypes[f.Type] {
+		return f, fmt.Errorf("type must be a valid monitor type")
+	}
+	if len(f.Search) > 255 {
+		return f, fmt.Errorf("q must be a monitor name prefix of at most 255 UTF-8 bytes")
+	}
+	return f, q.Err()
 }
 
 func (h *Handler) GetMonitor(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	m, err := h.loadMonitor(r, id)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		h.fail(w, r, err)
 		return
 	}
-	m, err := h.store.GetMonitor(r.Context(), id, httputil.MonitorAccess(r.Context(), "monitors.read")...)
+	if m.Type != "heartbeat" {
+		httputil.WriteJSON(w, http.StatusOK, monitorReadResponse(r, m))
+		return
+	}
+	heartbeat, err := h.store.GetHeartbeatByMonitorID(r.Context(), id, actor(r).MonitorAccess("monitors.read")...)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "monitor not found")
-			return
-		}
-		h.logger.Error("get monitor", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get monitor")
+		h.fail(w, r, app.StoreError(err, monitorMissing, "failed to load heartbeat"))
 		return
 	}
+	// Storage returns a credential hash, never the original bearer token.
+	heartbeat.Token = ""
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"monitor": monitorReadResponse(r, m), "heartbeat": heartbeat})
+}
 
-	if m.NotificationChannelIDs, err = h.store.GetMonitorNotificationChannelIDs(r.Context(), m.ID, httputil.MonitorAccess(r.Context(), "monitors.read")...); err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load monitor assignments")
-		return
+// loadMonitor reads a monitor with its relationships.
+func (h *Handler) loadMonitor(r *http.Request, id int64) (*storage.Monitor, error) {
+	ctx, access := r.Context(), actor(r).MonitorAccess("monitors.read")
+	m, err := h.store.GetMonitor(ctx, id, access...)
+	if err != nil {
+		return nil, app.StoreError(err, monitorMissing, "failed to get monitor")
 	}
-	if m.MonitorTags, err = h.store.GetMonitorTags(r.Context(), m.ID, httputil.MonitorAccess(r.Context(), "monitors.read")...); err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load monitor assignments")
-		return
-	}
-	if m.AgentIDs, err = h.store.GetMonitorAgentIDs(r.Context(), m.ID, httputil.MonitorAccess(r.Context(), "monitors.read")...); err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load monitor assignments")
-		return
-	}
-
-	if m.Type == "heartbeat" {
-		hb, err := h.store.GetHeartbeatByMonitorID(r.Context(), m.ID, httputil.MonitorAccess(r.Context(), "monitors.read")...)
-		if err != nil {
-			if monitorMutationError(w, err) {
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "failed to load heartbeat")
-			return
-		}
-		if err == nil && hb != nil {
-			// Storage returns a credential hash, never the original bearer token.
-			hb.Token = ""
-			writeJSON(w, http.StatusOK, map[string]any{
-				"monitor":   monitorReadResponse(r, m),
-				"heartbeat": hb,
-			})
-			return
+	if m.NotificationChannelIDs, err = h.store.GetMonitorNotificationChannelIDs(ctx, id, access...); err == nil {
+		if m.MonitorTags, err = h.store.GetMonitorTags(ctx, id, access...); err == nil {
+			m.AgentIDs, err = h.store.GetMonitorAgentIDs(ctx, id, access...)
 		}
 	}
-
-	writeJSON(w, http.StatusOK, monitorReadResponse(r, m))
+	if err != nil {
+		return nil, app.StoreError(err, monitorMissing, "failed to load monitor assignments")
+	}
+	return m, nil
 }
 
 func (h *Handler) CreateMonitor(w http.ResponseWriter, r *http.Request) {
-	req := monitorCreateRequest{}
-	if err := h.readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	var req monitorCreateRequest
+	if !h.decode(w, r, &req) {
 		return
 	}
 	m := storage.Monitor(req.monitorAlias)
-
-	applyMonitorDefaults(&m, h.cfg.Monitor)
-	if req.Enabled != nil {
-		m.Enabled = *req.Enabled
-	} else {
-		m.Enabled = true
-	}
-
-	if _, err := httputil.PrepareMonitorRelations(httputil.GetAPIKey(r.Context()), &m, nil, storage.MonitorRelationChanges{Group: true, Proxy: true, EscalationPolicy: true, Notifications: true, Tags: true, Agents: true}); err != nil {
-		status := http.StatusBadRequest
-		if errors.Is(err, httputil.ErrMonitorRelationForbidden) {
-			status = http.StatusForbidden
-		}
-		writeError(w, status, err.Error())
-		return
-	}
-	if err := validate.ValidateMonitor(&m); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := validate.ValidateMonitorSLAChange(&m, nil); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	options, err := httputil.MonitorCreateOptions(&m)
+	m.Enabled = req.Enabled == nil || *req.Enabled
+	heartbeat, err := h.app.Monitors.Create(r.Context(), actor(r), &m)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		h.fail(w, r, err)
 		return
 	}
-	if err := h.store.CreateMonitorWithRelations(r.Context(), &m, options, httputil.MonitorAccess(r.Context(), "monitors.create")...); err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		h.logger.Error("create monitor", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to create monitor")
-		return
-	}
-
-	h.audit(r, "create", "monitor", m.ID, "")
-
-	if h.pipeline != nil {
-		h.pipeline.ReloadMonitors()
-	}
-
-	if options.Heartbeat != nil {
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"monitor":   monitorResponse(r, &m),
-			"heartbeat": options.Heartbeat,
-		})
-		return
-	}
-	writeJSON(w, http.StatusCreated, monitorResponse(r, &m))
-}
-
-func (h *Handler) UpdateMonitor(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	var req monitorUpdateRequest
-	if err := h.readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	key := httputil.GetAPIKey(r.Context())
-	var inputErr error
-	m, err := h.store.UpdateMonitorWithRelations(r.Context(), id, func(current *storage.Monitor) (*storage.Monitor, storage.MonitorRelationChanges, error) {
-		candidate := storage.Monitor(req.monitorAlias)
-		candidate.ID = id
-		if !req.agentIDsSet {
-			candidate.AgentIDs = current.AgentIDs
-		}
-		if !req.agentEnabledSet {
-			candidate.AgentEnabled = current.AgentEnabled && (!req.agentIDsSet || len(candidate.AgentIDs) > 0)
-		}
-		if req.Enabled != nil {
-			candidate.Enabled = *req.Enabled
-		}
-		changes, err := httputil.PrepareMonitorRelations(key, &candidate, current, req.fields)
-		if err == nil && candidate.Type == current.Type {
-			clear := secretClearSet(req.ClearSecrets)
-			err = redact.MergeMonitorEdit(&candidate, current, redact.MonitorSecretKeys[candidate.Type], clear, key != nil && key.SuperAdmin)
-		}
-		if err == nil {
-			err = validate.ValidateMonitor(&candidate)
-		}
-		if err == nil {
-			err = validate.ValidateMonitorSLAChange(&candidate, current)
-		}
-		inputErr = err
-		return &candidate, changes, err
-	}, httputil.MonitorAccess(r.Context(), "monitors.update")...)
-	if err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		if inputErr != nil {
-			status := http.StatusBadRequest
-			if errors.Is(inputErr, httputil.ErrMonitorRelationForbidden) {
-				status = http.StatusForbidden
-			}
-			writeError(w, status, inputErr.Error())
-			return
-		}
-		h.logger.Error("update monitor", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to update monitor")
-		return
-	}
-	checker.ClearOAuth2TokenCache(m.ID)
-
-	h.audit(r, "update", "monitor", m.ID, "")
-
-	if h.pipeline != nil {
-		h.pipeline.ReloadMonitors()
-	}
-
-	writeJSON(w, http.StatusOK, monitorResponse(r, m))
-}
-
-func (h *Handler) DeleteMonitor(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if err := h.store.DeleteMonitor(r.Context(), id, httputil.MonitorAccess(r.Context(), "monitors.delete")...); err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		h.logger.Error("delete monitor", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to delete monitor")
-		return
-	}
-
-	h.audit(r, "delete", "monitor", id, "")
-
-	if h.pipeline != nil {
-		h.pipeline.ReloadMonitors()
-	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
-}
-
-func (h *Handler) PauseMonitor(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := h.store.SetMonitorEnabled(r.Context(), id, false, httputil.MonitorAccess(r.Context(), "monitors.pause")...); err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		h.logger.Error("pause monitor", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to pause monitor")
-		return
-	}
-	h.audit(r, "pause", "monitor", id, "")
-	if h.pipeline != nil {
-		h.pipeline.ReloadMonitors()
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "paused"})
-}
-
-func (h *Handler) ResumeMonitor(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := h.store.SetMonitorEnabled(r.Context(), id, true, httputil.MonitorAccess(r.Context(), "monitors.resume")...); err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		h.logger.Error("resume monitor", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to resume monitor")
-		return
-	}
-	h.audit(r, "resume", "monitor", id, "")
-	if h.pipeline != nil {
-		h.pipeline.ReloadMonitors()
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "resumed"})
-}
-
-func (h *Handler) ListChecks(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	mon, ok := h.requireMonitor(w, r, id, "monitors.read")
-	if !ok {
-		return
-	}
-	access, diagnostics := httputil.DiagnosticReadAccess(r.Context(), "monitors.read", mon.ID, mon.GroupID)
-	p := httputil.ParsePagination(r)
-	readChecks := h.store.ListCheckSummaries
-	if diagnostics {
-		readChecks = h.store.ListCheckResults
-	}
-	result, err := readChecks(r.Context(), id, p, access...)
-	if err == nil {
-		result, err = httputil.CheckResultsResponse(r.Context(), result, diagnostics)
-	}
-	if err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		h.logger.Error("list checks", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to list checks")
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
-}
-
-func (h *Handler) ListChanges(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	mon, ok := h.requireMonitor(w, r, id, "monitors.read")
-	if !ok {
-		return
-	}
-	access, diagnostics := httputil.DiagnosticReadAccess(r.Context(), "monitors.read", mon.ID, mon.GroupID)
-	p := httputil.ParsePagination(r)
-	readChanges := h.store.ListContentChangeSummaries
-	if diagnostics {
-		readChanges = h.store.ListContentChanges
-	}
-	result, err := readChanges(r.Context(), id, p, access...)
-	if err == nil {
-		result, err = httputil.ContentChangesResponse(result, diagnostics)
-	}
-	if err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		h.logger.Error("list changes", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to list changes")
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
+	writeCreatedMonitor(w, r, &m, heartbeat)
 }
 
 func (h *Handler) CloneMonitor(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	clone, heartbeat, err := h.app.Monitors.Clone(r.Context(), actor(r), id)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		h.fail(w, r, err)
 		return
 	}
-
-	ctx := r.Context()
-	seed, err := httputil.MonitorCreateOptions(&storage.Monitor{Type: "heartbeat"})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to prepare monitor clone")
-		return
-	}
-	var inputErr error
-	clone, heartbeat, err := h.store.CloneMonitorWithRelations(ctx, id, func(source *storage.Monitor) (*storage.Monitor, storage.MonitorCreateOptions, error) {
-		clone, options, err := httputil.PrepareMonitorClone(httputil.GetAPIKey(ctx), source, seed.Heartbeat.Token)
-		inputErr = err
-		return clone, options, err
-	}, httputil.MonitorAccess(ctx, "monitors.read", "monitors.clone"), httputil.MonitorAccess(ctx, "monitors.clone"))
-	if err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		if inputErr != nil {
-			status := http.StatusBadRequest
-			if errors.Is(inputErr, httputil.ErrMonitorRelationForbidden) {
-				status = http.StatusForbidden
-			}
-			writeError(w, status, inputErr.Error())
-			return
-		}
-		h.logger.Error("clone monitor", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to clone monitor")
-		return
-	}
-
-	h.audit(r, "clone", "monitor", clone.ID, fmt.Sprintf("from=%d", id))
-
-	if h.pipeline != nil {
-		h.pipeline.ReloadMonitors()
-	}
-
-	if heartbeat != nil {
-		writeJSON(w, http.StatusCreated, map[string]any{"monitor": monitorResponse(r, clone), "heartbeat": heartbeat})
-		return
-	}
-	writeJSON(w, http.StatusCreated, monitorResponse(r, clone))
+	writeCreatedMonitor(w, r, clone, heartbeat)
 }
 
-type bulkRequest struct {
-	Action  string  `json:"action"`
-	IDs     []int64 `json:"ids"`
-	GroupID *int64  `json:"group_id,omitempty"`
+func (h *Handler) UpdateMonitor(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var req monitorUpdateRequest
+	if !h.decode(w, r, &req) {
+		return
+	}
+	m, err := h.app.Monitors.Update(r.Context(), actor(r), id, req.update())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, monitorResponse(r, m))
+}
+
+func (h *Handler) DeleteMonitor(w http.ResponseWriter, r *http.Request) {
+	h.monitorAction(w, r, "deleted", h.app.Monitors.Delete)
+}
+
+func (h *Handler) PauseMonitor(w http.ResponseWriter, r *http.Request) {
+	h.monitorAction(w, r, "paused", h.app.Monitors.Pause)
+}
+
+func (h *Handler) ResumeMonitor(w http.ResponseWriter, r *http.Request) {
+	h.monitorAction(w, r, "resumed", h.app.Monitors.Resume)
+}
+
+func (h *Handler) monitorAction(w http.ResponseWriter, r *http.Request, status string, action func(context.Context, app.Actor, int64) error) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if err := action(r.Context(), actor(r), id); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeStatus(w, status)
+}
+
+func (h *Handler) SetManualStatus(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Status  string `json:"status"`
+		Message string `json:"message"`
+	}
+	if !h.decode(w, r, &req) {
+		return
+	}
+	if err := h.app.Monitors.SetStatus(r.Context(), actor(r), id, req.Status, req.Message); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeStatus(w, req.Status)
 }
 
 func (h *Handler) BulkMonitors(w http.ResponseWriter, r *http.Request) {
-	var req bulkRequest
-	if err := h.readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	var req struct {
+		Action  string  `json:"action"`
+		IDs     []int64 `json:"ids"`
+		GroupID *int64  `json:"group_id,omitempty"`
+	}
+	if !h.decode(w, r, &req) {
 		return
 	}
-	scopes := httputil.MonitorBulkPermissions(req.Action)
-	if scopes == nil {
-		writeError(w, http.StatusBadRequest, "action must be one of: pause, resume, delete, set_group")
-		return
-	}
-	if !httputil.GetAPIKey(r.Context()).HasAllCapabilities(scopes...) {
-		writeError(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	if len(req.IDs) == 0 {
-		writeError(w, http.StatusBadRequest, "ids is required")
-		return
-	}
-	if len(req.IDs) > 500 {
-		writeError(w, http.StatusBadRequest, "max 500 monitors per request")
-		return
-	}
-	seen := make(map[int64]bool, len(req.IDs))
-	for _, id := range req.IDs {
-		if id <= 0 || seen[id] {
-			writeError(w, http.StatusBadRequest, "ids must contain unique positive monitor IDs")
-			return
-		}
-		seen[id] = true
-	}
-	if req.Action == "set_group" && req.GroupID != nil && *req.GroupID <= 0 {
-		writeError(w, http.StatusBadRequest, "group_id must be positive or null")
-		return
-	}
-
-	ctx := r.Context()
-	var affected int64
-	var err error
-
-	switch req.Action {
-	case "pause":
-		affected, err = h.store.BulkSetMonitorsEnabled(ctx, req.IDs, false, httputil.MonitorAccess(ctx, "monitors.pause")...)
-	case "resume":
-		affected, err = h.store.BulkSetMonitorsEnabled(ctx, req.IDs, true, httputil.MonitorAccess(ctx, "monitors.resume")...)
-	case "delete":
-		affected, err = h.store.BulkDeleteMonitors(ctx, req.IDs, httputil.MonitorAccess(ctx, "monitors.delete")...)
-	case "set_group":
-		affected, err = h.store.BulkSetMonitorGroup(ctx, req.IDs, req.GroupID, httputil.MonitorAccess(ctx, "monitors.update", "monitors.assign")...)
-	}
-
+	affected, err := h.app.Monitors.Bulk(r.Context(), actor(r), app.MonitorBulk{Action: req.Action, IDs: req.IDs, GroupID: req.GroupID})
 	if err != nil {
-		if monitorMutationError(w, err) {
-			return
-		}
-		h.logger.Error("bulk monitors", "action", req.Action, "error", err)
-		writeError(w, http.StatusInternalServerError, "bulk operation failed")
+		h.fail(w, r, err)
 		return
 	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": req.Action, "affected": affected})
+}
 
-	h.audit(r, "bulk_"+req.Action, "monitor", 0, fmt.Sprintf("ids=%v", req.IDs))
-
-	if h.pipeline != nil {
-		h.pipeline.ReloadMonitors()
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":   req.Action,
-		"affected": affected,
+func (h *Handler) ListChecks(w http.ResponseWriter, r *http.Request) {
+	h.listMonitorHistory(w, r, "failed to list checks", func(ctx context.Context, id int64, page storage.Pagination, access []storage.MonitorAccess, diagnostics bool) (*storage.PaginatedResult, error) {
+		read := h.store.ListCheckSummaries
+		if diagnostics {
+			read = h.store.ListCheckResults
+		}
+		result, err := read(ctx, id, page, access...)
+		if err != nil {
+			return nil, err
+		}
+		return httputil.CheckResultsResponse(ctx, result, diagnostics)
 	})
 }
 
-func applyMonitorDefaults(m *storage.Monitor, cfg config.MonitorConfig) {
-	if m.Interval == 0 {
-		m.Interval = int(cfg.DefaultInterval.Seconds())
+func (h *Handler) ListChanges(w http.ResponseWriter, r *http.Request) {
+	h.listMonitorHistory(w, r, "failed to list changes", func(ctx context.Context, id int64, page storage.Pagination, access []storage.MonitorAccess, diagnostics bool) (*storage.PaginatedResult, error) {
+		read := h.store.ListContentChangeSummaries
+		if diagnostics {
+			read = h.store.ListContentChanges
+		}
+		result, err := read(ctx, id, page, access...)
+		if err != nil {
+			return nil, err
+		}
+		return httputil.ContentChangesResponse(result, diagnostics)
+	})
+}
+
+type monitorHistoryReader func(ctx context.Context, id int64, page storage.Pagination, access []storage.MonitorAccess, diagnostics bool) (*storage.PaginatedResult, error)
+
+func (h *Handler) listMonitorHistory(w http.ResponseWriter, r *http.Request, failure string, read monitorHistoryReader) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
 	}
-	if m.Timeout == 0 {
-		m.Timeout = int(cfg.DefaultTimeout.Seconds())
+	q := httputil.NewQuery(r)
+	page := q.Pagination()
+	if err := q.Err(); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	if m.FailureThreshold == 0 {
-		m.FailureThreshold = cfg.FailureThreshold
+	m, ok := h.requireMonitor(w, r, id, "monitors.read")
+	if !ok {
+		return
 	}
-	if m.SuccessThreshold == 0 {
-		m.SuccessThreshold = cfg.SuccessThreshold
+	access, diagnostics := httputil.DiagnosticReadAccess(r.Context(), "monitors.read", m.ID, m.GroupID)
+	result, err := read(r.Context(), id, page, access, diagnostics)
+	if err != nil {
+		h.fail(w, r, app.StoreError(err, monitorMissing, failure))
+		return
 	}
-	if m.Type == "heartbeat" && m.Target == "" {
-		m.Target = "heartbeat"
+	httputil.WriteJSON(w, http.StatusOK, result)
+}
+
+// requireMonitor is shared by monitor-owned read endpoints. Collection queries
+// and mutations also receive their own filters so authorization is applied to
+// counts and writes, not only to this preliminary lookup.
+func (h *Handler) requireMonitor(w http.ResponseWriter, r *http.Request, id int64, actions ...string) (*storage.Monitor, bool) {
+	m, err := h.store.GetMonitor(r.Context(), id, actor(r).MonitorAccess(actions...)...)
+	if err != nil {
+		h.fail(w, r, app.StoreError(err, monitorMissing, "failed to load monitor"))
+		return nil, false
 	}
-	if m.Type == "manual" && m.Target == "" {
-		m.Target = "manual"
+	return m, true
+}
+
+func writeCreatedMonitor(w http.ResponseWriter, r *http.Request, m *storage.Monitor, heartbeat *storage.Heartbeat) {
+	response := monitorResponse(r, m)
+	if heartbeat != nil {
+		response = map[string]any{"monitor": response, "heartbeat": heartbeat}
 	}
+	httputil.WriteJSON(w, http.StatusCreated, response)
+}
+
+// monitorResponse does not turn a write-only grant into a read grant.
+func monitorResponse(r *http.Request, m *storage.Monitor) any {
+	if !actor(r).Key.AllowsMonitor("monitors.read", m.ID, m.GroupID) {
+		return map[string]int64{"id": m.ID}
+	}
+	return monitorReadResponse(r, m)
+}
+
+func monitorReadResponse(r *http.Request, m *storage.Monitor) *storage.Monitor {
+	response := httputil.MonitorReadResponse(r.Context(), m)
+	if response != nil && !actor(r).Can("tags.read") {
+		response.MonitorTags = make([]storage.MonitorTag, len(m.MonitorTags))
+		for i, tag := range m.MonitorTags {
+			response.MonitorTags[i].TagID = tag.TagID
+		}
+	}
+	return response
 }

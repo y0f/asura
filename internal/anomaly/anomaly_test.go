@@ -31,16 +31,3 @@ func TestIsAnomaly(t *testing.T) {
 		})
 	}
 }
-
-func TestValidSensitivity(t *testing.T) {
-	for _, s := range []string{"off", "low", "medium", "high"} {
-		if !ValidSensitivity(s) {
-			t.Fatalf("expected %q to be valid", s)
-		}
-	}
-	for _, s := range []string{"", "invalid", "extreme"} {
-		if ValidSensitivity(s) {
-			t.Fatalf("expected %q to be invalid", s)
-		}
-	}
-}

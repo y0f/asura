@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
 	"math/rand"
@@ -14,8 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type MQTTChecker struct {
@@ -28,24 +26,19 @@ func (c *MQTTChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 	if len(monitor.Settings) > 1<<20 {
 		return &Result{Status: "down", Message: "MQTT settings exceed 1 MiB"}, nil
 	}
-	var settings model.MQTTSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.MQTTSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 	if err := model.ValidateMQTTSettings(settings); err != nil {
 		return &Result{Status: "down", Message: err.Error()}, nil
 	}
 
-	target := monitor.Target
-	if _, _, err := net.SplitHostPort(target); err != nil {
-		if settings.UseTLS {
-			target += ":8883"
-		} else {
-			target += ":1883"
-		}
+	port := "1883"
+	if settings.UseTLS {
+		port = "8883"
 	}
+	target := withDefaultPort(monitor.Target, port)
 
 	clientID := settings.ClientID
 	if clientID == "" {
@@ -53,12 +46,7 @@ func (c *MQTTChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 	}
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
-	baseDial := (&net.Dialer{Timeout: timeout, Control: safenet.MaybeDialControl(c.AllowPrivate)}).DialContext
-
-	dialFn := baseDial
-	if socks := ProxyDialer(monitor.ProxyURL, baseDial, c.AllowPrivate); socks != nil {
-		dialFn = socks
-	}
+	dialFn := monitorDialer(monitor, c.AllowPrivate)
 
 	start := time.Now()
 	conn, err := dialFn(ctx, "tcp", target)
@@ -102,7 +90,8 @@ func (c *MQTTChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 		}
 	}
 
-	conn.Write([]byte{0xe0, 0x00})
+	// The check has its answer; a lost DISCONNECT changes nothing.
+	_, _ = conn.Write([]byte{0xe0, 0x00})
 
 	return &Result{
 		Status:       "up",
@@ -126,7 +115,7 @@ func mqttHandshake(conn net.Conn, clientID string, settings model.MQTTSettings) 
 	}
 
 	connackBuf := make([]byte, 4)
-	if _, err := readFull(conn, connackBuf); err != nil {
+	if _, err := io.ReadFull(conn, connackBuf); err != nil {
 		return fmt.Errorf("MQTT CONNACK read failed: %w", err)
 	}
 
@@ -264,18 +253,6 @@ func mqttTopicMatches(filter, topic string) bool {
 		}
 		filter, topic = remainingFilter, remainingTopic
 	}
-}
-
-func readFull(conn net.Conn, buf []byte) (int, error) {
-	total := 0
-	for total < len(buf) {
-		n, err := conn.Read(buf[total:])
-		total += n
-		if err != nil {
-			return total, err
-		}
-	}
-	return total, nil
 }
 
 func encodeMQTTString(s string) []byte {

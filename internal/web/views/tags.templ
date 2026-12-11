@@ -3,76 +3,58 @@ package views
 import (
 	"fmt"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type TagListParams struct {
 	LayoutParams
 	Tags []*storage.Tag
-}
-
-func tagAlpineData(basePath string) string {
-	return `{
-    showForm: false,
-    editId: 0,
-    name: '',
-    color: '#005bbf',
-    basePath: '` + JSEscapeString(basePath) + `',
-    get formAction() {
-        return this.editId ? this.basePath + '/tags/' + this.editId : this.basePath + '/tags';
-    },
-    resetForm() {
-        this.editId = 0;
-        this.name = '';
-        this.color = '#005bbf';
-    },
-    editTag(t) {
-        this.editId = t.id;
-        this.name = t.name;
-        this.color = t.color || '#005bbf';
-        this.showForm = true;
-    }
-}`
+	// Draft reopens the dialog with a rejected submission.
+	Draft     *storage.Tag
+	Rejection Rejection
 }
 
 templ TagListPage(p TagListParams) {
 	@Layout(p.LayoutParams) {
-		<div x-data={ tagAlpineData(p.BasePath) }>
+		<div
+			x-data="tagEditor"
+			data-action={ p.BasePath + "/tags" }
+			class="stack"
+			if p.Draft != nil {
+				data-draft={ ToJSON(p.Draft) }
+			}
+		>
 			@PageHeader(PageHeaderParams{Title: "Tags", Subtitle: "Labels for filtering monitors, optionally with a value such as env=prod."}) {
 				if p.Can("tags.create") {
-					@ToolbarNewButtonClick("resetForm(); showForm = true", "New tag")
+					@ToolbarNewButtonClick("create()", "New tag")
 				}
 			}
 			if len(p.Tags) > 0 {
-				<div class="panel overflow-x-auto">
-					<table class="w-full">
+				<div class="panel">
+					<table class="data-table">
 						<thead>
-							<tr class="border-b border-line">
-								<th class="th">Name</th>
-								<th class="th">Colour</th>
-								<th class="th w-px"><span class="sr-only">Actions</span></th>
+							<tr>
+								<th scope="col">Name</th>
+								<th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
 							</tr>
 						</thead>
-						<tbody class="divide-y divide-line">
+						<tbody>
 							for _, t := range p.Tags {
 								<tr>
-									<td class="px-4 py-3">
-										<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors?tag=%d", p.BasePath, t.ID)) } class="inline-flex items-center gap-2 text-sm text-white font-medium hover:underline">
-											<span class={ "dot", TagTone(t.Color) }></span>
+									<td>
+										<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors?tag=%d", p.BasePath, t.ID)) } class="row-title tag-link">
+											@tagDot(t.Color)
 											{ t.Name }
 										</a>
 									</td>
-									<td class="px-4 py-3 text-sm text-muted font-mono">{ t.Color }</td>
-									<td class="px-4 py-3">
+									<td>
 										if p.Can("tags.update") || p.Can("tags.delete") {
-											<div class="flex items-center justify-end gap-0.5">
+											<div class="row-actions">
 												if p.Can("tags.update") {
-													<button type="button" @click={ fmt.Sprintf("editTag(%s)", ToJSON(t)) } class="row-action" title="Edit" aria-label={ "Edit " + t.Name }>
-														@iconEdit()
-													</button>
+													@EditIconButton(t.Name, ToJSON(t))
 												}
 												if p.Can("tags.delete") {
-													@DeleteButton(fmt.Sprintf("%s/tags/%d/delete", p.BasePath, t.ID), "Delete this tag? It will be removed from all monitors.")
+													@DeleteButton(t.Name, fmt.Sprintf("%s/tags/%d/delete", p.BasePath, t.ID), "It is removed from every monitor.")
 												}
 											</div>
 										}
@@ -82,35 +64,33 @@ templ TagListPage(p TagListParams) {
 						</tbody>
 					</table>
 				</div>
-			} else if p.Can("tags.create") {
-				@EmptyStateModal("No tags yet.", "resetForm(); showForm = true", "Create your first tag")
 			} else {
-				@EmptyState("No tags yet.", "", "")
+				@EmptyState("No tags yet.")
 			}
 			if p.Can("tags.create") || p.Can("tags.update") {
 				@FormModal("showForm", "max-w-md", "editId ? 'Edit tag' : 'New tag'") {
-					<form method="POST" :action="formAction" class="space-y-4">
-						<div>
-							<label class="form-label" for="tag-name">Name</label>
-							<input id="tag-name" type="text" name="name" x-model="name" required maxlength="50" placeholder="production" class="form-input"/>
-						</div>
-						<div>
-							<label class="form-label" for="tag-color">Colour</label>
-							<select id="tag-color" name="color" x-model="color" class="form-select">
-								<option value="#005bbf">Blue</option>
-								<option value="#808080">Gray</option>
-								<template x-if="!['#005bbf', '#808080'].includes(color)">
-									<option :value="color" x-text="'Stored custom colour (' + color + ')'"></option>
-								</template>
-							</select>
-						</div>
-						<div class="flex items-center gap-2 pt-1">
+					<form method="POST" :action="formAction()" class="fields">
+						@DialogError(p.Rejection)
+						@InputField("text", Field{ID: "tag-name", Name: "name", Label: "Name", Attrs: templ.Attributes{"x-model": "form.name", "required": true, "maxlength": "50", "placeholder": "production"}})
+						@SelectField(Field{ID: "tag-color", Name: "color", Label: "Colour", Width: "half", Attrs: templ.Attributes{"x-model": "form.color"}}) {
+							<option value="#005bbf">Blue</option>
+							<option value="#808080">Gray</option>
+							<template x-if="!['#005bbf', '#808080'].includes(form.color)">
+								<option :value="form.color" x-text="'Stored custom colour (' + form.color + ')'"></option>
+							</template>
+						}
+						@DialogActions() {
 							<button type="submit" class="btn-primary" x-text="editId ? 'Save changes' : 'Create tag'"></button>
-							<button type="button" @click="showForm = false" class="btn-secondary">Cancel</button>
-						</div>
+						}
 					</form>
 				}
 			}
 		</div>
 	}
+}
+
+// tagDot shows the colour a tag was given. The content security policy forbids
+// inline styles, so it is a shape with a fill.
+templ tagDot(color string) {
+	<svg class="dot" viewBox="0 0 8 8" fill={ color } aria-hidden="true"><circle cx="4" cy="4" r="4"></circle></svg>
 }

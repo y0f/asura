@@ -3,8 +3,8 @@ package httputil
 import (
 	"context"
 
-	"github.com/y0f/asura/v3/internal/redact"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/redact"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // IncidentReadResponse preserves incident data without exposing independently
@@ -18,7 +18,7 @@ func IncidentReadResponse(ctx context.Context, incident *storage.Incident) *stor
 	if !key.AllowsMonitor("incidents.read", incident.MonitorID, incident.MonitorGroupID) || !key.AllowsMonitor("diagnostics.read", incident.MonitorID, incident.MonitorGroupID) {
 		response.Cause = redact.IncidentCause()
 	}
-	if !GetAPIKey(ctx).AllowsMonitor("monitors.read", incident.MonitorID, incident.MonitorGroupID) {
+	if !key.AllowsMonitor("monitors.read", incident.MonitorID, incident.MonitorGroupID) {
 		response.MonitorName = ""
 	}
 	return &response

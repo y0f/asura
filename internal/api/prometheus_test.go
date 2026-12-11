@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type prometheusTestStore struct {
@@ -195,7 +194,7 @@ func TestPrometheusLabelEncodingCannotEscapeTheBudget(t *testing.T) {
 		b.tag(&storage.MonitorTag{Name: string([]byte{byte(i)})})
 		got := b.text.String()
 		if budget.err != nil || seen[got] || !regexp.MustCompile(`^,tag_[A-Za-z0-9_]+="true"$`).MatchString(got) {
-			t.Fatal(fmt.Sprintf("invalid/colliding byte encoding %d: %q", i, got))
+			t.Fatalf("invalid/colliding byte encoding %d: %q", i, got)
 		}
 		seen[got] = true
 	}

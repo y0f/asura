@@ -2,28 +2,24 @@ package web
 
 import (
 	"cmp"
-	"database/sql"
-	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
 func (h *Handler) StatusPages(w http.ResponseWriter, r *http.Request) {
 	pages, err := h.store.ListStatusPages(r.Context())
 	if err != nil {
-		h.logger.Error("web: list status pages", "error", err)
-		http.Error(w, "Failed to load status pages", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load status pages")
 		return
 	}
 
-	lp := h.newLayoutParams(r, "Status Pages", "status-pages")
+	lp := h.newLayoutParams(w, r, "Status pages", "status-pages")
 	h.renderComponent(w, r, views.StatusPageListPage(views.StatusPageListParams{
 		LayoutParams: lp,
 		Pages:        pages,
@@ -31,197 +27,194 @@ func (h *Handler) StatusPages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) StatusPageForm(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	var sp *storage.StatusPage
-	var pageMonitors []storage.StatusPageMonitor
-
-	idStr := r.PathValue("id")
-	if idStr != "" {
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			h.setError(w, "Invalid status page ID")
-			h.redirect(w, r, "/status-pages")
-			return
-		}
-		sp, err = h.store.GetStatusPage(ctx, id)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				h.setError(w, "Status page not found")
-				h.redirect(w, r, "/status-pages")
-				return
-			}
-			h.logger.Error("web: get status page", "error", err)
-			h.setError(w, "Failed to load status page")
-			h.redirect(w, r, "/status-pages")
-			return
-		}
-		pageMonitors, err = h.store.ListStatusPageMonitors(ctx, id)
-		if err != nil {
-			h.logger.Error("web: list status page monitors", "error", err)
-			http.Error(w, "Failed to load status page monitors", http.StatusInternalServerError)
+	var id int64
+	if r.PathValue("id") != "" {
+		var ok bool
+		if id, ok = h.pathID(w, r); !ok {
 			return
 		}
 	}
+	h.renderStatusPageForm(w, r, id, nil, views.Rejection{})
+}
 
-	allMonitors, err := h.store.ListMonitors(ctx, storage.MonitorListFilter{Access: httputil.MonitorAccess(ctx, "monitors.read")}, storage.Pagination{Page: 1, PerPage: 10000})
+// renderStatusPageForm shows the form for a page, or for a new one when id is
+// 0. A draft is a rejected submission, shown again with the reason.
+func (h *Handler) renderStatusPageForm(w http.ResponseWriter, r *http.Request, id int64, draft *app.StatusPageInput, rejected views.Rejection) {
+	var page *storage.StatusPage
+	var members []storage.StatusPageMonitor
+	if id > 0 {
+		var err error
+		if page, err = h.store.GetStatusPage(r.Context(), id); err != nil {
+			h.failRead(w, r, err, "failed to load status page")
+			return
+		}
+		if members, err = h.store.ListStatusPageMonitors(r.Context(), id); err != nil {
+			h.failRead(w, r, err, "failed to load status page monitors")
+			return
+		}
+	}
+	monitors, err := h.listMonitorChoices(r, "monitors.read")
 	if err != nil {
-		h.logger.Error("web: list monitors for status page form", "error", err)
-		http.Error(w, "Failed to load monitor choices", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load monitor choices")
 		return
 	}
-
-	var monitors []*storage.Monitor
-	if allMonitors != nil {
-		monitors, _ = allMonitors.Data.([]*storage.Monitor)
+	canManage := canManageMembers(actor(r), page, members, monitors)
+	if !canManage {
+		monitors, members = nil, nil
 	}
-	if monitors == nil {
-		monitors = []*storage.Monitor{}
-	}
-
-	visible := make(map[int64]bool, len(monitors))
-	key := httputil.GetAPIKey(r.Context())
-	for _, m := range monitors {
-		visible[m.ID] = sp == nil || !sp.ShowIncidents || (key != nil && key.AllowsMonitor("incidents.read", m.ID, m.GroupID))
-	}
-	canManageMonitors := true
-	for _, pm := range pageMonitors {
-		if !visible[pm.MonitorID] {
-			canManageMonitors = false
-			break
+	hasAnalytics := page != nil && page.AnalyticsScript != ""
+	if draft != nil {
+		page = draftStatusPage(page, draft)
+		if canManage && draft.Monitors != nil {
+			members = *draft.Monitors
 		}
 	}
-	if !canManageMonitors {
-		monitors = nil
-		pageMonitors = nil
+	assigned := make(map[int64]bool, len(members))
+	assignedData := make(map[int64]storage.StatusPageMonitor, len(members))
+	for _, member := range members {
+		assigned[member.MonitorID] = true
+		assignedData[member.MonitorID] = member
 	}
-	assignedSet := make(map[int64]bool, len(pageMonitors))
-	assignedData := make(map[int64]storage.StatusPageMonitor, len(pageMonitors))
-	for _, pm := range pageMonitors {
-		assignedSet[pm.MonitorID] = true
-		assignedData[pm.MonitorID] = pm
+	title := "New status page"
+	if id > 0 {
+		title = "Edit status page"
 	}
-
-	lp := h.newLayoutParams(r, "Status Page", "status-pages")
+	lp := h.newLayoutParams(w, r, title, "status-pages")
 	h.renderComponent(w, r, views.StatusPageFormPage(views.StatusPageFormParams{
 		LayoutParams:      lp,
-		StatusPage:        sp,
+		StatusPage:        page,
 		Monitors:          monitors,
-		Assigned:          assignedSet,
+		Assigned:          assigned,
 		AssignedData:      assignedData,
-		CanManageMonitors: canManageMonitors,
+		CanManageMonitors: canManage,
+		Rejection:         rejected,
+		HasAnalytics:      hasAnalytics,
 	}))
 }
 
+// draftStatusPage lays a submission over the saved page, or over a blank one.
+// It leaves the password out.
+func draftStatusPage(saved *storage.StatusPage, in *app.StatusPageInput) *storage.StatusPage {
+	var page storage.StatusPage
+	if saved != nil {
+		page = *saved
+	}
+	page.Title, page.Slug, page.Description = *in.Title, *in.Slug, *in.Description
+	page.Enabled, page.APIEnabled, page.ShowIncidents = *in.Enabled, *in.APIEnabled, *in.ShowIncidents
+	page.CustomCSS, page.CustomHeaderHTML = *in.CustomCSS, *in.CustomHeaderHTML
+	page.LogoURL, page.FaviconURL = *in.LogoURL, *in.FaviconURL
+	if in.SortOrder != nil {
+		page.SortOrder = *in.SortOrder
+	}
+	if in.AnalyticsScript != nil {
+		page.AnalyticsScript = *in.AnalyticsScript
+	}
+	return &page
+}
+
+// rejectStatusPage shows an invalid submission again, so that it can be
+// corrected.
+func (h *Handler) rejectStatusPage(w http.ResponseWriter, r *http.Request, id int64, in app.StatusPageInput, err error) {
+	if in.Title == nil || !h.correctable(r, "/status-pages", err) {
+		h.fail(w, r, err)
+		return
+	}
+	var blanked []string
+	if in.Password != nil && *in.Password != "" {
+		blanked = []string{"password"}
+	}
+	rejected := rejection(err).Reenter(blanked)
+	rejected.Removals = r.Form["clear_secrets"]
+	h.renderStatusPageForm(w, r, id, &in, rejected)
+}
+
+// canManageMembers requires access to every current member, because saving the
+// form replaces them all.
+func canManageMembers(actor app.Actor, page *storage.StatusPage, members []storage.StatusPageMonitor, readable []*storage.Monitor) bool {
+	visible := make(map[int64]bool, len(readable))
+	for _, m := range readable {
+		visible[m.ID] = page == nil || !page.ShowIncidents || actor.Key.AllowsMonitor("incidents.read", m.ID, m.GroupID)
+	}
+	for _, member := range members {
+		if !visible[member.MonitorID] {
+			return false
+		}
+	}
+	return true
+}
+
 func (h *Handler) StatusPageCreate(w http.ResponseWriter, r *http.Request) {
-	h.saveStatusPage(w, r, 0)
+	input, err := parseStatusPageForm(r)
+	if err == nil {
+		_, err = h.app.StatusPages.Create(r.Context(), actor(r), input)
+	}
+	if err != nil {
+		h.rejectStatusPage(w, r, 0, input, err)
+		return
+	}
+	h.done(w, r, "Status page created", "/status-pages")
 }
 
 func (h *Handler) StatusPageUpdate(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		http.Error(w, "Invalid status page ID", http.StatusBadRequest)
-		return
-	}
-	h.saveStatusPage(w, r, id)
-}
-
-func (h *Handler) saveStatusPage(w http.ResponseWriter, r *http.Request, id int64) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
 	input, err := parseStatusPageForm(r)
+	if err == nil {
+		_, err = h.app.StatusPages.Update(r.Context(), actor(r), id, input)
+	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		h.rejectStatusPage(w, r, id, input, err)
 		return
 	}
-	key := httputil.GetAPIKey(r.Context())
-	if err := input.PreparePassword(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	_, err = h.store.SaveStatusPage(r.Context(), id, func(current *storage.StatusPage) (*storage.StatusPage, *[]storage.StatusPageMonitor, error) {
-		return input.Apply(current, key != nil && key.SuperAdmin)
-	}, storage.StatusPageAccess{Monitors: httputil.MonitorAccess(r.Context(), "monitors.read"), Incidents: httputil.MonitorAccess(r.Context(), "incidents.read")})
-	if err != nil {
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			http.NotFound(w, r)
-		case errors.Is(err, storage.ErrStatusPageSlugConflict):
-			http.Error(w, err.Error(), http.StatusConflict)
-		case errors.Is(err, storage.ErrStatusPageMonitorAccess), errors.Is(err, storage.ErrStatusPageIncidentAccess), errors.Is(err, httputil.ErrStatusPageAnalytics):
-			http.Error(w, err.Error(), http.StatusForbidden)
-		case errors.Is(err, storage.ErrInvalidStatusPageMonitors), errors.Is(err, httputil.ErrInvalidStatusPage):
-			http.Error(w, err.Error(), http.StatusBadRequest)
-		default:
-			h.logger.Error("web: save status page", "error", err)
-			http.Error(w, "Failed to save status page", http.StatusInternalServerError)
-		}
-		return
-	}
-	if h.OnStatusPageChange != nil {
-		h.OnStatusPageChange()
-	}
-	if id == 0 {
-		h.setFlash(w, "Status page created")
-	} else {
-		h.setFlash(w, "Status page updated")
-	}
-	h.redirect(w, r, h.statusPageReturnPath(r))
+	h.done(w, r, "Status page updated", "/status-pages")
 }
 
-func parseStatusPageForm(r *http.Request) (httputil.StatusPageInput, error) {
+func (h *Handler) StatusPageDelete(w http.ResponseWriter, r *http.Request) {
+	h.remove(w, r, h.app.StatusPages.Delete, "Status page deleted", "/status-pages")
+}
+
+func parseStatusPageForm(r *http.Request) (app.StatusPageInput, error) {
+	if err := parseForm(r); err != nil {
+		return app.StatusPageInput{}, err
+	}
 	text := func(name string) *string { value := strings.TrimSpace(r.FormValue(name)); return &value }
-	flag := func(name string) *bool { value := r.FormValue(name) == "on"; return &value }
-	input := httputil.StatusPageInput{
+	flag := func(name string) *bool { value := formOn(r, name); return &value }
+	input := app.StatusPageInput{
 		Title: text("title"), Slug: text("slug"), Description: text("description"),
 		Enabled: flag("enabled"), APIEnabled: flag("api_enabled"), ShowIncidents: flag("show_incidents"),
 		CustomCSS: text("custom_css"), LogoURL: text("logo_url"), FaviconURL: text("favicon_url"), CustomHeaderHTML: text("custom_header_html"),
 	}
-	order := 0
-	if value := r.FormValue("sort_order"); value != "" {
-		var err error
-		order, err = strconv.Atoi(value)
-		if err != nil || order < 0 {
-			return input, fmt.Errorf("sort order must be a nonnegative number")
-		}
-	}
+	order, invalidOrder := formPosition(r, "sort_order")
 	input.SortOrder = &order
 	if _, present := r.Form["analytics_script"]; present {
 		input.AnalyticsScript = text("analytics_script")
 	}
 	if password := r.FormValue("password"); password != "" {
 		input.Password = &password
-	} else if r.FormValue("clear_password") == "on" {
+	} else if slices.Contains(r.Form["clear_secrets"], "password") {
 		empty := ""
 		input.Password = &empty
 	}
 	members, err := parseStatusPageMonitors(r)
 	input.Monitors = members
+	if invalidOrder != nil {
+		err = invalidOrder
+	}
 	return input, err
 }
 
-func (h *Handler) StatusPageDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		h.redirect(w, r, "/status-pages")
-		return
+func formPosition(r *http.Request, name string) (int, error) {
+	value := r.FormValue(name)
+	if value == "" {
+		return 0, nil
 	}
-	if err := h.store.DeleteStatusPage(r.Context(), id); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		h.logger.Error("web: delete status page", "error", err)
-		http.Error(w, "Failed to delete status page", http.StatusInternalServerError)
-		return
+	position, err := strconv.Atoi(value)
+	if err != nil || position < 0 {
+		return position, app.InvalidInput("position must be a whole number of at least 0")
 	}
-	if h.OnStatusPageChange != nil {
-		h.OnStatusPageChange()
-	}
-	h.setFlash(w, "Status page deleted")
-	h.redirect(w, r, h.statusPageReturnPath(r))
+	return position, nil
 }
 
 func parseStatusPageMonitors(r *http.Request) (*[]storage.StatusPageMonitor, error) {
@@ -233,19 +226,16 @@ func parseStatusPageMonitors(r *http.Request) (*[]storage.StatusPageMonitor, err
 		}
 		present = true
 		if len(vals) != 1 || vals[0] != "on" {
-			return nil, fmt.Errorf("invalid monitor selection")
+			return nil, app.InvalidInput("invalid monitor selection")
 		}
 		idStr := strings.TrimSuffix(strings.TrimPrefix(key, "monitor_"), "_enabled")
 		id, err := strconv.ParseInt(idStr, 10, 64)
 		if err != nil || id <= 0 {
-			return nil, fmt.Errorf("invalid monitor selection")
+			return nil, app.InvalidInput("invalid monitor selection")
 		}
-		order := 0
-		if value := r.FormValue("monitor_" + idStr + "_sort"); value != "" {
-			order, err = strconv.Atoi(value)
-			if err != nil || order < 0 {
-				return nil, fmt.Errorf("monitor sort order must be a nonnegative number")
-			}
+		order, err := formPosition(r, "monitor_"+idStr+"_sort")
+		if err != nil {
+			return nil, app.InvalidInput("monitor " + app.AsError(err).Message)
 		}
 		result = append(result, storage.StatusPageMonitor{MonitorID: id, SortOrder: order, GroupName: strings.TrimSpace(r.FormValue("monitor_" + idStr + "_group"))})
 	}
@@ -254,13 +244,4 @@ func parseStatusPageMonitors(r *http.Request) (*[]storage.StatusPageMonitor, err
 	}
 	slices.SortFunc(result, func(a, b storage.StatusPageMonitor) int { return cmp.Compare(a.MonitorID, b.MonitorID) })
 	return &result, nil
-}
-
-func (h *Handler) statusPageReturnPath(r *http.Request) string {
-	lp := h.newLayoutParams(r, "", "")
-	if lp.Can("status_pages.read") {
-		return "/status-pages"
-	}
-	lp.BasePath = ""
-	return lp.HomePath()
 }

@@ -2,10 +2,14 @@ package checker
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"sync"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 // Result holds the outcome of a protocol check.
@@ -28,6 +32,40 @@ type Checker interface {
 	Type() string
 	// Check performs the health check.
 	Check(ctx context.Context, monitor *model.Monitor) (*Result, error)
+}
+
+var errInternal = errors.New("the check failed because of an internal error")
+
+// Run performs a check. A defect in c, such as a panic on a malformed reply,
+// fails that one check instead of taking down the process.
+func Run(ctx context.Context, c Checker, monitor *model.Monitor, logger *slog.Logger) (result *Result, err error) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			logger.Error("checker panicked", "type", monitor.Type, "monitor_id", monitor.ID,
+				"panic", cause, "stack", string(debug.Stack()))
+			result, err = nil, errInternal
+		}
+	}()
+	result, err = c.Check(ctx, monitor)
+	if result == nil && err == nil {
+		return nil, errInternal
+	}
+	return result, err
+}
+
+// decodeSettings reads a monitor's protocol settings; a monitor without any
+// uses the zero value.
+func decodeSettings[T any](monitor *model.Monitor) (T, error) {
+	var settings T
+	if len(monitor.Settings) == 0 {
+		return settings, nil
+	}
+	err := json.Unmarshal(monitor.Settings, &settings)
+	return settings, err
+}
+
+func invalidSettings(err error) *Result {
+	return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}
 }
 
 // Registry holds all registered checkers by type.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -15,6 +16,9 @@ type Options struct {
 	DSN           string
 	MaxReadConns  int
 	EncryptionKey string
+	// NotifySubscribers queues incident messages to status page subscribers.
+	NotifySubscribers bool
+	Logger            *slog.Logger
 	// RuntimeOwner is set by the server, not by offline account-maintenance
 	// commands. PostgreSQL then requires exclusive runtime ownership.
 	RuntimeOwner bool
@@ -31,27 +35,31 @@ var (
 )
 
 type initializableStore interface {
-	Store
+	EnsureKDFSalt(context.Context) ([]byte, error)
 	SetEncryptor(*Encryptor)
+	VerifyEncryptionKey(context.Context) error
 	FinalizeLegacyAgentAssignments(context.Context) error
+	SyncHeartbeatGraces(context.Context) error
+	CleanReferences(context.Context) error
 	FinalizeRequestLogPrivacy(context.Context) error
+	Close() error
 }
 
 // An optional build registers its opener during package initialization. Keeping
 // this nil in the default build avoids linking a second database driver.
-var postgresOpener func(context.Context, Options) (initializableStore, error)
+var postgresOpener func(context.Context, Options) (*SQLStore, error)
 
 // Open returns a fully initialized store. No caller may start readers or
 // workers before encryption and the legacy assignment migration are ready.
 // An omitted driver preserves the existing SQLite configuration contract.
-func Open(ctx context.Context, options Options) (Store, error) {
+func Open(ctx context.Context, options Options) (*SQLStore, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if options.MaxReadConns <= 0 {
 		return nil, errors.New("database.max_read_conns must be positive")
 	}
-	var store initializableStore
+	var store *SQLStore
 	var err error
 	switch options.Driver {
 	case "", "sqlite":
@@ -76,34 +84,51 @@ func Open(ctx context.Context, options Options) (Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return initializeStore(ctx, store, options.EncryptionKey)
+	store.logger = options.Logger
+	store.notifySubscribers = options.NotifySubscribers
+	if err := initializeStore(ctx, store, options); err != nil {
+		return nil, err
+	}
+	return store, nil
 }
 
-func initializeStore(ctx context.Context, store initializableStore, key string) (_ Store, err error) {
+func initializeStore(ctx context.Context, store initializableStore, options Options) (err error) {
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, store.Close())
 		}
 	}()
 	if err = ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
-	if key != "" {
+	if key := options.EncryptionKey; key != "" {
 		salt, saltErr := store.EnsureKDFSalt(ctx)
 		if saltErr != nil {
-			return nil, fmt.Errorf("load encryption salt: %w", saltErr)
+			return fmt.Errorf("load encryption salt: %w", saltErr)
 		}
 		enc, encryptionErr := NewEncryptor(key, salt)
 		if encryptionErr != nil {
-			return nil, fmt.Errorf("initialize encryption: %w", encryptionErr)
+			return fmt.Errorf("initialize encryption: %w", encryptionErr)
 		}
 		store.SetEncryptor(enc)
 	}
+	if err = store.VerifyEncryptionKey(ctx); err != nil {
+		return err
+	}
 	if err = store.FinalizeLegacyAgentAssignments(ctx); err != nil {
-		return nil, fmt.Errorf("finalize legacy agent assignments: %w", err)
+		return fmt.Errorf("finalize legacy agent assignments: %w", err)
+	}
+	if err = store.SyncHeartbeatGraces(ctx); err != nil {
+		return fmt.Errorf("update heartbeat grace periods: %w", err)
+	}
+	// Only the server may: an offline command can run beside a live one.
+	if options.RuntimeOwner {
+		if err = store.CleanReferences(ctx); err != nil {
+			return fmt.Errorf("remove references to deleted objects: %w", err)
+		}
 	}
 	if err = store.FinalizeRequestLogPrivacy(ctx); err != nil {
-		return nil, fmt.Errorf("sanitize legacy request history: %w", err)
+		return fmt.Errorf("sanitize legacy request history: %w", err)
 	}
-	return store, nil
+	return nil
 }

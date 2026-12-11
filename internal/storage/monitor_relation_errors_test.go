@@ -47,9 +47,7 @@ func TestMonitorRelationErrorsPreserveRollbackAndClassification(t *testing.T) {
 	}
 	t.Run("non-FK failure remains distinct", func(t *testing.T) {
 		s := testStore(t)
-		if _, err := s.writeDB.Exec("CREATE TRIGGER reject_fixture BEFORE INSERT ON monitors BEGIN SELECT RAISE(ABORT,'fixture failure'); END"); err != nil {
-			t.Fatal(err)
-		}
+		rejectWrites(t, s, "BEFORE INSERT", "monitors", "")
 		err := s.CreateMonitor(ctx, relationErrorMonitor())
 		if err == nil || errors.Is(err, ErrInvalidMonitorRelation) {
 			t.Fatalf("non-FK error misclassified: %v", err)
@@ -132,10 +130,10 @@ func TestGroupDeletionCannotRaceMonitorAdmission(t *testing.T) {
 		var wg sync.WaitGroup
 		var createErr, deleteErr error
 		wg.Go(func() { <-start; createErr = s.CreateMonitor(ctx, m) })
-		wg.Go(func() { <-start; deleteErr = s.DeleteMonitorGroup(ctx, group.ID) })
+		wg.Go(func() { <-start; deleteErr = s.DeleteEmptyMonitorGroup(ctx, group.ID) })
 		close(start)
 		wg.Wait()
-		if deleteErr != nil || createErr != nil && !errors.Is(createErr, ErrInvalidMonitorRelation) {
+		if (deleteErr != nil && !errors.Is(deleteErr, ErrGroupNotEmpty)) || (createErr != nil && !errors.Is(createErr, ErrInvalidMonitorRelation)) {
 			t.Fatalf("unexpected race result: create=%v delete=%v", createErr, deleteErr)
 		}
 		var orphanCount int

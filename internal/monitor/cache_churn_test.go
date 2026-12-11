@@ -5,16 +5,16 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func assertMonitorCaches(t *testing.T, p *Pipeline, id int64, present bool) {
 	t.Helper()
 	for name, cache := range map[string]*sync.Map{
 		"resend": &p.lastNotified, "SLA": &p.slaStates, "sources": &p.sources,
-		"ordering": &p.sourceCheckedAt, "revision": &p.sourceRevision, "incident": &p.incidentOpen,
+		"ordering": &p.sourceCheckedAt, "revision": &p.sourceRevision, "since": &p.sourceInherited, "incident": &p.incidentOpen,
 	} {
 		if _, ok := cache.Load(id); ok != present {
 			t.Errorf("monitor %d %s cache present=%v, want %v", id, name, ok, present)

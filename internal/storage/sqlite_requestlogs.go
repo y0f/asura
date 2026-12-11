@@ -7,10 +7,10 @@ import (
 	"math"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/logsafe"
+	"github.com/y0f/asura/v4/internal/logsafe"
 )
 
-func (s *SQLiteStore) InsertRequestLogBatch(ctx context.Context, logs []*RequestLog) error {
+func (s *SQLStore) InsertRequestLogBatch(ctx context.Context, logs []*RequestLog) error {
 	if len(logs) == 0 {
 		return nil
 	}
@@ -35,9 +35,9 @@ func (s *SQLiteStore) InsertRequestLogBatch(ctx context.Context, logs []*Request
 			monitorID = *l.MonitorID
 		}
 		_, err := stmt.ExecContext(ctx,
-			l.Method, logsafe.Path(l.Path), l.StatusCode, l.LatencyMs,
-			l.ClientIP, l.UserAgent, logsafe.Referer(l.Referer),
-			monitorID, l.RouteGroup, formatTime(l.CreatedAt))
+			cleanArgs([]any{l.Method, logsafe.Path(l.Path), l.StatusCode, l.LatencyMs,
+				l.ClientIP, l.UserAgent, logsafe.Referer(l.Referer),
+				monitorID, l.RouteGroup, formatTime(l.CreatedAt)})...)
 		if err != nil {
 			return fmt.Errorf("request log batch insert: %w", err)
 		}
@@ -46,7 +46,7 @@ func (s *SQLiteStore) InsertRequestLogBatch(ctx context.Context, logs []*Request
 	return tx.Commit()
 }
 
-func (s *SQLiteStore) buildRequestLogWhere(f RequestLogFilter) (string, []any) {
+func (s *SQLStore) buildRequestLogWhere(f RequestLogFilter) (string, []any) {
 	where := "1=1"
 	clause, args := monitorOwnerAccessSQL("monitor_id", f.Access)
 	where += clause
@@ -86,7 +86,7 @@ func (s *SQLiteStore) buildRequestLogWhere(f RequestLogFilter) (string, []any) {
 	return where, args
 }
 
-func (s *SQLiteStore) ListRequestLogs(ctx context.Context, f RequestLogFilter, p Pagination) (*PaginatedResult, error) {
+func (s *SQLStore) ListRequestLogs(ctx context.Context, f RequestLogFilter, p Pagination) (*PaginatedResult, error) {
 	where, args := s.buildRequestLogWhere(f)
 
 	var total int64
@@ -102,7 +102,7 @@ func (s *SQLiteStore) ListRequestLogs(ctx context.Context, f RequestLogFilter, p
 	args = append(args, p.PerPage, offset)
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT id, method, path, status_code, latency_ms, client_ip, user_agent, referer, monitor_id, route_group, created_at
-		 FROM request_logs WHERE `+where+` ORDER BY created_at DESC LIMIT ? OFFSET ?`, args...)
+		 FROM request_logs WHERE `+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func (s *SQLiteStore) ListRequestLogs(ctx context.Context, f RequestLogFilter, p
 	}, nil
 }
 
-func (s *SQLiteStore) ListTopClientIPs(ctx context.Context, from, to time.Time, limit int, access ...MonitorAccess) ([]string, error) {
+func (s *SQLStore) ListTopClientIPs(ctx context.Context, from, to time.Time, limit int, access ...MonitorAccess) ([]string, error) {
 	where, args := s.buildRequestLogWhere(RequestLogFilter{From: from, To: to, Access: access})
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT client_ip FROM request_logs
@@ -164,12 +164,13 @@ func (s *SQLiteStore) ListTopClientIPs(ctx context.Context, from, to time.Time, 
 	return ips, rows.Err()
 }
 
-func (s *SQLiteStore) GetRequestLogStats(ctx context.Context, from, to time.Time, access ...MonitorAccess) (*RequestLogStats, error) {
+func (s *SQLStore) GetRequestLogStats(ctx context.Context, from, to time.Time, access ...MonitorAccess) (*RequestLogStats, error) {
 	where, args := s.buildRequestLogWhere(RequestLogFilter{From: from, To: to, Access: access})
 
 	var stats RequestLogStats
+	// An event stream stays open, so its duration is not a latency.
 	err := s.readDB.QueryRowContext(ctx,
-		`SELECT COUNT(*), COUNT(DISTINCT client_ip), `+s.readDB.dialect.integer("COALESCE(AVG(latency_ms), 0)")+`
+		`SELECT COUNT(*), COUNT(DISTINCT client_ip), `+s.readDB.dialect.integer("COALESCE(AVG(CASE WHEN path NOT LIKE '%/events' THEN latency_ms END), 0)")+`
 		 FROM request_logs WHERE `+where, args...).Scan(&stats.TotalRequests, &stats.UniqueVisitors, &stats.AvgLatencyMs)
 	if err != nil {
 		return nil, err
@@ -226,45 +227,7 @@ func (s *SQLiteStore) GetRequestLogStats(ctx context.Context, from, to time.Time
 	return &stats, nil
 }
 
-func (s *SQLiteStore) RollupRequestLogs(ctx context.Context, date string) error {
-	d, err := time.Parse("2006-01-02", date)
-	if err != nil {
-		return fmt.Errorf("rollup: invalid date %q: %w", date, err)
-	}
-	nextDay := d.AddDate(0, 0, 1).Format("2006-01-02")
-
-	// The UNIQUE(date, route_group, monitor_id) key never matches rows whose
-	// monitor_id is NULL, so INSERT OR REPLACE would add duplicates. Replace the
-	// whole day atomically instead.
-	tx, err := s.writeDB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.ExecContext(ctx, "DELETE FROM request_log_rollups WHERE date=?", date); err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx,
-		`INSERT INTO request_log_rollups (date, route_group, monitor_id, requests, unique_visitors, avg_latency_ms)
-		 SELECT
-		   ? AS date,
-		   route_group,
-		   monitor_id,
-		   COUNT(*) AS requests,
-		   COUNT(DISTINCT client_ip) AS unique_visitors,
-		   `+s.readDB.dialect.integer("COALESCE(AVG(latency_ms), 0)")+` AS avg_latency_ms
-		 FROM request_logs
-		 WHERE created_at >= ? AND created_at < ?
-		 GROUP BY route_group, monitor_id`,
-		date, date+"T00:00:00Z", nextDay+"T00:00:00Z")
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func (s *SQLiteStore) PurgeOldRequestLogs(ctx context.Context, before time.Time) (int64, error) {
+func (s *SQLStore) PurgeOldRequestLogs(ctx context.Context, before time.Time) (int64, error) {
 	ts := formatTime(before)
 	res, err := s.writeDB.ExecContext(ctx, "DELETE FROM request_logs WHERE created_at < ?", ts)
 	if err != nil {

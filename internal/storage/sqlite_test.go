@@ -3,17 +3,26 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
-// Alternate backends reuse these behavior contracts in a serial integration
-// suite. The optional PostgreSQL test file scopes this hook to that suite only.
+// The optional PostgreSQL tests replace the store that testStore returns, so the
+// whole suite describes both backends. The package runs no parallel tests.
 var contractStoreFactory func(*testing.T) *SQLStore
 
-func testStore(t *testing.T) *SQLiteStore {
+// sqliteOnly skips tests of SQLite files, pragmas and triggers.
+func sqliteOnly(t *testing.T) {
+	t.Helper()
+	if contractStoreFactory != nil {
+		t.Skip("describes SQLite only")
+	}
+}
+
+func testStore(t *testing.T) *SQLStore {
 	t.Helper()
 	if contractStoreFactory != nil {
 		return contractStoreFactory(t)
@@ -171,16 +180,11 @@ func TestIncidents(t *testing.T) {
 	}
 
 	// Resolve
-	now := time.Now().UTC()
-	inc.Status = "resolved"
-	inc.ResolvedAt = &now
-	inc.ResolvedBy = "test"
-	err = store.UpdateIncident(ctx, inc)
-	if err != nil {
+	if _, err := store.TransitionIncident(ctx, inc.ID, IncidentTransition{Action: "resolve", Actor: "test"}); err != nil {
 		t.Fatal(err)
 	}
 
-	result, err := store.ListIncidents(ctx, 0, "", "", Pagination{Page: 1, PerPage: 10})
+	result, err := store.ListIncidentsFiltered(ctx, IncidentListFilter{}, Pagination{Page: 1, PerPage: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,43 +213,24 @@ func TestAnalytics(t *testing.T) {
 	from := time.Now().Add(-1 * time.Hour)
 	to := time.Now().Add(1 * time.Hour)
 
-	uptime, err := store.GetUptimePercent(ctx, m.ID, from, to)
+	metrics, err := store.GetMonitorMetricsSnapshot(ctx, m.ID, from, to)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if uptime != 90 {
-		t.Fatalf("expected 90%% uptime, got %f", uptime)
+	if metrics.UptimePercent == nil || *metrics.UptimePercent != 90 {
+		t.Fatalf("expected 90%% uptime, got %+v", metrics)
 	}
-
-	p50, p95, p99, err := store.GetResponseTimePercentiles(ctx, m.ID, from, to)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p50 == 0 || p95 == 0 || p99 == 0 {
-		t.Fatalf("expected non-zero percentiles: p50=%f p95=%f p99=%f", p50, p95, p99)
+	if r := metrics.Response; r.P50 == 0 || r.P95 == 0 || r.P99 == 0 {
+		t.Fatalf("expected non-zero percentiles: %+v", r)
 	}
 }
 
-func createTestHeartbeat(t *testing.T) (*SQLiteStore, context.Context, *Monitor) {
+func createTestHeartbeat(t *testing.T) (*SQLStore, context.Context, *Monitor) {
 	t.Helper()
 	store := testStore(t)
 	ctx := context.Background()
 	m := &Monitor{Name: "Cron Job", Type: "heartbeat", Target: "heartbeat", Interval: 300, Timeout: 10, Enabled: true, Tags: []string{}, FailureThreshold: 1, SuccessThreshold: 1}
-	if err := store.CreateMonitor(ctx, m); err != nil {
-		t.Fatal(err)
-	}
-	hb := &Heartbeat{
-		MonitorID: m.ID,
-		Token:     "abc123def456",
-		Grace:     60,
-		Status:    "pending",
-	}
-	if err := store.CreateHeartbeat(ctx, hb); err != nil {
-		t.Fatal(err)
-	}
-	if hb.ID == 0 {
-		t.Fatal("expected non-zero heartbeat ID")
-	}
+	createHeartbeatMonitor(t, store, m, &Heartbeat{Token: "abc123def456", Grace: 60, Status: "pending"})
 	return store, ctx, m
 }
 
@@ -287,72 +272,6 @@ func TestHeartbeatCRUD(t *testing.T) {
 			t.Fatal("expected last_ping_at to be set")
 		}
 	})
-
-	t.Run("UpdateStatus", func(t *testing.T) {
-		if err := store.UpdateHeartbeatStatus(ctx, m.ID, "down"); err != nil {
-			t.Fatal(err)
-		}
-		got, _ := store.GetHeartbeatByToken(ctx, "abc123def456")
-		if got.Status != "down" {
-			t.Fatalf("expected status down, got %s", got.Status)
-		}
-	})
-
-	t.Run("Delete", func(t *testing.T) {
-		if err := store.DeleteHeartbeat(ctx, m.ID); err != nil {
-			t.Fatal(err)
-		}
-		_, err := store.GetHeartbeatByToken(ctx, "abc123def456")
-		if err == nil {
-			t.Fatal("expected error after delete")
-		}
-	})
-}
-
-func TestIsMonitorOnStatusPage(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-
-	m := &Monitor{Name: "Test", Type: "http", Target: "https://example.com", Interval: 60, Timeout: 10, Enabled: true, Tags: []string{}, FailureThreshold: 3, SuccessThreshold: 1}
-	if err := store.CreateMonitor(ctx, m); err != nil {
-		t.Fatal(err)
-	}
-
-	// Not on any status page yet
-	visible, err := store.IsMonitorOnStatusPage(ctx, m.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if visible {
-		t.Fatal("expected not visible before assignment")
-	}
-
-	// Create an enabled status page and assign the monitor
-	sp := &StatusPage{Title: "Test Page", Slug: "test", Enabled: true}
-	if err := store.CreateStatusPage(ctx, sp); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetStatusPageMonitors(ctx, sp.ID, []StatusPageMonitor{{PageID: sp.ID, MonitorID: m.ID}}); err != nil {
-		t.Fatal(err)
-	}
-
-	visible, err = store.IsMonitorOnStatusPage(ctx, m.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !visible {
-		t.Fatal("expected visible after assignment to enabled page")
-	}
-
-	// Disable the page — monitor should no longer be visible
-	sp.Enabled = false
-	if err := store.UpdateStatusPage(ctx, sp); err != nil {
-		t.Fatal(err)
-	}
-	visible, _ = store.IsMonitorOnStatusPage(ctx, m.ID)
-	if visible {
-		t.Fatal("expected not visible when page disabled")
-	}
 }
 
 func TestSessionCRUD(t *testing.T) {
@@ -360,7 +279,6 @@ func TestSessionCRUD(t *testing.T) {
 	t.Run("GetNotFound", testSessionGetNotFound)
 	t.Run("Delete", testSessionDelete)
 	t.Run("DeleteExpired", testSessionDeleteExpired)
-	t.Run("DeleteByAPIKeyName", testSessionDeleteByAPIKeyName)
 	t.Run("DeleteExceptKeyNames", testSessionDeleteExceptKeyNames)
 	t.Run("DeleteExceptKeyNamesEmpty", testSessionDeleteExceptEmpty)
 	t.Run("KeyHashStored", testSessionKeyHashStored)
@@ -434,32 +352,6 @@ func testSessionDeleteExpired(t *testing.T) {
 	}
 	if got.TokenHash != "valid_token" {
 		t.Fatal("valid session should still exist")
-	}
-}
-
-func testSessionDeleteByAPIKeyName(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	store.CreateSession(ctx, &Session{TokenHash: "key1_sess1", APIKeyName: "key1", ExpiresAt: time.Now().Add(24 * time.Hour)})
-	store.CreateSession(ctx, &Session{TokenHash: "key1_sess2", APIKeyName: "key1", ExpiresAt: time.Now().Add(24 * time.Hour)})
-	store.CreateSession(ctx, &Session{TokenHash: "key2_sess1", APIKeyName: "key2", ExpiresAt: time.Now().Add(24 * time.Hour)})
-
-	deleted, err := store.DeleteSessionsByAPIKeyName(ctx, "key1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if deleted != 2 {
-		t.Fatalf("expected 2 deleted, got %d", deleted)
-	}
-	if _, err = store.GetSessionByTokenHash(ctx, "key1_sess1"); err == nil {
-		t.Fatal("expected key1 session to be deleted")
-	}
-	got, err := store.GetSessionByTokenHash(ctx, "key2_sess1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.APIKeyName != "key2" {
-		t.Fatal("key2 session should still exist")
 	}
 }
 
@@ -611,41 +503,6 @@ func TestRequestLogStats(t *testing.T) {
 	}
 }
 
-func TestRequestLogRollup(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-
-	date := "2025-01-15"
-	ts, _ := time.Parse("2006-01-02T15:04:05Z", date+"T12:00:00Z")
-	logs := []*RequestLog{
-		{Method: "GET", Path: "/", StatusCode: 200, LatencyMs: 10, ClientIP: "aaa", RouteGroup: "web", CreatedAt: ts},
-		{Method: "GET", Path: "/", StatusCode: 200, LatencyMs: 20, ClientIP: "bbb", RouteGroup: "web", CreatedAt: ts},
-		{Method: "GET", Path: "/api/v1/health", StatusCode: 200, LatencyMs: 5, ClientIP: "aaa", RouteGroup: "api", CreatedAt: ts},
-	}
-	if err := store.InsertRequestLogBatch(ctx, logs); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := store.RollupRequestLogs(ctx, date); err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify rollup data exists
-	var count int
-	err := store.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM request_log_rollups WHERE date=?", date).Scan(&count)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count < 1 {
-		t.Fatal("expected at least 1 rollup row")
-	}
-
-	// Running rollup again should not error (INSERT OR REPLACE)
-	if err := store.RollupRequestLogs(ctx, date); err != nil {
-		t.Fatal("second rollup should not error:", err)
-	}
-}
-
 func TestRequestLogPurge(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
@@ -766,6 +623,7 @@ func TestMigrationFromOldVersionFails(t *testing.T) {
 }
 
 func TestMigrationFreshDB(t *testing.T) {
+	sqliteOnly(t)
 	store := testStore(t)
 
 	var version int
@@ -870,6 +728,9 @@ func TestTOTPKeyCRUD(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error after deletion")
 		}
+		if err := store.DeleteTOTPKey(ctx, "admin"); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("deleted a key twice: %v", err)
+		}
 	})
 }
 
@@ -912,7 +773,7 @@ func testProxyLifecycle(t *testing.T) {
 	p.Name = "Updated Proxy"
 	p.Protocol = "socks5"
 	p.Port = 1080
-	if err := store.UpdateProxy(ctx, p); err != nil {
+	if err := replaceProxy(ctx, store, p); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = store.GetProxy(ctx, p.ID)
@@ -984,19 +845,19 @@ func TestTags(t *testing.T) {
 		t.Fatalf("expected 3 tags, got %d: %v", len(tags), tags)
 	}
 
-	got, err := store.GetTag(ctx, t1.ID)
+	got, err := findTag(ctx, store, t1.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Name != "web" || got.Color != "#ff0000" {
-		t.Errorf("GetTag: got %+v", got)
+		t.Errorf("tag: got %+v", got)
 	}
 
 	t1.Name = "frontend"
 	if err := store.UpdateTag(ctx, t1); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = store.GetTag(ctx, t1.ID)
+	got, _ = findTag(ctx, store, t1.ID)
 	if got.Name != "frontend" {
 		t.Errorf("after update: name = %q", got.Name)
 	}
@@ -1006,9 +867,7 @@ func TestTags(t *testing.T) {
 		{TagID: t1.ID, Value: "val1"},
 		{TagID: t2.ID, Value: ""},
 	}
-	if err := store.SetMonitorTags(ctx, m.ID, monTags); err != nil {
-		t.Fatal(err)
-	}
+	setMonitorTags(t, store, m.ID, monTags...)
 
 	gotMT, err := store.GetMonitorTags(ctx, m.ID)
 	if err != nil {
@@ -1035,7 +894,7 @@ func TestTags(t *testing.T) {
 	}
 }
 
-func createTestMonitor(t *testing.T, store *SQLiteStore, ctx context.Context, name string) *Monitor {
+func createTestMonitor(t *testing.T, store *SQLStore, ctx context.Context, name string) *Monitor {
 	t.Helper()
 	m := &Monitor{
 		Name: name, Type: "http", Target: "https://example.com",

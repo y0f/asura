@@ -5,18 +5,17 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/smtp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type SMTPChecker struct {
@@ -69,11 +68,9 @@ func (c *smtpResponseConn) check(err error) error {
 }
 
 func (c *SMTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.SMTPSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.SMTPSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
 	port := settings.Port
@@ -81,16 +78,13 @@ func (c *SMTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 		port = 25
 	}
 
-	target := monitor.Target
-	if !strings.Contains(target, ":") {
-		target = fmt.Sprintf("%s:%d", target, port)
-	}
+	target := withDefaultPort(monitor.Target, strconv.Itoa(port))
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
-	dialer := &net.Dialer{Timeout: timeout, Control: safenet.MaybeDialControl(c.AllowPrivate)}
+	dialFn := monitorDialer(monitor, c.AllowPrivate)
 
 	start := time.Now()
-	conn, err := dialer.DialContext(ctx, "tcp", target)
+	conn, err := dialFn(ctx, "tcp", target)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
 		return &Result{Status: "down", ResponseTime: elapsed, Message: fmt.Sprintf("connection failed: %v", err)}, nil

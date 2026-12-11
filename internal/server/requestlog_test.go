@@ -1,7 +1,11 @@
 package server
 
 import (
+	"net/http/httptest"
 	"testing"
+
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestClassifyRoute(t *testing.T) {
@@ -22,6 +26,9 @@ func TestClassifyRoute(t *testing.T) {
 		{"/login", "auth"},
 		{"/logout", "auth"},
 		{"/metrics", "metrics"},
+		{"/{slug}", "status"},
+		{"/{slug}/rss", "status"},
+		{"/status-pages", "web"},
 	}
 
 	for _, tt := range tests {
@@ -68,8 +75,10 @@ func TestShouldSkipLog(t *testing.T) {
 		want     bool
 	}{
 		{"/static/htmx.min.js", "", true},
-		{"/static/logo.gif", "", true},
+		{"/static/favicon.svg", "", true},
 		{"/api/v1/health", "", true},
+		{"/events", "", true},
+		{"/myapp/api/v1/events", "/myapp", true},
 		{"/myapp/static/htmx.min.js", "/myapp", true},
 		{"/myapp/api/v1/health", "/myapp", true},
 		{"/", "", false},
@@ -95,7 +104,33 @@ func TestTruncate(t *testing.T) {
 	if truncate("hello world", 5) != "hello" {
 		t.Error("long string should be truncated to maxLen")
 	}
+	if got := truncate("caf\u00e9", 4); got != "caf" {
+		t.Errorf("a cut character left %q", got)
+	}
+	if got := truncate("/\x00\xff", 5); got != "/" {
+		t.Errorf("unstorable bytes left %q", got)
+	}
 	if truncate("", 5) != "" {
 		t.Error("empty string should stay empty")
+	}
+}
+
+func TestRequestsAreGroupedByRoute(t *testing.T) {
+	for _, base := range []string{"", "/asura"} {
+		srv, store := regressionServer(t, func(c *config.Config) { c.Server.BasePath = base })
+		t.Cleanup(srv.Close)
+		if err := store.CreateStatusPage(t.Context(), &storage.StatusPage{Slug: "status", Title: "Status", Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+		srv.refreshStatusSlugs()
+		for path, want := range map[string]string{
+			"/status": "status", "/status/rss": "status", "/status/confirm?token=x": "status",
+			"/status/elsewhere": "web", "/monitors": "web", "/login": "auth", "/api/v1/nowhere": "api", "/api/v1/badge/1/status": "badge",
+		} {
+			srv.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", base+path, nil))
+			if entry := <-srv.reqLogWriter.ch; entry.RouteGroup != want {
+				t.Errorf("%s%s counted as %q, want %q", base, path, entry.RouteGroup, want)
+			}
+		}
 	}
 }

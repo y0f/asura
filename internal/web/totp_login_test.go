@@ -13,10 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/totp"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/totp"
 )
 
 const totpTestKey = "totp-test-key-0123456789abcdefghijklmnop"
@@ -51,7 +52,8 @@ func totpHandler(t *testing.T) (*Handler, []byte) {
 	// A generous per-IP budget isolates the per-key limit under test.
 	loginRL := httputil.NewRateLimiter(1000, 1000)
 	t.Cleanup(loginRL.Stop)
-	h := New(cfg, store, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", "frame-ancestors 'none'", loginRL)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := New(cfg, store, app.New(app.Deps{Config: cfg, Store: store, Logger: logger}), logger, "test", "frame-ancestors 'none'", loginRL)
 	t.Cleanup(h.Stop)
 	return h, secret
 }
@@ -60,7 +62,7 @@ func totpChallengeFor(t *testing.T, h *Handler, ip string) string {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{"api_key": {totpTestKey}}.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Origin", "http://example.com")
+	r.Header.Set("Origin", "https://example.com")
 	r.RemoteAddr = ip + ":1"
 	w := httptest.NewRecorder()
 	h.LoginPost(w, r)
@@ -74,7 +76,7 @@ func totpChallengeFor(t *testing.T, h *Handler, ip string) string {
 func postTOTP(h *Handler, ip, challenge, code string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, "/login/totp", strings.NewReader(url.Values{"challenge": {challenge}, "code": {code}}.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Origin", "http://example.com")
+	r.Header.Set("Origin", "https://example.com")
 	r.RemoteAddr = ip + ":1"
 	w := httptest.NewRecorder()
 	h.TOTPLoginPost(w, r)

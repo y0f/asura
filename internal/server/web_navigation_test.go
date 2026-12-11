@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,7 +10,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/y0f/asura/v3/internal/config"
+	"github.com/y0f/asura/v4/internal/config"
 )
 
 func TestWebNavigationPermissions(t *testing.T) {
@@ -55,7 +54,7 @@ func TestWebNavigationPermissions(t *testing.T) {
 				form := url.Values{"api_key": {"navigation-key"}}
 				req := httptest.NewRequest(http.MethodPost, basePath+"/login", strings.NewReader(form.Encode()))
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-				req.Header.Set("Origin", "http://example.com")
+				req.Header.Set("Origin", "https://example.com")
 				login := httptest.NewRecorder()
 				srv.ServeHTTP(login, req)
 				if tc.landing == "" {
@@ -105,14 +104,8 @@ func TestWebNavigationPermissions(t *testing.T) {
 					if attrs["aria-label"] == "Asura home" && attrs["href"] != basePath+tc.landing {
 						t.Errorf("home link = %q, want %q", attrs["href"], basePath+tc.landing)
 					}
-					if raw, ok := attrs["data-nav"]; ok {
-						var entries []struct{ Href string }
-						if err := json.Unmarshal([]byte(raw), &entries); err != nil {
-							t.Errorf("parse palette entries: %v", err)
-						}
-						for _, entry := range entries {
-							palette = append(palette, entry.Href)
-						}
+					if node.Data == "a" && attrs["role"] == "option" && attrs["href"] != basePath+"/settings/appearance" {
+						palette = append(palette, attrs["href"])
 					}
 					for child := node.FirstChild; child != nil; child = child.NextSibling {
 						walk(child)

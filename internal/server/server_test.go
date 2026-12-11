@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -10,9 +9,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func testServer(t *testing.T) (*Server, string) {
@@ -44,7 +43,6 @@ func testServer(t *testing.T) (*Server, string) {
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
 	dispatcher := notifier.NewDispatcher(store, logger, true)
-	t.Cleanup(func() { dispatcher.Shutdown(context.Background()) })
 	srv := NewServer(cfg, store, nil, dispatcher, nil, logger, "test")
 
 	return srv, adminKey

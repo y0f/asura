@@ -11,11 +11,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/y0f/asura/v3/internal/assertion"
-	"github.com/y0f/asura/v3/internal/jsonutil"
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/assertion"
+	"github.com/y0f/asura/v4/internal/jsonutil"
+	"github.com/y0f/asura/v4/internal/model"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type heartbeatSettings struct {
@@ -26,7 +26,7 @@ func validateMonitorConfiguration(m *storage.Monitor) error {
 	if !slices.Contains([]string{"", "off", "low", "medium", "high"}, m.AnomalySensitivity) {
 		return fmt.Errorf("invalid anomaly_sensitivity")
 	}
-	if len(m.Target) > 2048 || len(m.Tags) > 1000 || len(m.Settings) > 1<<20 || len(m.Assertions) > 1<<20 {
+	if longer(m.Target, 2048) || len(m.Tags) > 1000 || len(m.Settings) > 1<<20 || len(m.Assertions) > 1<<20 {
 		return fmt.Errorf("target, tags, settings or assertions exceed size limits")
 	}
 	if err := ValidateMonitorTags(m.MonitorTags); err != nil {
@@ -110,7 +110,7 @@ func validateMonitorConfiguration(m *storage.Monitor) error {
 			}
 		}
 	case *storage.DNSSettings:
-		if !slices.Contains([]string{"", "A", "AAAA", "CNAME", "MX", "TXT", "NS"}, s.RecordType) {
+		if !slices.Contains([]string{"", "A", "AAAA", "CNAME", "MX", "TXT", "NS", "SOA"}, s.RecordType) {
 			return fmt.Errorf("unsupported DNS record type")
 		}
 	case *storage.TLSSettings:
@@ -138,15 +138,15 @@ func validateMonitorConfiguration(m *storage.Monitor) error {
 			return fmt.Errorf("command settings require a command")
 		}
 	case *heartbeatSettings:
-		if s.Grace < 0 || s.Grace > 86400 {
-			return fmt.Errorf("heartbeat grace must be between 0 and 86400 seconds")
+		if _, err := storage.HeartbeatGrace(m.Settings); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 func validStepURL(raw string, variables map[string]bool) bool {
-	if len(raw) > 2048 || strings.ContainsAny(raw, "\r\n") {
+	if longer(raw, 2048) || strings.ContainsAny(raw, "\r\n") {
 		return false
 	}
 	remaining := raw
@@ -188,6 +188,9 @@ func validateAssertions(raw json.RawMessage) error {
 	return err
 }
 
+// ntfyDefaultPriority is what ntfy uses when a message names none.
+const ntfyDefaultPriority = 3
+
 func validateNotificationSettings(ch *storage.NotificationChannel) error {
 	var settings any
 	switch ch.Type {
@@ -223,45 +226,73 @@ func validateNotificationSettings(ch *storage.NotificationChannel) error {
 	if err := decodeSettings(ch.Settings, settings); err != nil {
 		return err
 	}
-	valid := true
-	webURL := func(value string) bool { return validURL(value, "http", "https") }
-	switch s := settings.(type) {
-	case *notifier.WebhookSettings:
-		valid = webURL(s.URL)
-	case *notifier.DiscordSettings:
-		valid = webURL(s.WebhookURL)
-	case *notifier.SlackSettings:
-		valid = webURL(s.WebhookURL)
-	case *notifier.TeamsSettings:
-		valid = webURL(s.WebhookURL)
-	case *notifier.GoogleChatSettings:
-		valid = webURL(s.WebhookURL)
-	case *notifier.TelegramSettings:
-		valid = s.BotToken != "" && s.ChatID != ""
-	case *notifier.PagerDutySettings:
-		valid = s.RoutingKey != ""
-	case *notifier.OpsgenieSettings:
-		valid = s.APIKey != "" && slices.Contains([]string{"", "us", "eu"}, s.Region)
-	case *notifier.PushoverSettings:
-		valid = s.UserKey != "" && s.AppToken != "" && s.Priority >= -2 && s.Priority <= 2
-	case *notifier.MatrixSettings:
-		valid = webURL(s.Homeserver) && s.AccessToken != "" && s.RoomID != ""
-	case *notifier.GotifySettings:
-		valid = webURL(s.ServerURL) && s.AppToken != "" && s.Priority >= 0
-	case *notifier.NtfySettings:
-		valid = (s.ServerURL == "" || webURL(s.ServerURL)) && s.Topic != "" && s.Priority >= 0 && s.Priority <= 5
-	case *notifier.EmailSettings:
-		valid = s.Host != "" && s.Port >= 0 && s.Port <= 65535 && len(s.To) > 0 && len(s.To)+len(s.CC)+len(s.BCC) <= 1000 && slices.Contains([]string{"", "none", "starttls", "starttls_required", "smtps"}, s.TLSMode)
-		for _, addresses := range [][]string{{s.From}, s.To, s.CC, s.BCC} {
-			for _, address := range addresses {
-				if _, err := mail.ParseAddress(address); err != nil {
-					valid = false
-				}
-			}
+	var invalid string
+	require := func(ok bool, key string) {
+		if !ok && invalid == "" {
+			invalid = key
 		}
 	}
-	if !valid {
-		return fmt.Errorf("notification settings are incomplete or invalid for this type")
+	webURL := func(value string) bool { return validURL(value, "http", "https") }
+	addresses := func(values ...string) bool {
+		return !slices.ContainsFunc(values, func(value string) bool {
+			_, err := mail.ParseAddress(value)
+			return err != nil
+		})
+	}
+	switch s := settings.(type) {
+	case *notifier.WebhookSettings:
+		require(webURL(s.URL), "url")
+	case *notifier.DiscordSettings:
+		require(webURL(s.WebhookURL), "webhook_url")
+	case *notifier.SlackSettings:
+		require(webURL(s.WebhookURL), "webhook_url")
+	case *notifier.TeamsSettings:
+		require(webURL(s.WebhookURL), "webhook_url")
+	case *notifier.GoogleChatSettings:
+		require(webURL(s.WebhookURL), "webhook_url")
+	case *notifier.TelegramSettings:
+		require(s.BotToken != "", "bot_token")
+		require(s.ChatID != "", "chat_id")
+	case *notifier.PagerDutySettings:
+		require(s.RoutingKey != "", "routing_key")
+	case *notifier.OpsgenieSettings:
+		require(s.APIKey != "", "api_key")
+		require(slices.Contains([]string{"", "us", "eu"}, s.Region), "region")
+	case *notifier.PushoverSettings:
+		require(s.UserKey != "", "user_key")
+		require(s.AppToken != "", "app_token")
+		require(s.Priority >= -2 && s.Priority <= 2, "priority")
+	case *notifier.MatrixSettings:
+		require(webURL(s.Homeserver), "homeserver")
+		require(s.AccessToken != "", "access_token")
+		require(s.RoomID != "", "room_id")
+	case *notifier.GotifySettings:
+		require(webURL(s.ServerURL), "server_url")
+		require(s.AppToken != "", "app_token")
+		require(s.Priority >= 0, "priority")
+	case *notifier.NtfySettings:
+		require(s.ServerURL == "" || webURL(s.ServerURL), "server_url")
+		require(s.Topic != "", "topic")
+		require(s.Priority >= 0 && s.Priority <= 5, "priority")
+		if s.Priority == 0 {
+			s.Priority = ntfyDefaultPriority
+			normalized, err := json.Marshal(s)
+			if err != nil {
+				return err
+			}
+			ch.Settings = normalized
+		}
+	case *notifier.EmailSettings:
+		require(s.Host != "", "host")
+		require(s.Port >= 0 && s.Port <= 65535, "port")
+		require(slices.Contains([]string{"", "none", "starttls", "starttls_required", "smtps"}, s.TLSMode), "tls_mode")
+		require(addresses(s.From), "from")
+		require(len(s.To) > 0 && len(s.To)+len(s.CC)+len(s.BCC) <= 1000 && addresses(s.To...), "to")
+		require(addresses(s.CC...), "cc")
+		require(addresses(s.BCC...), "bcc")
+	}
+	if invalid != "" {
+		return fmt.Errorf("%s is missing or invalid", invalid)
 	}
 	return nil
 }

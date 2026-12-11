@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
 // agentReveal holds a newly created agent's token between the create POST and
@@ -64,58 +64,41 @@ func (h *Handler) takeAgentReveal(r *http.Request, id string) *storage.Agent {
 }
 
 func (h *Handler) Agents(w http.ResponseWriter, r *http.Request) {
-	h.renderAgents(w, r, h.takeAgentReveal(r, r.URL.Query().Get("created")))
+	h.renderAgents(w, r, views.AgentListParams{Created: h.takeAgentReveal(r, r.URL.Query().Get("created"))})
 }
 
-// renderAgents renders the agent list. created, when set, is an agent that was
-// just created: its token is shown once in a panel instead of a toast.
-func (h *Handler) renderAgents(w http.ResponseWriter, r *http.Request, created *storage.Agent) {
+// renderAgents lists the agents. params may hold a new agent, whose token is
+// shown once, or a rejected submission, shown again in its form.
+func (h *Handler) renderAgents(w http.ResponseWriter, r *http.Request, params views.AgentListParams) {
 	var agents []*storage.Agent
-	if httputil.GetAPIKey(r.Context()).HasPermission("agents.read") {
+	if actor(r).Can("agents.read") {
 		var err error
 		agents, err = h.store.ListAgents(r.Context())
 		if err != nil {
-			h.logger.Error("web: list agents", "error", err)
-			http.Error(w, "Failed to load agents", http.StatusInternalServerError)
+			h.failRead(w, r, err, "failed to load agents")
 			return
 		}
 	}
 
-	lp := h.newLayoutParams(r, "Agents", "agents")
-	params := views.AgentListParams{
-		LayoutParams: lp,
-		Agents:       agents,
-		ServerURL:    h.cfg.ResolvedExternalURL(),
-	}
-	if created != nil {
-		params.NewAgentName = created.Name
-		params.NewAgentToken = created.Token
+	params.LayoutParams = h.newLayoutParams(w, r, "Agents", "agents")
+	params.Agents, params.ServerURL = agents, h.cfg.ResolvedExternalURL()
+	if params.Created != nil {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	h.renderComponent(w, r, views.AgentListPage(params))
 }
 
 func (h *Handler) AgentCreate(w http.ResponseWriter, r *http.Request) {
-	name := r.FormValue("name")
-	location := r.FormValue("location")
-	if name == "" {
-		h.setError(w, "Name is required")
-		h.redirect(w, r, "/agents")
+	agent := &storage.Agent{Name: r.FormValue("name"), Location: r.FormValue("location")}
+	if err := h.app.Agents.Create(r.Context(), actor(r), agent); err != nil {
+		h.rejectAgent(w, r, agent, err)
 		return
 	}
-	a := &storage.Agent{Name: name, Location: location, Enabled: true}
-	if err := h.store.CreateAgent(r.Context(), a); err != nil {
-		h.logger.Error("web: create agent", "error", err)
-		h.setError(w, "Failed to create agent")
-		h.redirect(w, r, "/agents")
+	if !actor(r).Can("agents.read") {
+		h.renderAgents(w, r, views.AgentListParams{Created: agent})
 		return
 	}
-	h.audit(r, "create", "agent", a.ID, a.Name)
-	if !httputil.GetAPIKey(r.Context()).HasPermission("agents.read") {
-		h.renderAgents(w, r, a)
-		return
-	}
-	if id := h.storeAgentReveal(r, a); id != "" {
+	if id := h.storeAgentReveal(r, agent); id != "" {
 		h.redirect(w, r, "/agents?created="+id)
 		return
 	}
@@ -123,31 +106,28 @@ func (h *Handler) AgentCreate(w http.ResponseWriter, r *http.Request) {
 	h.redirect(w, r, "/agents")
 }
 
+// rejectAgent shows an invalid submission again, so that it can be corrected.
+func (h *Handler) rejectAgent(w http.ResponseWriter, r *http.Request, agent *storage.Agent, err error) {
+	if !h.correctable(r, "/agents", err) {
+		h.failOn(w, r, "/agents", err)
+		return
+	}
+	h.renderAgents(w, r, views.AgentListParams{Draft: agent, Rejection: rejection(err)})
+}
+
 func (h *Handler) AgentDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		h.redirect(w, r, "/agents")
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
-	disabled, err := h.store.DeleteAgent(r.Context(), id)
+	disabled, err := h.app.Agents.Delete(r.Context(), actor(r), id)
 	if err != nil {
-		h.logger.Error("web: delete agent", "error", err)
-		h.setError(w, "Failed to delete agent")
-		h.redirect(w, r, "/agents")
+		h.failOn(w, r, "/agents", err)
 		return
 	}
-	if h.pipeline != nil {
-		h.pipeline.ReloadMonitors()
-	}
-	h.audit(r, "delete", "agent", id, "")
-	for _, monID := range disabled {
-		h.logger.Warn("monitor disabled for agents: its only assigned agent was deleted", "monitor_id", monID, "agent_id", id)
-		h.audit(r, "update", "monitor", monID, fmt.Sprintf("agent checks disabled: only assigned agent %d was deleted", id))
-	}
+	message := "Agent deleted"
 	if len(disabled) > 0 {
-		h.setFlash(w, fmt.Sprintf("Agent deleted. %d monitor(s) assigned only to it no longer run on agents.", len(disabled)))
-	} else {
-		h.setFlash(w, "Agent deleted")
+		message = fmt.Sprintf("Agent deleted. %s assigned only to it, so no agent checks them now.", views.Count(int64(len(disabled)), "monitor was", "monitors were"))
 	}
-	h.redirect(w, r, "/agents")
+	h.done(w, r, message, "/agents")
 }

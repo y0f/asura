@@ -1,11 +1,8 @@
-/* tokens.css - design tokens (colour ramp, status tones, type, radii)
+/* tokens.css - design tokens (colours, glass materials, type, radii)
    Dark is the default theme; its values live in @theme. The light theme remaps
-   the same variables under html[data-theme="light"], so every utility built on
-   them (bg-surface, text-muted, border-line, text-ok ...) re-themes at runtime.
-   Toggled by data-theme on <html>, resolved before first paint by a head script. */
-
-/* Map Tailwind's dark: variant onto data-theme. */
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+   the same variables, so every utility built on them (bg-surface, text-muted,
+   border-line, text-ok ...) re-themes at runtime. preferences.js sets
+   data-theme on <html> before first paint. */
 
 /* Keep tokens consumed by inline SVG and chart JavaScript, even without a utility. */
 @theme static {
@@ -13,89 +10,214 @@
      brand         = active navigation, focus rings, links, selected filters
      brand-button  = the one filled (primary) button colour */
   --color-brand: rgb(108 178 255);
-  --color-brand-strong: rgb(148 199 255);
   --color-brand-fg: rgb(255 255 255);
   --color-brand-button: rgb(0 95 204);
   --color-brand-button-hover: rgb(0 80 180);
   --color-chart-line: rgb(108 178 255);
-  --color-chart-empty: rgb(40 40 40);
 
-  /* Neutral ramp (flat, near-black, no tint)
-     surface      = page canvas
-     surface-50   = cards, inputs, sidebar
-     surface-100  = raised panels (dialogs, menus)
+  /* Neutral ramp
+     surface      = page canvas, under the backdrop
+     surface-50   = tiles and the sidebar, seen through the glass
+     surface-100  = popovers (dialogs, menus)
      surface-200  = hover / selected
-     surface-300  = strong control (switch track, kbd) */
-  --color-surface: rgb(16 16 16);
-  --color-surface-50: rgb(24 24 24);
-  --color-surface-100: rgb(28 28 28);
-  --color-surface-200: rgb(36 36 36);
-  --color-surface-300: rgb(50 50 50);
-
-  --color-line: rgb(36 36 36);
-  --color-line-light: rgb(50 50 50);
-  --color-control-line: rgb(112 112 112);
+     surface-300  = strong control (avatar, scrollbar) */
+  --color-surface: rgb(13 14 18);
+  --color-surface-50: rgb(25 27 33);
+  --color-surface-100: rgb(30 32 39);
+  --color-surface-200: rgb(41 44 52);
+  --color-surface-300: rgb(58 61 71);
 
   /* Text
      white        = headings and primary values
      muted-light  = body text
      muted        = secondary text, meta (AA across the neutral ramp) */
   --color-white: rgb(255 255 255);
-  --color-muted-light: rgb(190 190 190);
-  --color-muted: rgb(156 156 156);
+  --color-muted-light: rgb(200 203 210);
+  --color-muted: rgb(163 167 177);
 
-  /* Status is communicated by wording and shape. Authenticated charts, tables
-     and forms stay grayscale/blue; public status pages override these locally. */
-  --color-ok: rgb(190 190 190);
-  --color-warn: rgb(235 235 235);
-  --color-major: rgb(108 178 255);
-  --color-crit: rgb(108 178 255);
+  /* Hairlines and fills that let the glass show through */
+  --color-line: color-mix(in srgb, var(--color-white) 9%, transparent);
+  --color-line-light: color-mix(in srgb, var(--color-white) 15%, transparent);
+  --color-control-line: color-mix(in srgb, var(--color-white) 40%, var(--color-surface-50));
+  --color-fill: color-mix(in srgb, var(--color-white) 7%, transparent);
+  --color-fill-hover: color-mix(in srgb, var(--color-white) 12%, transparent);
+  --color-chart-empty: color-mix(in srgb, var(--color-white) 14%, transparent);
+
+  /* Status. Every use also carries wording or an icon shape.
+     ok    = up, resolved, healthy
+     warn  = degraded, acknowledged, at risk
+     major = between the two, for incident severity and uptime scales
+     crit  = down, failed, breached, destructive actions */
+  --color-ok: rgb(108 178 255);
+  --color-warn: rgb(245 184 61);
+  --color-major: rgb(251 146 60);
+  --color-crit: rgb(255 122 122);
   --color-info: rgb(108 178 255);
 
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  /* The same tones as solid areas (bars, dots, marks), which may be brighter
+     than text in the light theme. */
+  --fill-ok: var(--color-ok);
+  --fill-warn: var(--color-warn);
+  --fill-major: var(--color-major);
+  --fill-crit: var(--color-crit);
+  --background-color-ok: var(--fill-ok);
+  --background-color-warn: var(--fill-warn);
+  --background-color-major: var(--fill-major);
+  --background-color-crit: var(--fill-crit);
+
+  --font-sans: "Asura Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", Menlo, Consolas, monospace;
 
   /* Type scale - templates use these steps, never text-[Npx]. */
-  --text-2xs: 11px;   --text-2xs--line-height: 1.45;
-  --text-xs: 12px;    --text-xs--line-height: 1.5;
-  --text-sm: 14px;    --text-sm--line-height: 1.5;
-  --text-base: 14px;  --text-base--line-height: 1.5;
-  --text-md: 16px;    --text-md--line-height: 1.5;
-  --text-lg: 18px;    --text-lg--line-height: 1.4;
-  --text-xl: 20px;    --text-xl--line-height: 1.35;
-  --text-2xl: 24px;   --text-2xl--line-height: 1.25;
-  --text-3xl: 26px;   --text-3xl--line-height: 1.25;
+  --text-2xs: 0.6875rem;  --text-2xs--line-height: 1.45;  --text-2xs--font-weight: 500;
+  --text-xs: 0.75rem;     --text-xs--line-height: 1.5;    --text-xs--font-weight: 500;
+  --text-sm: 0.875rem;    --text-sm--line-height: 1.5;
+  --text-base: 0.875rem;  --text-base--line-height: 1.5;
+  --text-md: 1rem;        --text-md--line-height: 1.5;
+  --text-lg: 1.125rem;    --text-lg--line-height: 1.4;
+  --text-xl: 1.25rem;     --text-xl--line-height: 1.35;
+  --text-2xl: 1.5rem;     --text-2xl--line-height: 1.25;
+  --text-3xl: 2rem;       --text-3xl--line-height: 1.2;
 
-  --radius-control: 5px;
-  --radius-card: 6px;
+  /* Space. Every gap and padding in components.css is one of these. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+
+  --width-page: 87.5rem;
+
+  --radius-small: 0.375rem;
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+  --radius-chrome: 1.25rem;
+
+  /* Glass. Chrome and popovers blur what moves under them; tiles only let the
+     static backdrop through, so a long page never blurs per tile. */
+  --glass-chrome: color-mix(in srgb, var(--color-surface-50) 55%, transparent);
+  --glass-tile: color-mix(in srgb, var(--color-surface-200) 46%, transparent);
+  --glass-popover: color-mix(in srgb, var(--color-surface-100) 90%, transparent);
+  --glass-blur: blur(28px) saturate(1.6);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.24), 0 12px 32px -14px rgb(0 0 0 / 0.5);
+  --glass-shadow-high: 0 2px 6px rgb(0 0 0 / 0.28), 0 28px 72px -16px rgb(0 0 0 / 0.65);
+  --control-button: var(--color-fill);
+  --control-raised: color-mix(in srgb, var(--color-white) 16%, transparent);
+  --control-field: color-mix(in srgb, var(--color-surface) 45%, transparent);
+  --control-track: var(--color-surface-300);
+  --control-knob: var(--color-muted-light);
+  --control-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.2);
+
+  --backdrop-wash: 17%;
+  --backdrop-dither: 0.07;
 }
 
-html[data-theme="light"] {
+html:is([data-theme="light"], [data-scheme="light"]) {
   --color-brand: rgb(0 91 191);
-  --color-brand-strong: rgb(0 75 158);
-  --color-brand-fg: rgb(255 255 255);
-  --color-brand-button: rgb(0 95 204);
-  --color-brand-button-hover: rgb(0 80 180);
   --color-chart-line: rgb(0 91 191);
-  --color-chart-empty: rgb(229 229 229);
 
-  --color-surface: rgb(250 250 250);
+  --color-surface: rgb(236 239 245);
   --color-surface-50: rgb(255 255 255);
   --color-surface-100: rgb(255 255 255);
-  --color-surface-200: rgb(240 240 240);
-  --color-surface-300: rgb(220 220 220);
+  --color-surface-200: rgb(233 236 242);
+  --color-surface-300: rgb(214 218 227);
 
-  --color-line: rgb(229 229 229);
-  --color-line-light: rgb(212 212 212);
-  --color-control-line: rgb(132 132 132);
+  --color-white: rgb(12 14 20);
+  --color-muted-light: rgb(56 61 72);
+  --color-muted: rgb(76 82 95);
 
-  --color-white: rgb(10 10 10);
-  --color-muted-light: rgb(64 64 64);
-  --color-muted: rgb(96 96 96);
+  --color-control-line: color-mix(in srgb, var(--color-white) 48%, var(--color-surface-50));
+  --color-fill: color-mix(in srgb, var(--color-white) 5%, transparent);
+  --color-fill-hover: color-mix(in srgb, var(--color-white) 9%, transparent);
+  --color-chart-empty: color-mix(in srgb, var(--color-white) 12%, transparent);
 
-  --color-ok: rgb(64 64 64);
-  --color-warn: rgb(32 32 32);
-  --color-major: rgb(0 91 191);
-  --color-crit: rgb(0 91 191);
+  --color-ok: rgb(0 91 191);
+  --color-warn: rgb(130 76 0);
+  --color-major: rgb(160 54 6);
+  --color-crit: rgb(180 20 28);
   --color-info: rgb(0 91 191);
+
+  --fill-ok: rgb(20 115 240);
+  --fill-warn: rgb(204 125 0);
+  --fill-major: rgb(226 88 22);
+  --fill-crit: rgb(219 38 46);
+
+  --glass-chrome: color-mix(in srgb, var(--color-surface-50) 64%, transparent);
+  --glass-tile: color-mix(in srgb, var(--color-surface-50) 74%, transparent);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --glass-shadow: 0 1px 2px rgb(24 39 75 / 0.06), 0 14px 34px -16px rgb(24 39 75 / 0.2);
+  --glass-shadow-high: 0 2px 6px rgb(24 39 75 / 0.1), 0 28px 72px -16px rgb(24 39 75 / 0.36);
+  --control-button: color-mix(in srgb, var(--color-surface-50) 80%, transparent);
+  --control-raised: var(--color-surface-50);
+  --control-field: color-mix(in srgb, var(--color-surface-50) 75%, transparent);
+  --control-track: var(--color-control-line);
+  --control-knob: rgb(255 255 255);
+  --control-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(24 39 75 / 0.1);
+
+  --backdrop-wash: 18%;
+  --backdrop-dither: 0.06;
+}
+
+/* The custom theme derives every token from the four colours the visitor
+   chose, set on <html> by preferences.js. Its data-scheme selects the dark or
+   light values for the rest, such as the status colours. */
+@media screen and (forced-colors: none) {
+  html[data-theme="custom"] {
+    --color-brand: var(--theme-accent-text);
+    --color-brand-fg: var(--theme-on-accent);
+    --color-brand-button: var(--theme-accent);
+    --color-brand-button-hover: color-mix(in srgb, var(--theme-accent), oklch(from var(--theme-on-accent) calc(1 - l) 0 0) 12%);
+    --color-chart-line: var(--theme-accent-text);
+
+    --color-surface: var(--theme-background);
+    --color-surface-50: var(--theme-sidebar);
+    --color-surface-100: var(--theme-sidebar);
+    --color-surface-200: var(--theme-selected);
+    --color-surface-300: color-mix(in srgb, var(--theme-selected), var(--color-white) 8%);
+
+    --color-muted-light: color-mix(in srgb, var(--color-white) 82%, var(--theme-background));
+    --color-muted: color-mix(in srgb, var(--color-white) 72%, var(--theme-background));
+
+    --backdrop-wash: 14%;
+  }
+}
+
+/* Solid materials where glass is unwanted or unavailable. */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active), print {
+  html:root {
+    --glass-chrome: var(--color-surface-50);
+    --glass-tile: var(--color-surface-50);
+    --glass-popover: var(--color-surface-100);
+    --glass-blur: none;
+    --backdrop-wash: 0%;
+  }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  html:root {
+    --glass-chrome: var(--color-surface-50);
+    --glass-popover: var(--color-surface-100);
+  }
+}
+
+/* Paper is white in every theme. */
+@media print {
+  html:root {
+    --color-surface: rgb(255 255 255);
+    --color-surface-50: rgb(255 255 255);
+    --color-white: rgb(12 14 20);
+    --color-muted-light: rgb(56 61 72);
+    --color-muted: rgb(76 82 95);
+    --color-brand: rgb(0 91 191);
+    --color-chart-line: rgb(0 91 191);
+    --color-ok: rgb(0 91 191);
+    --color-warn: rgb(130 76 0);
+    --color-major: rgb(160 54 6);
+    --color-crit: rgb(180 20 28);
+    --glass-highlight: 0 0 transparent;
+    --glass-shadow: 0 0 transparent;
+  }
 }

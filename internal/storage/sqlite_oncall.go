@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,7 +12,7 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) CreateOnCallRotation(ctx context.Context, r *OnCallRotation) error {
+func (s *SQLStore) CreateOnCallRotation(ctx context.Context, r *OnCallRotation) error {
 	if err := validateRotation(r); err != nil {
 		return err
 	}
@@ -42,7 +43,7 @@ func (s *SQLiteStore) CreateOnCallRotation(ctx context.Context, r *OnCallRotatio
 	return nil
 }
 
-func (s *SQLiteStore) GetOnCallRotation(ctx context.Context, id int64) (*OnCallRotation, error) {
+func (s *SQLStore) GetOnCallRotation(ctx context.Context, id int64) (*OnCallRotation, error) {
 	return scanRotation(s.readDB.QueryRowContext(ctx,
 		`SELECT `+rotationColumns+` FROM on_call_rotations WHERE id=?`, id), time.Now())
 }
@@ -74,7 +75,7 @@ func scanRotation(row scanner, now time.Time) (*OnCallRotation, error) {
 	return &r, nil
 }
 
-func (s *SQLiteStore) ListOnCallRotations(ctx context.Context) ([]*OnCallRotation, error) {
+func (s *SQLStore) ListOnCallRotations(ctx context.Context) ([]*OnCallRotation, error) {
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT `+rotationColumns+` FROM on_call_rotations ORDER BY `+s.readDB.dialect.noCase("name")+`, id`)
 	if err != nil {
@@ -103,7 +104,7 @@ func (s *SQLiteStore) ListOnCallRotations(ctx context.Context) ([]*OnCallRotatio
 // UpdateOnCallRotation edits the current schedule atomically. edit must not do
 // I/O: it runs while the storage writer is held. Name/override changes preserve
 // cadence; membership, period or index changes start a new complete period.
-func (s *SQLiteStore) UpdateOnCallRotation(ctx context.Context, id int64, edit func(*OnCallRotation) error) (*OnCallRotation, error) {
+func (s *SQLStore) UpdateOnCallRotation(ctx context.Context, id int64, edit func(*OnCallRotation) error) (*OnCallRotation, error) {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -144,12 +145,18 @@ func (s *SQLiteStore) UpdateOnCallRotation(ctx context.Context, id int64, edit f
 	return r, nil
 }
 
-func (s *SQLiteStore) DeleteOnCallRotation(ctx context.Context, id int64) error {
-	_, err := s.writeDB.ExecContext(ctx, "DELETE FROM on_call_rotations WHERE id=?", id)
-	return err
+func (s *SQLStore) DeleteOnCallRotation(ctx context.Context, id int64) error {
+	res, err := s.writeDB.ExecContext(ctx, "DELETE FROM on_call_rotations WHERE id=?", id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, sql.ErrNoRows)
+	}
+	return nil
 }
 
-func (s *SQLiteStore) AdvanceRotation(ctx context.Context, id int64) error {
+func (s *SQLStore) AdvanceRotation(ctx context.Context, id int64) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

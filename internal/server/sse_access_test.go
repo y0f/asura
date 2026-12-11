@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestSSEAdmissionAcceptsEachReadCapability(t *testing.T) {
@@ -131,7 +131,7 @@ func TestSSEQueuedEventsRespectLogoutAndGroupRevocation(t *testing.T) {
 			t.Fatal("queued frame was not consumed")
 		}
 		if logout {
-			_, err = store.DeleteSessionsByAPIKeyName(ctx, "admin")
+			_, err = store.DeleteSessionsExceptKeyNames(ctx, nil)
 		} else {
 			monitors[0].GroupID = nil
 			err = store.UpdateMonitor(ctx, monitors[0])
@@ -178,8 +178,8 @@ func TestSSEHeartbeatRevalidatesIdentity(t *testing.T) {
 	defer cancel()
 	w := httptest.NewRecorder()
 	broker.ServeHTTP(w, httptest.NewRequest("GET", "/events", nil).WithContext(ctx))
-	if checks.Load() != 2 || w.Body.Len() != 0 || broker.ClientCount() != 0 {
-		t.Fatalf("heartbeat did not terminate revoked identity: checks=%d body=%q clients=%d", checks.Load(), w.Body.String(), broker.ClientCount())
+	if checks.Load() != 2 || w.Body.Len() != 0 || broker.clientCount() != 0 {
+		t.Fatalf("heartbeat did not terminate revoked identity: checks=%d body=%q clients=%d", checks.Load(), w.Body.String(), broker.clientCount())
 	}
 }
 
