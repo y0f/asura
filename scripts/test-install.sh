@@ -42,8 +42,9 @@ selection_case() (
     name=$1 version=$2 expected=$3
     case_dir="$TEST_DIR/$name"
     mkdir -p "$case_dir/project" "$case_dir/other"
-    printf 'module fixture\n\ngo 1.26.11\n\ntoolchain go1.27.4\n' > "$case_dir/project/go.mod"
+    printf 'module fixture\n\ngo 1.26.12\n\ntoolchain go1.27.5\n' > "$case_dir/project/go.mod"
     SCRIPT_DIR="$case_dir/project"
+    GO_INSTALL_ROOT="$case_dir/private"
     export INSTALL_TEST_LOG="$case_dir/go.log"
     export INSTALL_TEST_BUILT_WITH="$case_dir/built-with"
     export INSTALL_TEST_VERIFIED_WITH="$case_dir/verified-with"
@@ -55,6 +56,9 @@ selection_case() (
     if [[ "$name" == shadow ]]; then
         write_go "$case_dir/shadow" go1.25.0
     fi
+    if [[ "$name" == private ]]; then
+        write_go "$GO_INSTALL_ROOT/bin" go1.27.5
+    fi
     if [[ "$name" == relative ]]; then
         cd "$case_dir"
         export PATH="first:$TEST_TOOLS"
@@ -63,7 +67,7 @@ selection_case() (
     go() { exit 93; }
     install_go() {
         printf 'install\n' > "$case_dir/installed"
-        write_go "$case_dir/downloaded" go1.27.4
+        write_go "$case_dir/downloaded" go1.27.5
         GO_BIN="$case_dir/downloaded/go"
     }
 
@@ -71,6 +75,9 @@ selection_case() (
     if [[ "$expected" == keep ]]; then
         [[ ! -e "$case_dir/installed" ]]
         [[ "$GO_BIN" == "$case_dir/first/go" ]]
+    elif [[ "$expected" == private ]]; then
+        [[ ! -e "$case_dir/installed" ]]
+        [[ "$GO_BIN" == "$case_dir/private/bin/go" ]]
     else
         [[ -e "$case_dir/installed" ]]
         [[ "$GO_BIN" == "$case_dir/downloaded/go" ]]
@@ -88,13 +95,13 @@ selection_case() (
     echo "PASS $name"
 )
 
-selection_case minimum go1.26.11 keep
-selection_case minimum-patch go1.26.11 keep
-selection_case preferred go1.27.4 keep
-selection_case preferred-patch go1.27.4 keep
-selection_case newer go1.28.0 keep
-selection_case shadow go1.27.4 keep
-selection_case relative go1.27.4 keep
+selection_case minimum go1.26.12 keep
+selection_case preferred go1.27.5 keep
+selection_case newer go1.27.6 install
+selection_case next go1.28.0 install
+selection_case private go1.28.0 private
+selection_case shadow go1.27.5 keep
+selection_case relative go1.27.5 keep
 selection_case missing missing install
 selection_case old-minimum go1.26.0 install
 selection_case old-patch go1.26.9 install
@@ -117,7 +124,7 @@ installation_case() (
 
     curl() {
         [[ "$failure" != download ]] || return 22
-        local archive=${@: -1}
+        local archive=${*: -1}
         [[ "$archive" == "$GO_INSTALL_ROOT".stage.*/go*.tar.gz ]] || return 94
         [[ "$(stat -c %a "$(dirname "$archive")")" == 700 ]] || return 95
         printf 'fixture archive\n' > "$archive"
@@ -127,7 +134,7 @@ installation_case() (
         [[ "$1" == -C && "$3" == -xzf ]] || return 96
         [[ "$2" == "$GO_INSTALL_ROOT".stage.* ]] || return 97
         [[ "$failure" != extraction ]] || return 2
-        local version=go1.27.4
+        local version=go1.27.5
         [[ "$failure" != version ]] || version=go1.27.2
         write_go "$2/go/bin" "$version"
         if [[ "$failure" == executable ]]; then
@@ -135,7 +142,7 @@ installation_case() (
         fi
     }
     mv() {
-        local src=$3 dst=$4
+        local src=$3
         if [[ "$src" == "$GO_INSTALL_ROOT" && "$failure" == backup ]]; then
             return 73
         fi
@@ -164,7 +171,7 @@ installation_case() (
 
     if [[ "$failure" == success || "$failure" == fresh ]]; then
         [[ "$code" == 0 ]]
-        [[ "$(local_go_version "$GO_INSTALL_ROOT/bin/go")" == 1.27.4 ]]
+        [[ "$(local_go_version "$GO_INSTALL_ROOT/bin/go")" == 1.27.5 ]]
         [[ ! -e "$GO_INSTALL_ROOT/old-marker" ]]
     elif [[ "$failure" == rollback ]]; then
         [[ "$code" != 0 ]]
@@ -194,7 +201,7 @@ set +e
     set -e
     SCRIPT_DIR="$TEST_DIR/recheck"
     mkdir -p "$SCRIPT_DIR"
-    printf 'go 1.26.11\n' > "$SCRIPT_DIR/go.mod"
+    printf 'go 1.26.12\n' > "$SCRIPT_DIR/go.mod"
     export PATH="$TEST_TOOLS"
     export INSTALL_TEST_LOG="$TEST_DIR/recheck.log"
     install_go() {

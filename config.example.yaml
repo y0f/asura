@@ -1,6 +1,6 @@
 # Asura Configuration
 # Copy to config.yaml and adjust values.
-# Environment variables can be used: ${VAR_NAME}
+# Environment variables can be used: ${VAR_NAME}. Write $$ for a literal dollar sign.
 
 server:
   # Address to listen on. Use 127.0.0.1 behind a reverse proxy.
@@ -24,12 +24,12 @@ server:
   # base_path: "/asura"
 
   # Public URL used in notification messages and links.
-  # Falls back to http://{listen}{base_path} if unset.
+  # Falls back to http://{listen}{base_path} if unset, https:// with tls_cert.
   # external_url: "https://example.com/asura"
 
   # Trusted reverse proxy IPs or CIDRs.
   # When a request comes from a trusted proxy, Asura reads the real
-  # client IP from X-Real-IP or X-Forwarded-For headers.
+  # client IP from the X-Real-IP or X-Forwarded-For header.
   # Without this, all requests behind a proxy appear from 127.0.0.1.
   # trusted_proxies:
   #   - "127.0.0.1"
@@ -86,11 +86,11 @@ auth:
     - name: "admin"
       hash: "${ASURA_ADMIN_KEY_HASH}"
       role: "admin"          # Full read/write access
-      totp: true             # Require TOTP two-factor for web login
+      # totp: true           # Require a one-time code; then run --setup-totp
 
-    - name: "dashboard"
-      hash: "${ASURA_READ_KEY_HASH}"
-      role: "readonly"       # Read-only access
+    # - name: "dashboard"
+    #   hash: "${ASURA_READ_KEY_HASH}"
+    #   role: "readonly"     # Read-only access
 
   # Session settings for web UI login
   session:
@@ -99,8 +99,8 @@ auth:
 
   # TOTP two-factor authentication
   # When required: true, all API keys must have totp: true to log in via web UI.
-  # Set up: asura --setup-totp <key-name>
-  # Remove: asura --remove-totp <key-name>
+  # Set up: asura -config config.yaml --setup-totp <key-name>
+  # Remove: asura -config config.yaml --remove-totp <key-name>
   # totp:
   #   required: false
 
@@ -111,7 +111,7 @@ auth:
 
 monitor:
   # Number of concurrent check workers
-  workers: 10
+  workers: 50
 
   # Default timeout for checks (overridden per-monitor)
   default_timeout: 10s
@@ -165,7 +165,7 @@ monitor:
 #     username: ""
 #     password: ""
 #     from: "status@example.com"
-#     tls_mode: "starttls"  # none, starttls (if offered), starttls_required, smtps
+#     tls_mode: "starttls_required"  # none, starttls (if offered), starttls_required, smtps
 
 logging:
   # Log level: debug, info, warn, error

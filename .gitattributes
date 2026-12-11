@@ -1,2 +1,2 @@
-# Keep source and generated text identical on Windows and Unix.
+# Keep line endings identical everywhere.
 * text=auto eol=lf

@@ -1,16 +1,12 @@
 /asura
-/asura.exe
 /asura-postgres
-/asura-postgres.exe
 /asura-agent
-/asura-agent.exe
 /asura-dev
-/asura-dev.exe
 /tailwindcss
-/tailwindcss.exe
 *.db
 *.db-wal
 *.db-shm
+/asura-backup/
 config.yaml
 .env
 *.pem
@@ -45,3 +41,9 @@ __debug_bin*
 /docs/_site/
 /docs/.jekyll-cache/
 /docs/.jekyll-metadata
+/docs/_includes/api-reference.html
+/docs/assets/openapi.json
+
+# Personal agent settings
+.claude/settings.local.json
+CLAUDE.local.md

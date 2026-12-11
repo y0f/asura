@@ -19,6 +19,7 @@ generate:
 	$(TEMPL) generate
 
 docs:
+	go run ./cmd/apidocs
 	cd docs && JEKYLL_ENV=production bundle exec jekyll build --strict_front_matter --destination ../.build/docs
 
 docs-check: docs
@@ -58,6 +59,7 @@ check:
 
 lint:
 	go vet ./...
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
 
 run: build
 	./$(BINARY) -config config.yaml

@@ -1,7 +1,11 @@
 services:
   asura:
-    build: .
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-dev}
     restart: unless-stopped
+    stop_grace_period: 60s
     environment:
       ASURA_ADMIN_KEY_HASH: ${ASURA_ADMIN_KEY_HASH:-}
       ASURA_ENCRYPTION_KEY: ${ASURA_ENCRYPTION_KEY:-}
