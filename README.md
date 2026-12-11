@@ -26,13 +26,12 @@
 - **Access:** [roles](https://y0f.github.io/asura/access-control.html) limited by action, monitor and group, and
   two-factor sign-in.
 - **Reports:** monthly SLA, error budgets and response-time percentiles.
-- **API:** everything in the interface, behind the same permissions, with an [OpenAPI document](https://y0f.github.io/asura/api.html).
+- **API:** The web interface is optional. [Run Asura headless](https://y0f.github.io/asura/deployment.html#api-only) and manage
+everything through the API, from your own scripts or your own interface.
+
 
 It stores everything in SQLite, or in
 [PostgreSQL](https://y0f.github.io/asura/deployment.html#optional-postgresql-build) if you prefer, and needs no other services.
-
-The web interface is optional. [Run Asura headless](https://y0f.github.io/asura/deployment.html#api-only) and manage
-everything through the API, from your own scripts or your own interface.
 
 ## Why Asura?
 
