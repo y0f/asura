@@ -7,13 +7,7 @@ permalink: "/notifications.html"
 
 # Notifications {#notifications}
 
-Asura supports 13 notification channel types, with event filters and per-monitor routing.
-
-Events: `incident.created`, `incident.acknowledged`, `incident.resolved`, `incident.reminder`, `incident.escalated`, `content.changed`, `cert.changed`, `sla.breach`, `maintenance.started`, `maintenance.ended`. Maintenance events are sent when a maintenance window is toggled manually in the web interface.
-
-The `incident.reminder` event fires when a monitor's `resend_interval` elapses while an incident is still open, re-alerting channels that subscribe to it.
-
-An empty event filter receives **all** event types, including future additions. In the web form, choose **All events** explicitly or select at least one event. Editing preserves the selection. Explicit escalation recipients bypass these filters.
+A channel is a place Asura sends alerts to, such as a mailbox or a chat room. Add one under **Notifications** and test it.
 
 <details class="contents">
 <summary>On this page</summary>
@@ -25,240 +19,187 @@ An empty event filter receives **all** event types, including future additions. 
 </div>
 </details>
 
-## Diagnostic data in deliveries {#diagnostic-data-in-deliveries}
+## Choose what a channel receives {#events}
 
-Automatic notification channels and public status-page subscriber deliveries use fixed incident summaries instead of raw checker errors. Content-change payloads retain identifiers and timestamps but contain no response bodies, hashes or diffs. Monitor payloads omit assertion definitions and mask private request fields. Changing a notification destination therefore does not grant access to diagnostic evidence from other monitors.
+A channel receives every event unless you select some:
 
-The original evidence remains stored and can be inspected through the authenticated API and web interface with the matching resource read permission and scoped `diagnostics.read`. There is no automatic raw-diagnostic delivery option. Notification history exposes a generic delivery failure instead of provider error text, which can contain credentials or private URLs.
+| Event | When |
+| --- | --- |
+| `incident.created` | A monitor is down or degraded |
+| `incident.acknowledged` | Someone acknowledged the incident |
+| `incident.resolved` | The incident is over |
+| `incident.reminder` | Nobody has acknowledged the incident yet. Needs the monitor's `resend_interval` |
+| `incident.escalated` | A step of an [escalation policy](escalation-policies.html) |
+| `content.changed` | A response changed. Needs the monitor's `track_changes` |
+| `cert.changed` | A certificate changed, as seen from one location |
+| `sla.breach` | An [error budget](sla.html#error-budget) is spent or nearly so |
+| `maintenance.started`, `maintenance.ended` | Someone switched a maintenance window on or off |
 
-HTTP notification channels and subscriber webhooks require a successful 2xx response.
-They do not follow redirects: provider credentials and signed payloads stay at the
-configured endpoint. Configure the final HTTPS URL directly; a redirect response is
-recorded as a failed delivery.
+During [maintenance](monitors.html#maintenance), nothing is sent about incidents, except that one announced earlier is resolved.
 
-## Webhook {#webhook}
+## Choose channels for a monitor {#per-monitor-routing}
 
-```
+A monitor alerts every enabled channel, or only the ones you select on it (`notification_channel_ids` in the API). A channel's choice of events still applies. Escalation policies ignore both.
+
+## Channel settings {#channels}
+
+In the API, these go in `settings` next to the channel's `name` and `type`. An address on a private network is refused unless [`allow_private_targets`](configuration.html#monitor-settings) is on.
+
+### Email: `email` {#email-smtp}
+
+```json
 {
-  "type": "webhook",
-  "settings": {
-    "url": "https://example.com/hook",
-    "secret": "hmac-secret"
-  }
+  "host": "smtp.example.com",
+  "port": 587,
+  "username": "alerts@example.com",
+  "password": "secret",
+  "from": "alerts@example.com",
+  "to": ["ops@example.com"],
+  "tls_mode": "starttls_required"
 }
 ```
 
-When a `secret` is set, Asura signs every payload with HMAC-SHA256 and sends the signature in the `X-Asura-Signature` header as `sha256=<hex>`.
+`cc` and `bcc` are lists like `to`. All three together hold at most 1,000 addresses.
 
-### Webhook Signing {#webhook-signing}
+| `tls_mode` | Encryption |
+| --- | --- |
+| `starttls` | STARTTLS if the server offers it, otherwise **none**. The default |
+| `starttls_required` | STARTTLS, or the mail is not sent |
+| `smtps` | TLS from the start, usually on port 465 |
+| `none` | None |
 
-To verify a webhook delivery:
+For a mail server on a private address, list its name in [`private_smtp_hosts`](configuration.html#monitor-settings).
 
-1. Read the raw request body
-2. Compute `HMAC-SHA256(secret, body)`
-3. Compare with the hex value after `sha256=` in the `X-Asura-Signature` header
+### Webhook: `webhook` {#webhook}
 
-## Email (SMTP) {#email-smtp}
-
+```json
+{"url": "https://example.com/hook", "secret": "a-long-random-string"}
 ```
+
+Asura posts JSON like this, leaving out what does not apply:
+
+```json
 {
-  "type": "email",
-  "settings": {
-    "host": "smtp.example.com",
-    "port": 587,
-    "username": "alerts@example.com",
-    "password": "...",
-    "from": "alerts@example.com",
-    "to": ["ops@example.com", "oncall@example.com"],
-    "cc": ["manager@example.com"],
-    "bcc": ["archive@example.com"],
-    "tls_mode": "starttls"
-  }
+  "event_type": "incident.created",
+  "incident": {"id": 12, "monitor_id": 3, "status": "open"},
+  "monitor": {"id": 3, "name": "Checkout API"},
+  "delivery_id": "9f2c...",
+  "occurred_at": "2026-01-15T14:22:00Z"
 }
 ```
 
-`tls_mode`: `starttls` (default; upgrades the plain connection with STARTTLS when the server offers it and otherwise sends in plaintext, as an empty value does), `starttls_required` (upgrades with STARTTLS and fails instead of sending in plaintext when the server does not offer it, which protects against an attacker stripping STARTTLS), `smtps` (TLS from the start, typically port 465), or `none` (plaintext). The same values apply to `subscriptions.smtp.tls_mode` in `config.yaml`. Like other channel types, SMTP hosts on loopback, private or reserved addresses are refused unless `monitor.allow_private_targets` is enabled or the host name is listed in `monitor.private_smtp_hosts` (for example `localhost` or `mail.internal`). The `subscriptions.smtp` relay in `config.yaml` is always allowed. Each delivery attempt, including the whole SMTP conversation, has a time limit, so a mail server that stops responding cannot block other notifications. Emails are sent as HTML; no separate plain-text alternative is included.
+`incident` and `monitor` hold more fields than shown. `note` appears when an alert is [late](#delivery-and-shutdown).
 
-## Telegram {#telegram}
+The URL must answer with a 2xx status itself: redirects are not followed.
 
-```
-{
-  "type": "telegram",
-  "settings": {
-    "bot_token": "123456:ABC-DEF...",
-    "chat_id": "-1001234567890"
-  }
-}
-```
+#### Check the signature {#webhook-signing}
 
-## Discord {#discord}
+With a `secret`, the `X-Asura-Signature` header is `sha256=` and the hex HMAC-SHA256 of the body. Compare it before you parse the body:
 
-```
-{
-  "type": "discord",
-  "settings": {
-    "webhook_url": "https://discord.com/api/webhooks/..."
-  }
-}
+```python
+import hashlib, hmac
+
+def is_from_asura(body: bytes, header: str, secret: str) -> bool:
+    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest("sha256=" + digest, header)
 ```
 
-## Slack {#slack}
+#### Ignore repeats {#webhook-repeats}
 
-```
-{
-  "type": "slack",
-  "settings": {
-    "webhook_url": "https://hooks.slack.com/services/...",
-    "channel": "#alerts"
-  }
-}
+A webhook can arrive twice. Remember the `X-Asura-Delivery` header, which equals `delivery_id`, and ignore one you have seen.
+
+### Slack: `slack` {#slack}
+
+```json
+{"webhook_url": "https://hooks.slack.com/services/...", "channel": "#alerts"}
 ```
 
-## ntfy {#ntfy}
+`channel` is optional.
 
-```
-{
-  "type": "ntfy",
-  "settings": {
-    "topic": "my-alerts",
-    "server_url": "https://ntfy.sh",
-    "priority": 4,
-    "tags": "warning"
-  }
-}
+### Discord: `discord` {#discord}
+
+```json
+{"webhook_url": "https://discord.com/api/webhooks/..."}
 ```
 
-`server_url` defaults to `https://ntfy.sh` if omitted. `priority` (1-5), `tags`, and `click_url` are optional.
+### Microsoft Teams: `teams` {#microsoft-teams}
 
-## Microsoft Teams {#microsoft-teams}
-
-```
-{
-  "type": "teams",
-  "settings": {
-    "webhook_url": "https://outlook.office.com/webhook/..."
-  }
-}
+```json
+{"webhook_url": "https://example.webhook.office.com/..."}
 ```
 
-Sends Adaptive Cards containing the event type and a summary.
+### Google Chat: `googlechat` {#google-chat}
 
-## PagerDuty {#pagerduty}
-
-```
-{
-  "type": "pagerduty",
-  "settings": {
-    "routing_key": "your-events-api-v2-key"
-  }
-}
+```json
+{"webhook_url": "https://chat.googleapis.com/v1/spaces/..."}
 ```
 
-Uses the Events API v2. Incident lifecycle maps to PagerDuty actions: `incident.created` triggers an alert, `incident.acknowledged` acknowledges it, and `incident.resolved` resolves it. Dedup keys are generated per incident for proper correlation.
+### Telegram: `telegram` {#telegram}
 
-## Opsgenie {#opsgenie}
-
-```
-{
-  "type": "opsgenie",
-  "settings": {
-    "api_key": "your-api-key",
-    "region": "eu"
-  }
-}
+```json
+{"bot_token": "123456:ABC-DEF...", "chat_id": "-1001234567890"}
 ```
 
-`region` is optional; set it to `"eu"` for the EU instance. Incident lifecycle maps to Opsgenie actions: create, acknowledge, and close. Priority is P1 for new incidents and P3 for reminders.
+### Matrix: `matrix` {#matrix}
 
-## Pushover {#pushover}
-
-```
-{
-  "type": "pushover",
-  "settings": {
-    "user_key": "your-user-key",
-    "app_token": "your-app-token",
-    "priority": 0,
-    "sound": "pushover",
-    "device": ""
-  }
-}
+```json
+{"homeserver": "https://matrix.example.com", "access_token": "syt_...", "room_id": "!room:example.com"}
 ```
 
-An omitted or zero `priority` selects the event-derived priority (1=high for created, 0=normal for reminders, -1=low for resolved). A nonzero value overrides that selection. `sound` and `device` are optional.
+### ntfy: `ntfy` {#ntfy}
 
-## Google Chat {#google-chat}
-
-```
-{
-  "type": "googlechat",
-  "settings": {
-    "webhook_url": "https://chat.googleapis.com/v1/spaces/..."
-  }
-}
+```json
+{"topic": "my-alerts", "server_url": "https://ntfy.sh", "priority": 4, "tags": "warning"}
 ```
 
-## Matrix {#matrix}
+Only `topic` is required. `priority` goes from 1 to 5, and `click_url` sets the link to open.
 
-```
-{
-  "type": "matrix",
-  "settings": {
-    "homeserver": "https://matrix.example.com",
-    "access_token": "syt_...",
-    "room_id": "!roomid:example.com"
-  }
-}
+### Gotify: `gotify` {#gotify}
+
+```json
+{"server_url": "https://gotify.example.com", "app_token": "secret", "priority": 5}
 ```
 
-## Gotify {#gotify}
+### Pushover: `pushover` {#pushover}
 
-```
-{
-  "type": "gotify",
-  "settings": {
-    "server_url": "https://gotify.example.com",
-    "app_token": "your-app-token",
-    "priority": 5
-  }
-}
+```json
+{"user_key": "your-user-key", "app_token": "your-app-token", "priority": 0, "sound": "pushover"}
 ```
 
-`priority` is optional (default: 5); an explicit `0` is preserved. Higher values show as more urgent in Gotify.
+`priority` goes from -2 to 2; `0` picks one to suit the event. `sound` and `device` are optional.
 
-## Per-Monitor Routing {#per-monitor-routing}
+### PagerDuty: `pagerduty` {#pagerduty}
 
-Without an explicit channel assignment, monitor events are offered to every enabled channel whose event filter matches. Set `notification_channel_ids` to restrict ordinary monitor notifications to selected channels; their enabled state and event filters still apply. Explicit escalation recipients follow their policy instead.
-
-Changing this assignment requires `monitors.update` and `monitors.assign` on the monitor, plus `notifications.read`. Retrieve the current configuration with `GET /api/v1/monitors/{id}` using `monitors.read`, then prepare a complete monitor configuration with the desired `notification_channel_ids`, such as `[1, 3]`. A body containing only that relationship is not a valid monitor `PUT`; see the [complete configuration example](sla.html#setting-an-sla-target).
-
-Save the edited configuration as `monitor.json` and submit it:
-
-```
-curl --fail --show-error -X PUT https://example.com/asura/api/v1/monitors/1 \
-  -H "X-API-Key: $KEY" \
-  -H "Content-Type: application/json" \
-  --data-binary @monitor.json
+```json
+{"routing_key": "your-events-api-v2-key"}
 ```
 
-Omit unrelated relationship fields to retain their current assignments atomically. Saved private values follow the [credential-preservation rules](api.html#stored-credentials). For a heartbeat GET response, use the nested `monitor` configuration, not the outer response envelope.
+An incident triggers, acknowledges and resolves one PagerDuty alert.
 
-An explicit empty `notification_channel_ids` array (`[]`) removes the restriction and offers events to all matching enabled channels. Omitting the field preserves the current assignment.
+### Opsgenie: `opsgenie` {#opsgenie}
 
-## Notification History {#notification-history}
-
-History records each final channel outcome as sent or failed, with its event and associated monitor. Retries do not create separate rows. Persistence failures are logged, so history is not a durable delivery ledger. History follows the configured retention policy, and access is independently controlled by `notification_history.read`; monitor and channel names require their corresponding read permissions.
-
-```
-GET /api/v1/notifications/history?channel_id=1&status=failed&event_type=incident.created&page=1
+```json
+{"api_key": "your-api-key", "region": "eu"}
 ```
 
-Filters: `channel_id`, `status` (`sent` / `failed`), `event_type`. The web UI has a History page linked from Notification Channels.
+Leave out `region` outside the EU. An incident creates, acknowledges and closes one Opsgenie alert.
 
-## Delivery and shutdown {#delivery-and-shutdown}
+## What alerts leave out {#diagnostic-data-in-deliveries}
 
-The notifier uses 10 workers and a bounded queue of 100 jobs. Queue admission waits at most 100 milliseconds per job and respects caller cancellation. Ordinary channel delivery makes up to three attempts, each with a 10-second timeout, with cancelable 2-second and 4-second delays between attempts. A channel test makes one 10-second attempt and follows the test request's cancellation.
+Alerts say that a check failed, but not why: errors, response bodies and settings can hold private data. Look at the monitor in Asura for those.
 
-Subscriber delivery has a 30-second limit; confirmation mail has a 60-second limit. A successful email subscription response means its confirmation was queued. If mail is unavailable or the queue cannot accept it, the request returns an error so the visitor can retry.
+## Delivery {#delivery-and-shutdown}
 
-Shutdown stops producers and drains queued deliveries before closing the database, subject to the shutdown deadline. Queue saturation and exhausted retries are explicit failures. The queue is in memory: delivery is not durable or guaranteed exactly once across process failure.
+Alerts are saved before they are sent, so a restart or a long outage does not lose them.
+
+- **Failures are retried** with growing pauses of up to 5 minutes, or as long as the receiver asks, up to an hour. Asura gives up after 24 hours, or 6 for status page subscribers.
+- **Rejections are final.** Asura does not retry a redirect, a permanent mail error, or an HTTP error below 500 other than 408, 425 and 429.
+- **Order is kept.** A recipient gets one alert at a time, so a failing one waits for its own retries but holds up nobody else.
+- **Late alerts say so.** After 5 minutes they carry a note such as "delayed 2h0m, since resolved". Reminders and escalations of an acknowledged or resolved incident are dropped.
+- **An alert can arrive twice**, when Asura is interrupted while sending it.
+
+Correcting a channel also fixes the alerts that wait for it. Deleting or disabling it discards them.
+
+## History {#notification-history}
+
+**Notification history** shows whether each alert was sent or failed. The `asura_notifications_dropped_total` metric counts the ones Asura gave up on.

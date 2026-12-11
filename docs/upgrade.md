@@ -1,0 +1,90 @@
+---
+title: "Upgrade"
+nav_title: "Upgrade"
+description: "Upgrade a self-hosted Asura safely. Back up, install the new version, check the result and see what changed in each release."
+permalink: "/upgrade.html"
+---
+
+# Upgrade {#upgrade}
+
+Your configuration and data stay. A new version changes the database when it first starts, and an older version cannot read it afterwards, so make a backup first.
+
+<details class="contents">
+<summary>On this page</summary>
+<div markdown="1">
+
+* Contents
+{:toc}
+
+</div>
+</details>
+
+## Steps {#steps}
+
+1. Read [what changed](#versions) in each version after yours. `asura --version` prints yours; in Docker, use `git describe --tags`.
+2. [Back up](backup.html) the database, `config.yaml` and the encryption key.
+3. Install the new version from your checkout of the repository. Monitoring pauses while Asura restarts.
+
+   ```sh
+   git fetch --tags
+   git checkout v4.0.0
+   ```
+
+   On a Linux service:
+
+   ```sh
+   sudo bash install.sh
+   ```
+
+   In Docker:
+
+   ```sh
+   VERSION=v4.0.0 docker compose up -d --build
+   ```
+
+   If you use the published image instead, set its tag to `ghcr.io/y0f/asura:4.0.0`, then run `docker compose pull` and `docker compose up -d`.
+
+4. Check it, then sign in and look at a few monitors.
+
+   ```sh
+   curl --fail http://127.0.0.1:8090/api/v1/health
+   ```
+
+5. Replace the [agents](api-guide.html#running-an-agent), one at a time.
+
+## With a coding agent {#agent}
+
+The repository has an upgrade skill. Start your agent in the checkout on your server and ask:
+
+```text
+Upgrade Asura to the latest release. Follow
+https://github.com/y0f/asura/blob/main/.claude/skills/upgrading-asura/SKILL.md
+```
+
+It makes a backup, tells you which changes apply, and asks before it restarts Asura.
+
+## Go back {#go-back}
+
+1. Stop Asura and [restore the backup](backup.html#verify-and-restore), but do not start it: the new version would upgrade the database again.
+2. Check out the old version and install it as above. That starts Asura.
+
+You lose what Asura recorded after the backup.
+
+## What changed {#versions}
+
+### 4.0 {#v4}
+
+The [changelog](https://github.com/y0f/asura/blob/main/CHANGELOG.md) lists what is new since 3.0. These changes may need something from you:
+
+| If you | Then |
+| --- | --- |
+| Have HTTP monitors without an expected status | They now fail on 4xx and 5xx. Set `expected_status` where such a reply is normal |
+| Compare a `json_path` number of a million or more or below 0.0001, or extract one in a multi-step monitor | Asura now reads `1234567`, not `1.234567e+06`. Change a condition that expects the latter |
+| Have a DNS monitor for a `CNAME` record | It now fails if there is none. It used to pass if the name had an address |
+| Set a custom `Host` header on an `http://` monitor that uses an HTTP proxy | It now fails, where Asura used to ignore the header. Remove the header, or use `https://` |
+| Set `request_log_retention_days` to `0` or less | Asura does not start. Use `1` or more |
+| Run on a small machine, without setting `monitor.workers` | Up to 50 checks run at once, instead of 10. Set a lower number if that is too many |
+| Have a `$` in `config.yaml` | Asura now keeps `$name` when no such variable exists, and reads `$$` as one `$`. Check passwords and `encryption_key`: with a different key, Asura cannot read your saved credentials |
+| Open Asura over plain HTTP, through a proxy on a port other than 80 | Set `external_url` to the address in your browser. Without it, signing in can fail with "Forbidden" |
+| Use the API in scripts | Tell errors apart by `code`, not by their text. An empty list is `[]`, not `null`. A body that is too large gets 413 and a feature that is off 503 |
+| Receive webhooks | An alert can arrive twice. Ignore an `X-Asura-Delivery` you have seen |

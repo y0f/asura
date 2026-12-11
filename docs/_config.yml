@@ -4,7 +4,7 @@ url: https://y0f.github.io
 baseurl: /asura
 repository: y0f/asura
 lang: en
-logo: /assets/asura.gif
+logo: /assets/apple-touch-icon.png
 markdown: kramdown
 highlighter: rouge
 kramdown:
@@ -22,8 +22,13 @@ defaults:
       path: ""
     values:
       layout: default
-      image: /assets/asura.gif
+      image:
+        path: /assets/social.png
+        width: 1200
+        height: 630
+        alt: Asura, self-hosted uptime monitoring
 exclude:
   - Gemfile
   - Gemfile.lock
   - README.md
+  - embed.go

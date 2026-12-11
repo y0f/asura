@@ -7,7 +7,7 @@ permalink: "/configuration.html"
 
 # Configuration {#configuration}
 
-Server, runtime and authentication settings live in `config.yaml`. Monitor, notification-channel and status-page definitions are stored in the application database. See [config.example.yaml](https://github.com/y0f/asura/blob/main/config.example.yaml) for additional settings. Environment variables expand via `${VAR_NAME}` before YAML parsing; missing variables expand to an empty string. Restart Asura after changing this file or its environment.
+Asura reads `config.yaml` when it starts, so restart it after a change. Monitors, channels and status pages are not in this file: you manage them in the web interface or through the API. The smallest working file is in [getting started](getting-started.html#build-and-run-locally), and a commented one is [config.example.yaml](https://github.com/y0f/asura/blob/main/config.example.yaml).
 
 <details class="contents">
 <summary>On this page</summary>
@@ -19,232 +19,194 @@ Server, runtime and authentication settings live in `config.yaml`. Monitor, noti
 </div>
 </details>
 
-## Server Settings {#server-settings}
+## Environment variables {#environment-variables}
 
-| Setting | Default | Description |
+| In the file | Becomes |
+| --- | --- |
+| `${NAME}` | The variable's value, or nothing when it is not set |
+| `$NAME` | The variable's value, or `$NAME` unchanged when it is not set |
+| `$$` | A dollar sign |
+
+A password that contains `$$` must therefore be written with `$$$$`.
+
+## Server {#server-settings}
+
+Under `server`:
+
+| Setting | Default | Meaning |
 | --- | --- | --- |
-| `listen` | `127.0.0.1:8090` | Address to bind. Keep this localhost-only and put a reverse proxy in front |
-| `base_path` | `""` | URL prefix for all routes (e.g. `/asura`) |
-| `external_url` | `http://{listen}{base_path}` | Public URL used in notification links; set the HTTPS URL explicitly behind a proxy |
-| `trusted_proxies` | `[]` | IPs/CIDRs of reverse proxies whose forwarding headers are trusted. The client address is the first untrusted entry from the right of `X-Forwarded-For`, which the proxy must append to; `X-Real-IP` is used only without `X-Forwarded-For`. Vendor headers such as `CF-Connecting-IP` are ignored; behind Cloudflare, add its address ranges here. HSTS is sent when TLS ends at Asura or a trusted proxy reports `X-Forwarded-Proto: https` |
-| `rate_limit_per_sec` | `30` | Per-client request rate limit; IPv6 clients are grouped by /64 |
-| `rate_limit_burst` | `60` | Burst allowance for that limiter |
-| `max_body_size` | `1048576` | Ordinary request-body limit in bytes; authenticated configuration transfer has its own 32 MiB limit |
-| `web_ui_enabled` | `true` | Serve the web dashboard. Set `false` for API-only operation; REST endpoints retain their authorization requirements |
+| `listen` | `127.0.0.1:8090` | Address to listen on |
+| `external_url` | `http://{listen}{base_path}`, with `localhost` for `0.0.0.0` and `https` if `tls_cert` is set | Public URL, used in links and to recognise forms that Asura sent |
+| `base_path` | empty | Path prefix, such as `/asura` |
+| `trusted_proxies` | none | Addresses or CIDR ranges of your reverse proxies |
+| `rate_limit_per_sec` | `30` | Requests per second for each client |
+| `rate_limit_burst` | `60` | Requests a client may make at once |
+| `max_body_size` | `1048576` | Largest request, in bytes. An import may have 32 MiB, agent results 10 MiB |
+| `web_ui_enabled` | `true` | `false` serves [only the API](deployment.html#api-only), without status pages |
+| `cors_origins` | none | Origins whose pages may call the API from a browser |
+| `frame_ancestors` | none | Sites that may show Asura in a frame. `self` is Asura itself |
+| `tls_cert`, `tls_key` | none | Certificate and key files, to serve HTTPS without a proxy |
+| `read_timeout`, `write_timeout` | `30s` | Time limits for a request |
+| `idle_timeout` | `120s` | How long an idle connection stays open |
 
-## Database backend {#database-backend}
+The client address, which rate limits and logs use, is the last entry of `X-Forwarded-For` that is not a trusted proxy. `X-Real-IP` counts only without that header, and `CF-Connecting-IP` never does: behind Cloudflare, trust its address ranges. IPv6 clients are limited by their /64 network.
 
-SQLite is the default. The standard release binaries, installer and Docker build include SQLite only. PostgreSQL requires the [optional source build](deployment.html#optional-postgresql-build); selecting `postgres` in a standard binary returns an actionable startup error.
+## Database {#database-backend}
 
-| Setting | Default | Description |
+Under `database`:
+
+| Setting | Default | Meaning |
 | --- | --- | --- |
-| `database.driver` | `sqlite` | `sqlite` or `postgres` |
-| `database.path` | `asura.db` | SQLite file; ignored by PostgreSQL |
-| `database.dsn` | empty | PostgreSQL connection string; invalid for SQLite |
-| `database.max_read_conns` | `4` | Maximum ordinary read connections; must be positive |
-| `database.encryption_key` | empty | Optional key for stored credentials, independent of connection TLS |
+| `driver` | `sqlite` | `sqlite`, or `postgres` in a [PostgreSQL build](deployment.html#optional-postgresql-build) |
+| `path` | `asura.db` | SQLite file |
+| `dsn` | none | PostgreSQL connection string |
+| `max_read_conns` | `4` | Connections for reading |
+| `encryption_key` | none | [Encrypts stored credentials](#encryption-at-rest) |
+| `retention_days` | `90` | How long to keep check results, resolved incidents, changes, the audit log and notification history |
+| `request_log_retention_days` | `7` | How long to keep the request log |
+| `retention_period` | `1h` | How often to clean up |
+
+The numbers and durations must be positive.
 
 ```yaml
 database:
   driver: postgres
   dsn: "${ASURA_DATABASE_DSN}"
-  max_read_conns: 4
   encryption_key: "${ASURA_ENCRYPTION_KEY}"
 ```
 
-Set the environment values through your service's secret configuration. A PostgreSQL DSN can contain credentials; keep it out of source control and diagnostic output. For a remote database, configure certificate-verified TLS, for example `sslmode=verify-full` with the appropriate `sslrootcert`. Back up the encryption key separately from the database.
+For a PostgreSQL server on another machine, verify its certificate with `sslmode=verify-full`.
 
-## Authentication {#authentication}
+### Encryption {#encryption-at-rest}
 
-API-key hashes, role definitions and bindings are configured in YAML. Keys use SHA-256 hashes; the original key is not recoverable. Sessions and two-factor state use the application database. There is no public user-registration flow.
+With an `encryption_key`, Asura encrypts monitor settings, channel settings, proxy passwords and two-factor secrets with AES-256-GCM. The rest of the database is not encrypted. Generate a key with `asura --setup`; Asura warns when it is missing or shorter than 32 characters.
 
-### Generating a Key {#generating-a-key}
+**Back up the key apart from the database.** Without it, the encrypted values are lost. A value saved before you set the key is encrypted the next time it is saved.
 
-```
-./asura --setup
-```
+### History {#data-rollup}
 
-Output:
+Asura sums up check results by hour and by day before deleting them, so charts and uptime reach back further than `retention_days`. Hourly sums are kept for 90 days and daily sums for a year.
 
-```
-  API Key        : ak_a8f3e7b2c1d9...
-  Hash           : fa223e3e1c4b96...
-  Encryption Key : 4c1f0e9a7b3d52...
+## Sign-in {#authentication}
 
-  Put the hash in config.yaml under auth.api_keys[].hash
-  Put the encryption key in config.yaml under database.encryption_key
-  Back up the encryption key separately from the database.
-  Save the API key -- it cannot be recovered.
-```
+Everyone signs in with an API key. There are no passwords or user accounts. A key is an entry under `auth.api_keys`, with what it [may do](access-control.html):
 
-Generated keys have an `ak_` prefix. Treat the whole key as a credential. API keys are stored as an unsalted SHA-256 hash, which is only safe for long random keys, so prefer generated keys. To hash an existing key of at least 32 random characters:
-
-```
-./asura --hash-key "your-secret-key"
-```
-
-`--hash-key` rejects shorter or repetitive keys.
-
-### Config {#config}
-
-```
+```yaml
 auth:
   api_keys:
-    - name: "admin"
-      hash: "2c26b46b68ffc..."
+    - name: admin
+      hash: "${ASURA_ADMIN_KEY_HASH}"
       super_admin: true
 ```
 
-### Roles {#roles}
-
-| Role | Access |
-| --- | --- |
-| `viewer` | Monitor-associated read access, scoped through a role binding |
-| `operator` | Viewer reads plus operational monitor, incident and maintenance actions |
-| `administrator` | Every ordinary action; global binding only, without `super_admin` |
-| `role: admin` | Shorthand for explicit super-administrator access |
-| `role: readonly` | A fixed global read set that excludes subscriber contacts and does not grow with new resources |
-
-Use `auth.roles` for custom reusable roles and `api_keys[].role_bindings` for explicit global, group or monitor scopes. See [Access control](access-control.html) for complete YAML examples, built-in actions and role shorthands. Ordinary roles cannot grant `super_admin`.
-
-### Custom Permissions {#custom-permissions}
-
-Direct permissions are global grants and can coexist with role bindings:
-
-```
-auth:
-  api_keys:
-    - name: "ci-bot"
-      hash: "..."
-      permissions:
-        - "monitors.read"
-        - "monitors.write"
-        - "incidents.read"
-```
-
-Permissions use `resource.action`, for example `monitors.pause`. Each resource with mutation actions also accepts `resource.write`, which grants all of that resource's mutations. A write grant never grants read access or access to another resource. Unknown resources, actions, roles, and wildcard scopes are rejected.
-
-| Resource | Actions |
-| --- | --- |
-| `monitors` | `read`, `create`, `update`, `delete`, `pause`, `resume`, `status`, `clone`, `assign` |
-| `diagnostics` | `read` |
-| `incidents` | `read`, `acknowledge`, `resolve`, `severity`, `delete` |
-| `notifications` | `read`, `create`, `update`, `delete`, `test` |
-| `notification_history` | `read` |
-| `escalation_policies` | `read`, `create`, `update`, `delete` |
-| `maintenance` | `read`, `create`, `update`, `delete`, `toggle` |
-| `groups` | `read`, `create`, `update`, `delete` |
-| `tags` | `read`, `create`, `update`, `delete` |
-| `proxies` | `read`, `create`, `update`, `delete` |
-| `agents` | `read`, `create`, `delete` |
-| `status_pages` | `read`, `create`, `update`, `delete` |
-| `subscribers` | `read`, `delete` |
-| `on_call` | `read`, `create`, `update`, `delete`, `override` |
-| `request_logs` | `read` |
-| `audit` | `read` |
-| `settings` | `read` |
-| `database` | `read`, `maintain` |
-| `metrics` | `read` |
-| `sla` | `read` |
-
-Operations may require several independent actions. Cloning checks source read/clone, destination clone, and permission to copy relationships. Moving a monitor checks source/destination update and assignment plus `groups.read`. Editing a resource through a form requires its read and update actions. Bulk changes authorize every selected object. Configuration import and export require `super_admin: true`, even when every ordinary permission is granted. Subscriber contacts require `subscribers.read`; global metrics require the separate operational-export grant `metrics.read`.
-
-`diagnostics.read` supports monitor/group scope and must be granted explicitly for raw check output, incident causes/timeline text and assertion/extraction definitions. It is absent from the built-in viewer/operator roles and the `readonly` shorthand; administrator includes it. It never grants ordinary monitor or incident reads by itself. See [Diagnostic access](access-control.html#diagnostic-access).
-
-### Resource scopes {#resource-scopes}
-
-Each resource has its own scopes: `monitors.*` does not cover groups, tags, proxies, agents, status pages, subscribers or SLA reports, and `notifications.*` does not cover notification history or on-call rotations. Grant each resource you need explicitly. Replace a write umbrella with individual actions when a key should only perform part of the workflow. A key needs access to at least one application page to start a web session; API-only permissions such as `metrics.read` still work through the API. Session requests recheck the key's current permissions.
-
-### Using a Key {#using-a-key}
-
-**API**: Pass the raw key (not the hash) in the `X-API-Key` header:
-
-```
-curl -H "X-API-Key: ak_a8f3e7b2c1d9..." https://example.com/asura/api/v1/monitors
-```
-
-**Web UI**: Enter the key on the login page and complete its configured two-factor challenge. Sessions default to 24 hours and use an HttpOnly cookie; `auth.session.lifetime` and `auth.session.cookie_secure` configure lifetime and the Secure flag. Keep Secure enabled for HTTPS deployments. Login is rate-limited per IP, and each request resolves the current key's permissions.
-
-## Monitor Settings {#monitor-settings}
-
-| Setting | Default | Description |
+| Setting | Default | Meaning |
 | --- | --- | --- |
-| `workers` | `10` | Concurrent check workers |
-| `default_interval` | `60s` | Default check interval for new monitors |
-| `default_timeout` | `10s` | Default per-monitor check timeout, including command checks |
-| `adaptive_intervals` | `true` | Dynamically adjust check frequency based on monitor stability |
-| `failure_threshold` | `3` | Consecutive failures before opening an incident |
-| `success_threshold` | `1` | Consecutive successes before resolving an incident |
-| `heartbeat_check_interval` | `30s` | Scan interval for expired heartbeat deadlines |
-| `allow_private_targets` | `false` | Permit private/reserved target addresses for server checks |
-| `command_allowlist` | `[]` | Allowed command executable paths; empty blocks all command checks |
-| `private_smtp_hosts` | `[]` | SMTP host names notification channels may use even when they resolve to private or reserved addresses |
-| `docker_sockets` | `[/var/run/docker.sock]` | Clean absolute socket paths Docker checks may use; empty allows only the default socket |
+| `auth.session.lifetime` | `24h` | How long a browser stays signed in without using Asura, at least `1m` |
+| `auth.session.cookie_secure` | `true` | Send the session cookie over HTTPS only |
+| `auth.login.rate_limit_per_sec` | `0.2` | Sign-in attempts per second for each client |
+| `auth.login.rate_limit_burst` | `5` | Attempts a client may make at once |
+| `auth.totp.required` | `false` | Refuse web sign-in with keys that have no two-factor code |
 
-These keys are under `monitor`. Each monitor can override its interval, timeout and incident thresholds. There is no separate command timeout: the worker applies the monitor's timeout to the command's context. Older `command_timeout` and `max_concurrent_dns` YAML keys had no runtime effect and remain ignored.
+### Generate a key {#generating-a-key}
 
-### Adaptive Intervals {#adaptive-intervals}
-
-When enabled, the scheduler adjusts the effective check interval per monitor based on its recent behavior:
-
-- **Stable monitors** (60+ consecutive successes) gradually slow to 2x their base interval, reducing unnecessary load
-- **Flapping monitors** (failure after being slowed down) snap back to 0.5x for faster detection
-- **Recovering monitors** return to the normal base interval until stability is re-established
-- **Actively failing monitors** stay at the normal base interval
-
-The configured base interval is unchanged; adaptive intervals change the scheduler's effective timing, with a five-second minimum. Disable them with `adaptive_intervals: false`.
-
-## Encryption at Rest {#encryption-at-rest}
-
-Monitor settings, notification-channel settings and proxy passwords can be encrypted in the database with AES-256-GCM. This protects those stored fields; it does not encrypt the entire database or all free-text metadata.
-
-```
-database:
-  encryption_key: "64-hex-character-key-from-asura---setup"
+```sh
+asura --setup
 ```
 
-`asura --setup` generates a random key, and the Linux installer and Docker example configure one. The server logs a warning at startup when encryption is off or the key is shorter than 32 characters.
+This prints a new API key, its hash and an encryption key. Put the hash in `config.yaml` and give the API key, which cannot be recovered, to its user.
 
-When configured, those fields are encrypted on write and decrypted for authorized internal use. Existing plaintext remains readable and is encrypted on its next update. Encryption derives a key with PBKDF2-HMAC-SHA256 and a persisted salt. Keep the matching encryption key with your database backup. Ordinary API and form reads still redact saved credentials.
+In Docker, use `docker compose run --rm --no-deps asura --setup`.
 
-## Data Rollup {#data-rollup}
+To use a key of your own, at least 32 random characters:
 
-Check results are automatically aggregated into hourly and daily rollups by the retention worker. Chart queries select the appropriate tier based on the requested time range:
+```sh
+asura --hash-key "your-secret-key"
+```
 
-- Up to 7 days: raw check results
-- Over 7 days through 90 days: hourly aggregates (response-time statistics and status counts)
-- Over 90 days: daily aggregates
+### Use a key {#using-a-key}
 
-Hourly rollups are retained for 90 days and daily rollups for one calendar year. A failed rollup pass retains its source history rather than deleting unsummarized checks. Raw-history and request-log retention use these separate settings:
+Enter it on the sign-in page, or send it with an API request:
 
-| Setting | Default | Purpose |
+```sh
+curl -H "X-API-Key: $KEY" https://monitor.example.com/api/v1/monitors
+```
+
+Removing or replacing a key ends its sessions.
+
+### Two-factor sign-in {#two-factor-sign-in}
+
+Add `totp: true` to a key in `config.yaml`, create its secret and restart Asura:
+
+```sh
+sudo -u asura asura --config /etc/asura/config.yaml --setup-totp admin
+```
+
+In Docker:
+
+```sh
+docker compose run --rm --no-deps asura --setup-totp admin
+```
+
+Enter the secret it prints in an authenticator app. To test a code from the app, use `--verify-totp admin 123456` instead; `--remove-totp admin` starts over.
+
+API requests need only the key.
+
+### Roles and permissions {#roles}
+
+<span id="custom-permissions"></span><span id="resource-scopes"></span><span id="config"></span>
+
+See [access control](access-control.html).
+
+## Monitoring {#monitor-settings}
+
+Under `monitor`:
+
+| Setting | Default | Meaning |
 | --- | --- | --- |
-| `database.retention_days` | `90` | Retain raw checks, resolved incidents and their events, content changes, audit records and notification history |
-| `database.request_log_retention_days` | `7` | Retain request history |
-| `database.retention_period` | `1h` | Interval between rollup and retention passes; one also runs at startup |
+| `workers` | `50` | Checks that can run at once |
+| `default_interval` | `60s` | Time between checks of a new monitor |
+| `default_timeout` | `10s` | Time limit of a new monitor's checks |
+| `failure_threshold` | `3` | Failures in a row that open a new monitor's incident |
+| `success_threshold` | `1` | Successes in a row that resolve it |
+| `adaptive_intervals` | `true` | [Adapt the time between checks](#adaptive-intervals) |
+| `heartbeat_check_interval` | `30s` | How often to look for missed heartbeats |
+| `allow_private_targets` | `false` | Let checks and alerts reach private addresses |
+| `private_smtp_hosts` | none | Mail servers that alerts may use on a private address |
+| `command_allowlist` | none | Programs [command checks](monitors.html#command) may run |
+| `docker_sockets` | `/var/run/docker.sock` | Sockets [container checks](monitors.html#docker) may use |
 
-Metrics use verified probe observations. History with an `unknown` source remains available as history but does not enter those calculations.
+**To monitor your own network, set `allow_private_targets: true`.** It is off so that someone who can add monitors cannot use Asura to probe the network it runs in.
 
-## Keyboard Shortcuts {#keyboard-shortcuts}
+If the log says that checks are running late, raise `workers`.
 
-| Key | Action |
-| --- | --- |
-| `Ctrl+K` / `Cmd+K` | Open search |
-| `Escape` | Close modal |
+### Adaptive intervals {#adaptive-intervals}
 
-The search shortcut works while typing in a form. To create a monitor from the keyboard, open search, choose **New Monitor**, and press Enter. That action appears only when creation is allowed. Unmodified character keys do not trigger global navigation or search.
+Asura checks a stable monitor less often: after 60 successes in a row, the interval grows in steps to twice its value. When such a monitor fails, the next check comes after half the interval, and then at the normal one. Set `adaptive_intervals: false` to always use the interval you chose.
 
-## Maintenance Scheduling {#maintenance-scheduling}
+## Subscriptions {#subscriptions}
 
-Maintenance windows support 6 scheduling modes:
+Visitors can [subscribe to a status page](status-pages.html#subscriptions) when this is on. Email needs a mail server; webhooks do not.
 
-| Mode | Description |
-| --- | --- |
-| `manual` | Toggle on/off manually via the web UI or API. No schedule. |
-| (empty) | One-time window with fixed start and end time. |
-| `cron` | Cron expression (minute hour dom month dow). Window duration = end minus start time. |
-| `daily` | Same time-of-day every day. |
-| `weekly` | Same weekday and time every week. |
-| `monthly` | Same day-of-month and time every month. |
+```yaml
+subscriptions:
+  enabled: true
+  smtp:
+    host: "smtp.example.com"
+    port: 587
+    username: "status@example.com"
+    password: "${SMTP_PASSWORD}"
+    from: "status@example.com"
+    tls_mode: "starttls_required"
+```
 
-During active maintenance, checks and incident state continue while incident announcements are deferred. This does not suppress every possible event type. Manual windows can be toggled via `POST /api/v1/maintenance/{id}/toggle` with `maintenance.toggle` covering every affected monitor. All-monitor windows require a global grant.
+The values of `tls_mode` are the same as for [email alerts](notifications.html#email-smtp).
+
+## Logging {#logging}
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `logging.level` | `info` | `debug`, `info`, `warn` or `error` |
+| `logging.format` | `text` | `text` or `json` |
+
+<span id="keyboard-shortcuts"></span><span id="maintenance-scheduling"></span>
+For maintenance windows, see [monitors](monitors.html#maintenance).
