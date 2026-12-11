@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Asura – one-command VPS installer
+# Installs or upgrades Asura as a systemd service.
 # Usage: sudo bash install.sh
 
-GO_VERSION="1.27.4"
+GO_VERSION="1.27.5"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="/usr/local/bin"
 LICENSE_DIR="/usr/share/licenses/asura"
 CONFIG_DIR="/etc/asura"
 DATA_DIR="/var/lib/asura"
 SERVICE_USER="asura"
-GO_INSTALL_ROOT="/usr/local/go"
+GO_INSTALL_ROOT="/usr/local/lib/asura/go"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -29,10 +29,6 @@ cleanup() {
     fi
 }
 
-version_ge() {
-    printf '%s\n%s\n' "$2" "$1" | sort -V -C
-}
-
 local_go_version() {
     local output
     output=$(GOTOOLCHAIN=local "$1" version 2>/dev/null) || return 1
@@ -40,28 +36,23 @@ local_go_version() {
     printf '%s\n' "${BASH_REMATCH[1]}"
 }
 
+# Only these compilers were audited for THIRD_PARTY_NOTICES.txt.
 supported_go_version() {
-    version_ge "$1" "$GO_MIN_VERSION" || return 1
-    # The newer supported release line also needs its security patches.
-    if [[ "${1%.*}" == "${GO_VERSION%.*}" ]]; then
-        version_ge "$1" "$GO_VERSION" || return 1
-    fi
+    [[ "$1" == "$GO_MIN_VERSION" || "$1" == "$GO_VERSION" ]]
 }
 
 select_go() {
     GO_MIN_VERSION=$(awk '$1 == "go" { print $2; exit }' "${SCRIPT_DIR}/go.mod")
     [[ "$GO_MIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || error "Could not read the required Go version from ${SCRIPT_DIR}/go.mod"
-    version_ge "$GO_VERSION" "$GO_MIN_VERSION" || error "Pinned Go ${GO_VERSION} is older than go.mod requires (${GO_MIN_VERSION})"
 
-    GO_BIN=$(type -P go || true)
-    if [[ -n "$GO_BIN" ]]; then
-        GO_BIN="$(cd "$(dirname "$GO_BIN")" && pwd)/$(basename "$GO_BIN")"
-    fi
-    local current_go
-    if [[ -z "$GO_BIN" ]] || ! current_go=$(local_go_version "$GO_BIN") || ! supported_go_version "$current_go"; then
-        warn "Installing a patched Go toolchain (minimum ${GO_MIN_VERSION}, preferred ${GO_VERSION})"
-        install_go
-    fi
+    local candidate current_go
+    GO_BIN=""
+    for candidate in "$(type -P go || true)" "${GO_INSTALL_ROOT}/bin/go"; do
+        [[ -x "$candidate" ]] && current_go=$(local_go_version "$candidate") && supported_go_version "$current_go" || continue
+        GO_BIN="$(cd "$(dirname "$candidate")" && pwd)/$(basename "$candidate")"
+        break
+    done
+    [[ -n "$GO_BIN" ]] || install_go
 
     current_go=$(local_go_version "$GO_BIN") || error "Could not verify Go at ${GO_BIN}"
     supported_go_version "$current_go" || error "Go ${current_go} at ${GO_BIN} is not supported"
@@ -74,12 +65,13 @@ stage_go_install() (
 
     local expected_sha
     case "$GOARCH" in
-        amd64) expected_sha="7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840" ;;
-        arm64) expected_sha="3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92" ;;
+        amd64) expected_sha="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91" ;;
+        arm64) expected_sha="6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb" ;;
         *)     error "No pinned Go checksum for ${GOARCH}" ;;
     esac
 
     local stage installed=0
+    mkdir -p "$(dirname "$GO_INSTALL_ROOT")"
     stage=$(mktemp -d "${GO_INSTALL_ROOT}.stage.XXXXXX") || error "Could not create Go staging directory"
     cleanup_go_stage() {
         local status=$?
@@ -206,13 +198,12 @@ server:
   read_timeout: 30s
   write_timeout: 30s
   idle_timeout: 120s
-  rate_limit_per_sec: 10
-  rate_limit_burst: 20
 
   # Serve under a sub-path (e.g. "/asura" for https://example.com/asura)
   # base_path: "/asura"
 
-  # Public URL for notification links (optional, auto-detected if unset)
+  # Public URL used in notification messages and links.
+  # Falls back to http://{listen}{base_path} if unset, https:// with tls_cert.
   # external_url: "https://example.com/asura"
 
   # Trusted reverse proxy IPs/CIDRs for X-Forwarded-For / X-Real-IP
@@ -239,7 +230,6 @@ auth:
     cookie_secure: true  # Secure cookies; set false only for direct HTTP access without a TLS reverse proxy
 
 monitor:
-  workers: 10
   default_timeout: 10s
   default_interval: 60s
   failure_threshold: 3
@@ -262,6 +252,13 @@ cp "${SCRIPT_DIR}/asura.service" /etc/systemd/system/asura.service
 systemctl daemon-reload
 systemctl enable asura
 systemctl restart asura
+for _ in 1 2 3 4 5; do
+    sleep 1
+    if ! systemctl is-active --quiet asura; then
+        journalctl -u asura -n 20 --no-pager
+        error "Asura did not start. Its log is above."
+    fi
+done
 info "Systemd service installed and started"
 
 # ── Done ───────────────────────────────────────────────────────────
@@ -281,7 +278,7 @@ echo "  Service       : systemctl status asura"
 echo ""
 echo "  IMPORTANT: Asura binds to 127.0.0.1 by default (not exposed)."
 echo "  Set up a reverse proxy (nginx/caddy) to expose it securely."
-echo "  See README.md for reverse proxy configuration examples."
+echo "  Examples: https://y0f.github.io/asura/deployment.html"
 echo ""
 echo "  Back up ${CONFIG_DIR}/config.yaml: it holds the database encryption key."
 echo "  Save your admin API key — it cannot be recovered."

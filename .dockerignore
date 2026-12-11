@@ -1,6 +1,5 @@
-*.db
-*.db-wal
-*.db-shm
+**/*.db*
+/asura-backup/
 config.yaml
 .env
 .git
@@ -21,14 +20,10 @@ dist/
 /.testrun/
 /node_modules/
 /asura
-/asura.exe
 /asura-agent
-/asura-agent.exe
 /asura-postgres
-/asura-postgres.exe
 /asura-dev*
 /tailwindcss
-/tailwindcss.exe
 coverage.out
 postgres-coverage.out
 /.build/

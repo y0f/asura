@@ -6,8 +6,6 @@ labels: bug
 
 **Describe the bug**
 
-A clear description of what the bug is.
-
 **To reproduce**
 
 Steps to reproduce:
@@ -21,7 +19,7 @@ What you expected to happen.
 
 **Environment**
 
-- Asura version: `asura -version`
+- Asura version: `asura --version`
 - OS:
 - Go version (if building from source):
 

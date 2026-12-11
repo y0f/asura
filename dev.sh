@@ -4,11 +4,9 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
 BINARY=./asura-dev
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) BINARY+=.exe ;; esac
 NEXT="${BINARY}.next"
 CONFIG=config.yaml
 TAILWIND=./tailwindcss
-[[ ! -x ./tailwindcss.exe ]] || TAILWIND=./tailwindcss.exe
 [[ -x "$TAILWIND" ]] || { echo '[dev] Download the standalone Tailwind CLI first (see CONTRIBUTING.md).' >&2; exit 1; }
 PID=""
 
