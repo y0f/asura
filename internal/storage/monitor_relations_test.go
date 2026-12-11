@@ -17,9 +17,7 @@ func TestMonitorRelationSaveRollsBackEveryField(t *testing.T) {
 		t.Fatal(err)
 	}
 	monitor := monitors[0]
-	if err := store.SetMonitorNotificationChannels(ctx, monitor.ID, []int64{channel.ID}); err != nil {
-		t.Fatal(err)
-	}
+	setMonitorChannels(t, store, monitor.ID, channel.ID)
 	originalName := monitor.Name
 	access := MonitorAccess{MonitorIDs: []int64{monitor.ID}}
 	for _, failure := range []string{"preparation", "relationship"} {
@@ -62,9 +60,7 @@ func TestMonitorUpdatePreservesCurrentHiddenRelationships(t *testing.T) {
 	}
 	// The form snapshot predates another administrator's new assignment/move.
 	stale := copyMonitorSnapshot(monitor)
-	if err := store.SetMonitorNotificationChannels(ctx, monitor.ID, []int64{channel.ID}); err != nil {
-		t.Fatal(err)
-	}
+	setMonitorChannels(t, store, monitor.ID, channel.ID)
 	if _, err := store.BulkSetMonitorGroup(ctx, []int64{monitor.ID}, &groups[1].ID); err != nil {
 		t.Fatal(err)
 	}

@@ -3,90 +3,69 @@ package api
 import (
 	"errors"
 	"net/http"
-	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/sla"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/sla"
 )
 
-func (h *Handler) MonitorSLA(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
+var errNoSLATarget = app.InvalidInput("monitor has no SLA target configured")
 
-	mon, ok := h.requireMonitor(w, r, id, "sla.read")
+func (h *Handler) MonitorSLA(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-
-	if !mon.HasSampledMetrics() {
-		writeError(w, http.StatusBadRequest, "sample-based SLA is unavailable for manual and heartbeat monitors")
+	m, ok := h.requireMonitor(w, r, id, "sla.read")
+	if !ok {
 		return
 	}
-	if mon.SLATarget <= 0 {
-		writeError(w, http.StatusBadRequest, "monitor has no SLA target configured")
+	if !m.HasSampledMetrics() {
+		h.fail(w, r, app.InvalidInput("sample-based SLA is unavailable for manual and heartbeat monitors"))
 		return
 	}
-
-	status, err := sla.Compute(r.Context(), h.store, mon.ID, httputil.MonitorAccess(r.Context(), "sla.read")...)
+	if m.SLATarget <= 0 {
+		h.fail(w, r, errNoSLATarget)
+		return
+	}
+	status, err := sla.Compute(r.Context(), h.store, m.ID, actor(r).MonitorAccess("sla.read")...)
+	if errors.Is(err, sla.ErrUnavailable) {
+		h.fail(w, r, app.InvalidInput(err.Error()))
+		return
+	}
 	if err != nil {
-		if errors.Is(err, sla.ErrUnavailable) {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		if monitorMutationError(w, err) {
-			return
-		}
-		h.logger.Error("compute sla", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to compute SLA")
+		h.fail(w, r, app.StoreError(err, monitorMissing, "failed to compute SLA"))
 		return
 	}
-
 	if status.Target <= 0 {
-		writeError(w, http.StatusBadRequest, "monitor has no SLA target configured")
+		h.fail(w, r, errNoSLATarget)
 		return
 	}
-	name := mon.Name
-	if !httputil.GetAPIKey(r.Context()).AllowsMonitor("monitors.read", mon.ID, mon.GroupID) {
+	name := m.Name
+	if !actor(r).Key.AllowsMonitor("monitors.read", m.ID, m.GroupID) {
 		name = ""
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"monitor_id":   mon.ID,
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{
+		"monitor_id":   m.ID,
 		"monitor_name": name,
 		"sla":          status,
 	})
 }
 
 func (h *Handler) SLAReport(w http.ResponseWriter, r *http.Request) {
-	year, month, err := sla.ParsePeriod(r.URL.Query().Get("period"), time.Now().UTC())
+	month, entries, err := httputil.SLAReport(r, h.store)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		h.fail(w, r, err)
 		return
 	}
-
-	entries, err := sla.ComputeReport(r.Context(), h.store, year, month, httputil.MonitorAccess(r.Context(), "sla.read")...)
-	if err != nil {
-		h.logger.Error("compute sla report", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to compute SLA report")
-		return
-	}
-
-	httputil.RedactSLAMonitorNames(r.Context(), entries)
-	if entries == nil {
-		entries = []*sla.ReportEntry{}
-	}
-
 	breached := 0
-	for _, e := range entries {
-		if e.Breached {
+	for _, entry := range entries {
+		if entry.Breached {
 			breached++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"period":   time.Date(year, month, 1, 0, 0, 0, 0, time.UTC).Format("2006-01"),
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{
+		"period":   month.Format("2006-01"),
 		"monitors": len(entries),
 		"breached": breached,
 		"entries":  entries,
@@ -94,28 +73,10 @@ func (h *Handler) SLAReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) SLAReportExport(w http.ResponseWriter, r *http.Request) {
-	year, month, err := sla.ParsePeriod(r.URL.Query().Get("period"), time.Now().UTC())
+	month, entries, err := httputil.SLAReport(r, h.store)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		h.fail(w, r, err)
 		return
 	}
-
-	entries, err := sla.ComputeReport(r.Context(), h.store, year, month, httputil.MonitorAccess(r.Context(), "sla.read")...)
-	if err != nil {
-		h.logger.Error("export sla report", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to compute SLA report")
-		return
-	}
-
-	httputil.RedactSLAMonitorNames(r.Context(), entries)
-	if entries == nil {
-		entries = []*sla.ReportEntry{}
-	}
-
-	period := time.Date(year, month, 1, 0, 0, 0, 0, time.UTC).Format("2006-01")
-	w.Header().Set("Content-Disposition", "attachment; filename=sla-report-"+period+".json")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"period":  period,
-		"entries": entries,
-	})
+	httputil.WriteSLAReport(w, month, entries)
 }

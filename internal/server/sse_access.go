@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
+	"github.com/y0f/asura/v4/internal/httputil"
 )
 
 var errStreamIdentity = errors.New("stream identity is no longer valid")
@@ -63,5 +63,5 @@ func (s *Server) authorizeEvent(r *http.Request, event *SSEEvent) (bool, error) 
 		return false, nil
 	}
 	ctx = context.WithValue(ctx, httputil.CtxKeyAPIKey, key)
-	return s.store.MonitorMatchesAccess(ctx, event.MonitorID, httputil.MonitorAccess(ctx, permission)...)
+	return s.store.MonitorMatchesAccess(ctx, event.MonitorID, httputil.Actor(ctx).MonitorAccess(permission)...)
 }

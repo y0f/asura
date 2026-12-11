@@ -1,0 +1,29 @@
+package views
+
+type ErrorParams struct {
+	LayoutParams
+	Message string
+	// SignedIn shows the error inside the app.
+	SignedIn bool
+}
+
+templ ErrorPage(p ErrorParams) {
+	if p.SignedIn {
+		@Layout(p.LayoutParams) {
+			@PageHeader(PageHeaderParams{Title: p.Title})
+			@EmptyState(p.Message) {
+				<a href={ templ.SafeURL(p.HomePath()) } class="btn-secondary">{ "Go to " + p.homeLabel() }</a>
+			}
+		}
+	} else {
+		<!DOCTYPE html>
+		<html lang="en" data-theme="dark">
+			<head>
+				@authHead(p.BasePath, p.Title)
+			</head>
+			@authShell(p.BasePath, p.Title, p.Message, "") {
+				<a href={ templ.SafeURL(p.BasePath + "/") } class="btn-secondary">Go to Asura</a>
+			}
+		</html>
+	}
+}

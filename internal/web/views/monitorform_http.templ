@@ -1,0 +1,71 @@
+package views
+
+import "fmt"
+
+templ monitorHTTPSettings(p MonitorFormParams) {
+	@monitorTypeFields("http") {
+		@SelectField(Field{ID: "settings_method", Label: "Method", Width: "quarter", Attrs: templ.Attributes{"x-model": "httpMethod"}}) {
+			for _, method := range p.httpMethods() {
+				<option>{ method }</option>
+			}
+		}
+		@InputField("number", Field{ID: "settings_expected_status", Label: "Expected status", Width: "quarter", Attrs: p.expectedStatusAttrs()})
+		@InputField("number", Field{ID: "settings_max_redirects", Label: "Maximum redirects", Width: "quarter", Attrs: templ.Attributes{"value": fmt.Sprint(p.MaxRedirects), "min": "0", "max": "100"}})
+		@SelectField(Field{ID: "settings_auth_method", Label: "Authentication", Width: "quarter", Attrs: templ.Attributes{"x-model": "authMethod"}}) {
+			<option value="none">None</option>
+			<option value="basic">Basic</option>
+			<option value="bearer">Bearer token</option>
+			<option value="oauth2">OAuth2</option>
+		}
+		@monitorHTTPAuth(p)
+		@fieldsWhen("hasBody") {
+			@SelectField(Field{ID: "settings_body_encoding", Label: "Body encoding", Width: "quarter"}) {
+				@Option("json", "JSON", p.HTTP.BodyEncoding == "json")
+				@Option("xml", "XML", p.HTTP.BodyEncoding == "xml")
+				@Option("form", "Form", p.HTTP.BodyEncoding == "form")
+				@Option("raw", "Raw, no content type", p.HTTP.BodyEncoding == "raw")
+			}
+			@CodeField(Field{ID: "settings_body", Label: "Body", Attrs: templ.Attributes{"rows": "3"}}, p.HTTP.Body) {
+				if p.storedSecret("http", "body") {
+					@savedPayload("body")
+				}
+			}
+		}
+		@HeaderListEditor("httpHeaders", "settings_header")
+		<div class="switch-list">
+			@SwitchField(Field{ID: "settings_cache_buster", Label: "Bypass caches", Hint: "Add a unique value to each request.", Attrs: templ.Attributes{"checked": p.HTTP.CacheBuster}})
+			@SwitchField(Field{ID: "settings_skip_tls_verify", Label: "Ignore TLS errors", Hint: "Accept expired or untrusted certificates.", Attrs: templ.Attributes{"checked": p.HTTP.SkipTLSVerify}})
+			@SwitchField(Field{ID: "settings_mtls_enabled", Label: "Mutual TLS", Hint: "Present a client certificate.", Attrs: templ.Attributes{"checked": p.HTTP.MTLSEnabled, "x-model": "mtlsEnabled"}})
+		</div>
+		@monitorHTTPCertificates(p)
+	}
+}
+
+templ monitorHTTPAuth(p MonitorFormParams) {
+	@fieldsWhen("authMethod === 'basic'") {
+		@InputField("text", Field{ID: "settings_basic_auth_user", Label: "Username", Width: "half", Attrs: templ.Attributes{"value": p.HTTP.BasicAuthUser}})
+		@SecretField(Field{ID: "settings_basic_auth_pass", Label: "Password", Width: "half"}, "basic_auth_pass", p.storedSecret("http", "basic_auth_pass"))
+	}
+	@fieldsWhen("authMethod === 'bearer'") {
+		@SecretField(Field{ID: "settings_bearer_token", Label: "Token"}, "bearer_token", p.storedSecret("http", "bearer_token"))
+	}
+	@fieldsWhen("authMethod === 'oauth2'") {
+		@SecretURLField(Field{ID: "settings_oauth2_token_url", Label: "Token URL", Attrs: templ.Attributes{"value": p.HTTP.OAuth2TokenURL, "placeholder": "https://auth.example.com/oauth/token"}}, "oauth2_token_url", p.storedSecret("http", "oauth2_token_url"))
+		@InputField("text", Field{ID: "settings_oauth2_client_id", Label: "Client ID", Width: "half", Attrs: templ.Attributes{"value": p.HTTP.OAuth2ClientID}})
+		@SecretField(Field{ID: "settings_oauth2_client_secret", Label: "Client secret", Width: "half"}, "oauth2_client_secret", p.storedSecret("http", "oauth2_client_secret"))
+		@InputField("text", Field{ID: "settings_oauth2_scopes", Label: "Scopes", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.HTTP.OAuth2Scopes, "placeholder": "read write"}})
+		@InputField("text", Field{ID: "settings_oauth2_audience", Label: "Audience", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.HTTP.OAuth2Audience, "placeholder": "https://api.example.com"}})
+	}
+}
+
+templ monitorHTTPCertificates(p MonitorFormParams) {
+	@fieldsWhen("mtlsEnabled") {
+		@CodeField(Field{ID: "settings_mtls_client_cert", Label: "Client certificate (PEM)", Attrs: templ.Attributes{"rows": "4", "placeholder": "-----BEGIN CERTIFICATE-----"}}, p.HTTP.MTLSClientCert)
+		@CodeField(Field{ID: "settings_mtls_client_key", Label: "Client key (PEM)", Attrs: p.clientKeyAttrs()}, "") {
+			if p.storedSecret("http", "mtls_client_key") {
+				@clearSecret("mtls_client_key", "Remove saved value")
+			}
+		}
+		@CodeField(Field{ID: "settings_mtls_ca_cert", Label: "CA certificate (PEM)", Hint: "For servers with a self-signed certificate.", Optional: true, Attrs: templ.Attributes{"rows": "3", "placeholder": "-----BEGIN CERTIFICATE-----"}}, p.HTTP.MTLSCACert)
+	}
+}

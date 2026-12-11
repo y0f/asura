@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/notifier"
+	"github.com/y0f/asura/v4/internal/notifier"
 )
 
 func TestAssembleNotificationSettingsWebhook(t *testing.T) {
@@ -163,71 +163,14 @@ func TestAssembleNotificationSettingsUnknown(t *testing.T) {
 	}
 }
 
-func TestParseNotificationEventsCheckboxes(t *testing.T) {
-	form := url.Values{
-		"event_incident_created":  {"on"},
-		"event_incident_resolved": {"on"},
-	}
-	r := buildFormRequest(form)
-	events := parseNotificationEvents(r)
-
-	if len(events) != 2 {
-		t.Fatalf("expected 2 events, got %d: %v", len(events), events)
-	}
-	has := map[string]bool{}
-	for _, e := range events {
-		has[e] = true
-	}
-	if !has["incident.created"] || !has["incident.resolved"] {
-		t.Errorf("events = %v", events)
-	}
-}
-
-func TestParseNotificationEventsAllChecked(t *testing.T) {
-	form := url.Values{
-		"event_incident_created":      {"on"},
-		"event_incident_resolved":     {"on"},
-		"event_incident_acknowledged": {"on"},
-		"event_content_changed":       {"on"},
-	}
-	r := buildFormRequest(form)
-	events := parseNotificationEvents(r)
-
-	if len(events) != 4 {
-		t.Fatalf("expected 4 events, got %d", len(events))
-	}
-}
-
-func TestParseNotificationEventsCSVFallback(t *testing.T) {
-	form := url.Values{
-		"events": {"incident.created,content.changed"},
-	}
-	r := buildFormRequest(form)
-	events := parseNotificationEvents(r)
-
-	if len(events) != 2 {
-		t.Fatalf("expected 2 events from CSV, got %d: %v", len(events), events)
-	}
-}
-
-func TestParseNotificationEventsEmpty(t *testing.T) {
-	r := buildFormRequest(url.Values{})
-	events := parseNotificationEvents(r)
-
-	if len(events) != 0 {
-		t.Errorf("expected empty events, got %v", events)
-	}
-}
-
 func TestParseNotificationFormFormMode(t *testing.T) {
 	form := url.Values{
-		"name":                    {"My Webhook"},
-		"type":                    {"webhook"},
-		"enabled":                 {"on"},
-		"notif_settings_mode":     {"form"},
-		"notif_webhook_url":       {"https://example.com/hook"},
-		"event_incident_created":  {"on"},
-		"event_incident_resolved": {"on"},
+		"name":                {"My Webhook"},
+		"type":                {"webhook"},
+		"enabled":             {"on"},
+		"notif_settings_mode": {"form"},
+		"notif_webhook_url":   {"https://example.com/hook"},
+		"event_types":         {"incident.created", "incident.resolved"},
 	}
 
 	h := testWebHandler(t)

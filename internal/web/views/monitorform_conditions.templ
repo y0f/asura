@@ -1,0 +1,109 @@
+package views
+
+templ monitorConditions(p MonitorFormParams) {
+	@FormSection(Section{ID: "conditions-title", Title: "Conditions", Intro: "What a healthy response looks like.", Action: editorToggle("advancedAssertions", "!passive && !needsJSON")}) {
+		<p x-show="passive" class="form-hint">Conditions apply only to active checks. Saved rules remain stored and inactive for this monitor type.</p>
+		<fieldset x-show="!passive" :disabled="passive" class="field-group">
+			if p.SecretsStored["assertions"] {
+				@savedConditions(p.canReadDiagnostics("monitors.read", p.Monitor.ID, p.Monitor.GroupID))
+			}
+			<input type="hidden" name="assertions_mode" :value="advancedAssertions ? 'json' : 'form'"/>
+			@editorFields("advancedAssertions", true) {
+				@CodeField(Field{ID: "assertions_json", Label: "Conditions (JSON)", Attrs: templ.Attributes{"rows": "8", "placeholder": "{}"}}, p.AssertionsRaw)
+			}
+			@editorFields("advancedAssertions", false) {
+				<input type="hidden" name="group_count" :value="conditions.groups.length"/>
+				<input type="hidden" name="condition_set_operator" :value="conditions.operator"/>
+				<p x-show="!conditions.groups.length">
+					if p.SecretsStored["assertions"] {
+						Keep the saved conditions or add replacement rules.
+					} else {
+						No conditions. The check passes when the target responds successfully.
+					}
+				</p>
+				<template x-for="(group, gi) in conditions.groups" :key="gi">
+					@conditionGroup()
+				</template>
+				<div>
+					<button type="button" @click="addConditionGroup()" class="btn-secondary btn-sm">Add condition group</button>
+				</div>
+			}
+		</fieldset>
+	}
+}
+
+templ savedConditions(visible bool) {
+	<div class="field">
+		if visible {
+			<p class="form-hint">Saved conditions are shown below. Leaving the editor empty keeps the saved rules; new conditions replace them.</p>
+		} else {
+			<p class="form-hint">Saved conditions stay hidden without diagnostic access. Leave the editor empty to keep them; new conditions replace the saved rules.</p>
+		}
+		<label class="choice">
+			<input id="remove_saved_assertions" type="checkbox" name="clear_secrets" value="assertions" class="form-checkbox" aria-describedby="remove-assertions-help"/>
+			Remove saved conditions
+		</label>
+		<p id="remove-assertions-help" class="form-hint">Removal also discards any replacement conditions entered below.</p>
+	</div>
+}
+
+templ conditionGroup() {
+	<div class="condition-group">
+		<div class="cluster" x-show="gi > 0">
+			<select x-model="conditions.operator" aria-label="Combine groups with" class="form-select">
+				<option value="and">and</option>
+				<option value="or">or</option>
+			</select>
+		</div>
+		<input type="hidden" :name="'group_' + gi + '_operator'" :value="group.operator"/>
+		<input type="hidden" :name="'group_' + gi + '_count'" :value="group.conditions.length"/>
+		<div class="condition-heading">
+			<span class="cluster">
+				Match
+				<select x-model="group.operator" aria-label="Group match mode" class="form-select">
+					<option value="and">all</option>
+					<option value="or">any</option>
+				</select>
+				of these conditions
+			</span>
+			<button type="button" @click="conditions.groups.splice(gi, 1)" class="row-action row-action-danger" title="Remove group" aria-label="Remove group">
+				@Icon("x")
+			</button>
+		</div>
+		<template x-for="(condition, ci) in group.conditions" :key="ci">
+			@conditionRow()
+		</template>
+		<div>
+			<button type="button" @click="group.conditions.push(newCondition())" class="btn-secondary btn-sm">Add condition</button>
+		</div>
+	</div>
+}
+
+templ conditionRow() {
+	<div class="field-row">
+		<select :name="'group_' + gi + '_type_' + ci" x-model="condition.type" @change="changeType(condition, $event.target.value)" aria-label="Condition" class="form-select">
+			<option value="status_code">Status code</option>
+			<option value="body_contains">Body contains</option>
+			<option value="body_regex">Body matches regex</option>
+			<option value="json_path">JSON path</option>
+			<option value="header">Header</option>
+			<option value="response_time">Response time (ms)</option>
+			<option value="cert_expiry">Certificate expiry (days)</option>
+			<option value="dns_record">DNS record</option>
+		</select>
+		<input x-show="needsTarget(condition.type)" :disabled="!needsTarget(condition.type)" type="text" :name="'group_' + gi + '_target_' + ci" x-model="condition.target" placeholder="Header name or JSON path" aria-label="Header name or JSON path" class="form-input"/>
+		<select :name="'group_' + gi + '_operator_' + ci" x-model="condition.operator" aria-label="Operator" class="form-select">
+			<template x-for="op in operatorsFor(condition.type)" :key="op[0]">
+				<option :value="op[0]" x-text="op[1]"></option>
+			</template>
+		</select>
+		<input x-show="needsValue(condition.operator)" :disabled="!needsValue(condition.operator)" type="text" :name="'group_' + gi + '_value_' + ci" x-model="condition.value" placeholder="Expected value" aria-label="Expected value" class="form-input"/>
+		<label class="choice" title="Mark the monitor degraded instead of down when this fails">
+			<input type="checkbox" :name="'group_' + gi + '_degraded_' + ci" value="on" :checked="condition.degraded" @change="condition.degraded = $event.target.checked" class="form-checkbox"/>
+			Degrade only
+		</label>
+		<button type="button" @click="group.conditions.splice(ci, 1)" class="row-action row-action-danger" title="Remove condition" aria-label="Remove condition">
+			@Icon("x")
+		</button>
+	</div>
+}

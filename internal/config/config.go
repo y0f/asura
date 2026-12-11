@@ -5,10 +5,12 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -153,7 +155,7 @@ func Defaults() *Config {
 			},
 		},
 		Monitor: MonitorConfig{
-			Workers:                10,
+			Workers:                50,
 			DefaultTimeout:         10 * time.Second,
 			DefaultInterval:        60 * time.Second,
 			FailureThreshold:       3,
@@ -168,6 +170,26 @@ func Defaults() *Config {
 	}
 }
 
+var envReference = regexp.MustCompile(`\$\$|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*`)
+
+// expandEnv replaces ${NAME} with the environment variable's value, or with
+// nothing when it is not set. $NAME is replaced only when the variable is set,
+// because a password may contain a dollar sign. $$ is a literal dollar sign.
+func expandEnv(text string) string {
+	return envReference.ReplaceAllStringFunc(text, func(reference string) string {
+		if reference == "$$" {
+			return "$"
+		}
+		if name, braced := strings.CutPrefix(reference, "${"); braced {
+			return os.Getenv(strings.TrimSuffix(name, "}"))
+		}
+		if value, set := os.LookupEnv(reference[1:]); set {
+			return value
+		}
+		return reference
+	})
+}
+
 func Load(path string) (*Config, error) {
 	cfg := Defaults()
 
@@ -176,13 +198,11 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
-	// Expand environment variables
-	expanded := os.ExpandEnv(string(data))
-
-	if err := yaml.Unmarshal([]byte(expanded), cfg); err != nil {
+	if err := yaml.Unmarshal([]byte(expandEnv(string(data))), cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
+	cfg.roundDefaultTimeout()
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
 	}
@@ -282,18 +302,40 @@ func (c *Config) validateDatabase() error {
 	if c.Database.RetentionDays <= 0 {
 		return fmt.Errorf("database.retention_days must be positive")
 	}
+	if c.Database.RequestLogRetentionDays <= 0 {
+		return fmt.Errorf("database.request_log_retention_days must be positive")
+	}
 	if c.Database.RetentionPeriod <= 0 {
 		return fmt.Errorf("database.retention_period must be positive")
 	}
 	return nil
 }
 
+const maxDefaultTimeout = 300 * time.Second
+
+// roundDefaultTimeout keeps a value that earlier versions accepted, and that
+// no monitor can have, from stopping the server.
+func (c *Config) roundDefaultTimeout() {
+	timeout := c.Monitor.DefaultTimeout
+	if timeout <= 0 {
+		return
+	}
+	rounded := maxDefaultTimeout
+	if timeout < maxDefaultTimeout {
+		rounded = (timeout + time.Second - 1).Truncate(time.Second)
+	}
+	if rounded != timeout {
+		slog.Warn("monitor.default_timeout must be 1 to 300 whole seconds", "configured", timeout, "used", rounded)
+		c.Monitor.DefaultTimeout = rounded
+	}
+}
+
 func (c *Config) validateMonitorConfig() error {
 	if c.Monitor.Workers <= 0 {
 		return fmt.Errorf("monitor.workers must be positive")
 	}
-	if c.Monitor.DefaultTimeout <= 0 {
-		return fmt.Errorf("monitor.default_timeout must be positive")
+	if timeout := c.Monitor.DefaultTimeout; timeout < time.Second || timeout > maxDefaultTimeout || timeout%time.Second != 0 {
+		return fmt.Errorf("monitor.default_timeout must be 1 to 300 whole seconds")
 	}
 	if c.Monitor.DefaultInterval < 5*time.Second {
 		return fmt.Errorf("monitor.default_interval must be at least 5s")
@@ -313,10 +355,6 @@ func (c *Config) validateMonitorConfig() error {
 		}
 	}
 	return nil
-}
-
-func validateAPIKeys(keys []APIKeyConfig) error {
-	return validateRolesAndAPIKeys(nil, keys)
 }
 
 func validateLogLevel(level string) error {
@@ -411,7 +449,15 @@ func (c *Config) ResolvedExternalURL() string {
 	if c.Server.ExternalURL != "" {
 		return strings.TrimRight(c.Server.ExternalURL, "/")
 	}
-	return "http://" + c.Server.Listen + c.Server.BasePath
+	listen := c.Server.Listen
+	if host, port, err := net.SplitHostPort(listen); err == nil && (host == "" || net.ParseIP(host).IsUnspecified()) {
+		listen = net.JoinHostPort("localhost", port)
+	}
+	scheme := "http://"
+	if c.Server.TLSCert != "" {
+		scheme = "https://"
+	}
+	return scheme + listen + c.Server.BasePath
 }
 
 func parseTrustedProxies(proxies []string) ([]net.IPNet, error) {

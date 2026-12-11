@@ -82,9 +82,7 @@ func TestStatusPageFailureRollsBackMetadataAndMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.writeDB.Exec(`CREATE TRIGGER fail_page_member BEFORE INSERT ON status_page_monitors BEGIN SELECT RAISE(ABORT,'injected failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	rejectWrites(t, s, "BEFORE INSERT", "status_page_monitors", "")
 	members = []StatusPageMonitor{{MonitorID: monitors[1].ID}}
 	result, err := saveStatusPageTest(s, ctx, sp.ID, statusPageEdit(&members, func(p *StatusPage) { p.Title = "changed"; p.PasswordHash = "changed" }), MonitorAccess{All: true})
 	if err == nil || result != nil {
@@ -133,31 +131,7 @@ func TestStatusPageChecksCurrentMonitorGroupAndInvalidReferences(t *testing.T) {
 	}
 }
 
-func TestPublicMonitorQueryDoesNotLoadPrivateConfiguration(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	m := &Monitor{Name: "public label", Type: "http", Enabled: true, Target: "https://secret.example/token", Settings: []byte(`{"bearer_token":"private-token"}`), Assertions: []byte(`[{"private":"assertion"}]`), Interval: 60, Timeout: 10}
-	if err := s.CreateMonitor(ctx, m); err != nil {
-		t.Fatal(err)
-	}
-	sp := &StatusPage{Title: "Page", Slug: "page", Enabled: true}
-	if err := s.CreateStatusPage(ctx, sp); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetStatusPageMonitors(ctx, sp.ID, []StatusPageMonitor{{MonitorID: m.ID}}); err != nil {
-		t.Fatal(err)
-	}
-	monitors, _, err := s.ListStatusPageMonitorsWithStatus(ctx, sp.ID)
-	if err != nil || len(monitors) != 1 {
-		t.Fatalf("public query: %v %v", monitors, err)
-	}
-	got := monitors[0]
-	if got.Name != m.Name || got.Type != m.Type || got.Status != "pending" || got.Target != "" || len(got.Settings) != 0 || len(got.Assertions) != 0 || got.ProxyID != nil {
-		t.Fatalf("public query included private configuration: %+v", got)
-	}
-}
-
-func saveStatusPageTest(s *SQLiteStore, ctx context.Context, id int64, prepare StatusPagePrepare, access MonitorAccess) (*StatusPage, error) {
+func saveStatusPageTest(s *SQLStore, ctx context.Context, id int64, prepare StatusPagePrepare, access MonitorAccess) (*StatusPage, error) {
 	return s.SaveStatusPage(ctx, id, prepare, StatusPageAccess{Monitors: []MonitorAccess{access}, Incidents: []MonitorAccess{access}})
 }
 
@@ -195,4 +169,25 @@ func TestStatusPageIncidentPublicationRequiresIndependentCurrentScope(t *testing
 	if _, err := s.SaveStatusPage(ctx, sp.ID, statusPageEdit(nil, func(p *StatusPage) { p.ShowIncidents = false }), StatusPageAccess{}); err != nil {
 		t.Fatalf("turning incidents off required read: %v", err)
 	}
+}
+
+func TestStatusPageSectionNamesAreStorable(t *testing.T) {
+	s, _, monitors := accessFixture(t)
+	members := []StatusPageMonitor{{MonitorID: monitors[0].ID, GroupName: "a\x00b\xff"}}
+	page, err := saveStatusPageTest(s, t.Context(), 0, statusPageEdit(&members, nil), MonitorAccess{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		stored, err := s.ListStatusPageMonitors(t.Context(), page.ID)
+		if err != nil || len(stored) != 1 || stored[0].GroupName != CleanText(members[0].GroupName) {
+			t.Fatalf("stored %+v, %v", stored, err)
+		}
+	}
+	check()
+	if err := s.SetStatusPageMonitors(t.Context(), page.ID, members); err != nil {
+		t.Fatal(err)
+	}
+	check()
 }

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type AuditLogParams struct {
@@ -42,9 +42,9 @@ func (p AuditLogParams) href(timeRange, action, entity string, page int) string 
 	return p.BasePath + "/audit?" + q.Encode()
 }
 
-var auditActions = []string{"create", "update", "delete", "pause", "resume", "clone", "set_status", "acknowledge", "resolve", "set_severity", "toggle", "export", "import", "login_success", "login_failed", "logout"}
+var auditActions = []string{"create", "update", "delete", "pause", "resume", "clone", "set_status", "acknowledge", "resolve", "set_severity", "toggle", "override", "bulk_pause", "bulk_resume", "bulk_delete", "bulk_set_group", "export", "import", "vacuum", "login_success", "login_success_totp", "login_failed", "login_totp_failed", "login_totp_replay", "login_rate_limited", "login_totp_rate_limited", "session_key_rotated", "logout"}
 
-var auditEntities = []string{"monitor", "monitor_group", "tag", "incident", "notification_channel", "escalation_policy", "on_call_rotation", "maintenance_window", "status_page", "subscriber", "proxy", "agent", "config", "session"}
+var auditEntities = []string{"monitor", "monitor_group", "tag", "incident", "notification_channel", "escalation_policy", "on_call_rotation", "maintenance_window", "status_page", "subscriber", "proxy", "agent", "config", "database", "session"}
 
 func humanize(s string) string {
 	return capitalize(strings.ReplaceAll(s, "_", " "))
@@ -56,103 +56,98 @@ func humanize(s string) string {
 // intentional color instead of falling through to an un-themed default.
 func auditBadgeVariant(action string) string {
 	switch action {
-	case "create", "clone", "resume", "resolve", "import", "login_success":
-		return "badge-emerald"
-	case "delete", "login_failed":
+	case "create", "clone", "resume", "resolve", "import", "login_success", "login_success_totp":
+		return "badge-blue"
+	case "delete", "login_failed", "login_totp_failed", "login_totp_replay", "login_rate_limited", "login_totp_rate_limited":
 		return "badge-red"
 	case "update", "export":
 		return "badge-blue"
 	case "pause", "acknowledge":
 		return "badge-yellow"
-	case "logout":
-		return "badge-zinc"
 	default:
-		return "badge-zinc"
+		return ""
 	}
 }
 
 templ AuditLogPage(p AuditLogParams) {
 	@Layout(p.LayoutParams) {
-		@PageHeader(PageHeaderParams{Title: "Audit Log", Subtitle: "Who changed what, and when."})
-		<div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4">
-			<nav class="flex gap-1" aria-label="Time range">
+		@PageHeader(PageHeaderParams{Title: "Audit log", Subtitle: "Who changed what, and when."})
+		<div class="filter-toolbar">
+			<nav class="segmented" aria-label="Time range">
 				for _, tr := range []string{"24h", "7d", "30d"} {
-					<a href={ templ.SafeURL(p.href(tr, p.Filter.Action, p.Filter.Entity, 1)) }
-						class={ "filter-tab", templ.KV("filter-active", p.TimeRange == tr), templ.KV("filter-inactive", p.TimeRange != tr) }>{ tr }</a>
+					@FilterTab(p.href(tr, p.Filter.Action, p.Filter.Entity, 1), tr, p.TimeRange == tr)
 				}
 			</nav>
-			<form method="GET" action={ templ.SafeURL(p.BasePath + "/audit") } class="flex flex-wrap items-center gap-2">
+			<form method="GET" action={ templ.SafeURL(p.BasePath + "/audit") } class="filter-options">
 				<input type="hidden" name="range" value={ p.TimeRange }/>
-				<select name="action" onchange="this.form.submit()" class="form-select-sm" aria-label="Action">
+				if p.Filter.APIKeyName != "" {
+					<input type="hidden" name="api_key" value={ p.Filter.APIKeyName }/>
+				}
+				<select name="action" class="form-select" aria-label="Action">
 					<option value="">All actions</option>
 					for _, a := range auditActions {
 						<option value={ a } selected?={ p.Filter.Action == a }>{ humanize(a) }</option>
 					}
 				</select>
-				<select name="entity" onchange="this.form.submit()" class="form-select-sm" aria-label="Entity">
+				<select name="entity" class="form-select" aria-label="Entity">
 					<option value="">All entities</option>
 					for _, e := range auditEntities {
 						<option value={ e } selected?={ p.Filter.Entity == e }>{ humanize(e) }</option>
 					}
 				</select>
-				<noscript><button type="submit" class="btn-secondary btn-sm">Apply</button></noscript>
+				<button type="submit" class="btn-secondary">Apply</button>
 			</form>
 			if p.Filter.Action != "" || p.Filter.Entity != "" {
-				<a href={ templ.SafeURL(p.href(p.TimeRange, "", "", 1)) } class="text-sm text-muted hover:text-white">Clear</a>
-			}
-			if p.Result != nil {
-				<span class="text-sm text-muted ml-auto tabular-nums">{ fmt.Sprintf("%d entries", p.Result.Total) }</span>
+				<a href={ templ.SafeURL(p.href(p.TimeRange, "", "", 1)) } class="text-link">Clear</a>
 			}
 		</div>
 		if entries := p.entries(); len(entries) > 0 {
 			<div class="panel">
-				<div class="overflow-x-auto">
-					<table class="w-full min-w-[680px]">
-						<thead>
-							<tr class="border-b border-line">
-								<th class="th">Time</th>
-								<th class="th">Action</th>
-								<th class="th">Entity</th>
-								<th class="th">Key</th>
-								<th class="th">Detail</th>
+				<table class="data-table table-stacked">
+					<thead>
+						<tr>
+							<th scope="col">Time</th>
+							<th scope="col">Action</th>
+							<th scope="col">Entity</th>
+							<th scope="col">Key</th>
+							<th scope="col">Detail</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, e := range entries {
+							<tr>
+								<td class="text-muted whitespace-nowrap">@Timestamp(e.CreatedAt, "second")</td>
+								<td><span class={ "badge", auditBadgeVariant(e.Action) }>{ humanize(e.Action) }</span></td>
+								<td class="whitespace-nowrap">
+									{ humanize(e.Entity) }
+									if e.EntityID > 0 {
+										<span class="text-muted num">{ fmt.Sprintf("#%d", e.EntityID) }</span>
+									}
+								</td>
+								<td>
+									if e.APIKeyName != "" {
+										{ e.APIKeyName }
+									} else {
+										<span class="text-muted">—</span>
+									}
+								</td>
+								<td class="text-muted">
+									if e.Detail != "" {
+										<span class="block truncate max-w-80" title={ e.Detail }>{ e.Detail }</span>
+									} else {
+										—
+									}
+								</td>
 							</tr>
-						</thead>
-						<tbody class="divide-y divide-line">
-							for _, e := range entries {
-								<tr>
-									<td class="px-4 py-2.5 text-sm text-muted whitespace-nowrap">@RelTime(e.CreatedAt)</td>
-									<td class="px-4 py-2.5"><span class={ "badge", auditBadgeVariant(e.Action) }>{ humanize(e.Action) }</span></td>
-									<td class="px-4 py-2.5 text-sm text-muted-light whitespace-nowrap">
-										{ humanize(e.Entity) }
-										if e.EntityID > 0 {
-											<span class="text-muted tabular-nums">{ fmt.Sprintf("#%d", e.EntityID) }</span>
-										}
-									</td>
-									<td class="px-4 py-2.5 text-sm text-muted-light">
-										if e.APIKeyName != "" {
-											{ e.APIKeyName }
-										} else {
-											<span class="text-muted">—</span>
-										}
-									</td>
-									<td class="px-4 py-2.5 text-sm text-muted">
-										if e.Detail != "" {
-											<span class="block truncate max-w-[320px]" title={ e.Detail }>{ e.Detail }</span>
-										} else {
-											—
-										}
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
+						}
+					</tbody>
+				</table>
 				if p.Result != nil && p.Result.TotalPages > 1 {
 					@Pager(p.Result.Page, p.Result.TotalPages, fmt.Sprintf("Page %d of %d", p.Result.Page, p.Result.TotalPages), p.href(p.TimeRange, p.Filter.Action, p.Filter.Entity, p.Result.Page-1), p.href(p.TimeRange, p.Filter.Action, p.Filter.Entity, p.Result.Page+1))
 				}
 			</div>
 		} else {
-			@EmptyState("No audit entries in this range.", "", "")
+			@EmptyState("No audit entries in this range.")
 		}
 	}
 }

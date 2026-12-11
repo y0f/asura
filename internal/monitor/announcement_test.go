@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestMaintenanceAnnouncementSurvivesRestart(t *testing.T) {
@@ -25,17 +25,16 @@ func TestMaintenanceAnnouncementSurvivesRestart(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				s := &countingStore{SQLiteStore: db}
-				t.Cleanup(func() { s.SQLiteStore.Close() })
-				maintenance := true
-				s.maintenanceFunc = func(int64) bool { return maintenance }
+				s := &countingStore{SQLStore: db}
+				t.Cleanup(func() { s.SQLStore.Close() })
+				setMaintenance(t, s, true)
 				ctx := context.Background()
 				policyID := createTestPolicy(t, s)
-				mon := createTestMonitor(t, s, &storage.Monitor{Type: kind, ResendInterval: 0, EscalationPolicyID: &policyID})
-				if kind == "heartbeat" {
-					if err := s.CreateHeartbeat(ctx, &storage.Heartbeat{MonitorID: mon.ID, Token: "restart-heartbeat", Status: "down"}); err != nil {
-						t.Fatal(err)
-					}
+				mon := &storage.Monitor{Type: kind, ResendInterval: 0, EscalationPolicyID: &policyID}
+				if kind != "heartbeat" {
+					createTestMonitor(t, s, mon)
+				} else {
+					createTestHeartbeat(t, s, mon, &storage.Heartbeat{Token: "restart-heartbeat", Status: "down"})
 					last := time.Now().Add(-time.Hour)
 					s.expired = []*storage.Heartbeat{{MonitorID: mon.ID, Status: "down", LastPingAt: &last}}
 				}
@@ -56,7 +55,7 @@ func TestMaintenanceAnnouncementSurvivesRestart(t *testing.T) {
 								t.Fatal(err)
 							}
 						} else {
-							NewHeartbeatWatcher(s, incident.NewManager(s, logger), p, time.Second, logger).check(ctx)
+							NewHeartbeatWatcher(s, p, time.Second, logger).check(ctx)
 						}
 					default:
 						p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: status, Message: "checked transition"}})
@@ -68,15 +67,15 @@ func TestMaintenanceAnnouncementSurvivesRestart(t *testing.T) {
 				if err != nil || !inc.AnnouncementPending || !inc.EscalationPending || len(drainEvents(p)) != 0 {
 					t.Fatalf("maintenance did not persist a silent incident: %+v %v", inc, err)
 				}
-				if err := s.SQLiteStore.Close(); err != nil {
+				if err := s.SQLStore.Close(); err != nil {
 					t.Fatal(err)
 				}
 				db, err = storage.NewSQLiteStore(path, 1)
 				if err != nil {
 					t.Fatal(err)
 				}
-				s.SQLiteStore = db
-				maintenance = false
+				s.SQLStore = db
+				setMaintenance(t, s, false)
 				p = newPipeline()
 				if recoverBeforeAnnouncement {
 					apply(p, "up")
@@ -96,7 +95,7 @@ func TestMaintenanceAnnouncementSurvivesRestart(t *testing.T) {
 				if err != nil || stored.AnnouncementPending || stored.EscalationPending || countEvents(drainEvents(p), "incident.created") != 1 {
 					t.Fatalf("restart lost deferred announcement: %+v %v", stored, err)
 				}
-				if _, err := s.GetEscalationStateByIncident(ctx, inc.ID); err != nil {
+				if _, err := escalationState(ctx, s, inc.ID); err != nil {
 					t.Fatalf("deferred announcement did not start escalation: %v", err)
 				}
 				p = newPipeline()
@@ -113,11 +112,11 @@ func TestPipelineReconcilesManualAnnouncementAtStartup(t *testing.T) {
 	s, p := newCountingPipeline(t)
 	mon := createTestMonitor(t, s, &storage.Monitor{Type: "manual"})
 	ctx := context.Background()
-	s.maintenanceFunc = func(int64) bool { return true }
+	setMaintenance(t, s, true)
 	if err := p.ProcessManualStatus(ctx, mon, "down", "maintenance outage"); err != nil {
 		t.Fatal(err)
 	}
-	s.maintenanceFunc = func(int64) bool { return false }
+	setMaintenance(t, s, false)
 	logger := discardLogger()
 	restarted := NewPipeline(s, checker.NewRegistry(), incident.NewManager(s, logger), 1, false, logger)
 	runCtx, cancel := context.WithCancel(ctx)
@@ -144,11 +143,11 @@ func TestPendingReconciliationSkipsBusyMonitor(t *testing.T) {
 	s, p := newCountingPipeline(t)
 	ctx := context.Background()
 	mon := createTestMonitor(t, s, &storage.Monitor{Type: "manual"})
-	s.maintenanceFunc = func(int64) bool { return true }
+	setMaintenance(t, s, true)
 	if err := p.ProcessManualStatus(ctx, mon, "down", "outage"); err != nil {
 		t.Fatal(err)
 	}
-	s.maintenanceFunc = func(int64) bool { return false }
+	setMaintenance(t, s, false)
 	unlock := p.lockMonitorStatus(mon.ID)
 	done := make(chan struct{})
 	go func() { p.reconcilePendingBatch(ctx, 0); close(done) }()
@@ -170,66 +169,53 @@ func TestPendingReconciliationSkipsBusyMonitor(t *testing.T) {
 }
 
 type announcementFailureStore struct {
-	*storage.SQLiteStore
-	failMark, failEscalation bool
+	*storage.SQLStore
+	failAnnounce, failEscalation bool
 }
 
-func (s *announcementFailureStore) MarkIncidentAnnounced(ctx context.Context, id int64) error {
-	if s.failMark {
-		return errors.New("injected announcement write failure")
+func (s *announcementFailureStore) AnnounceIncident(ctx context.Context, id int64) (bool, error) {
+	if s.failAnnounce {
+		return false, errors.New("injected announcement write failure")
 	}
-	return s.SQLiteStore.MarkIncidentAnnounced(ctx, id)
+	return s.SQLStore.AnnounceIncident(ctx, id)
 }
 
 func (s *announcementFailureStore) PrepareIncidentEscalation(ctx context.Context, id int64, state *storage.EscalationState) error {
 	if s.failEscalation {
 		return errors.New("injected escalation write failure")
 	}
-	return s.SQLiteStore.PrepareIncidentEscalation(ctx, id, state)
+	return s.SQLStore.PrepareIncidentEscalation(ctx, id, state)
 }
 
 func TestAnnouncementFailuresLeaveRetryableState(t *testing.T) {
-	for _, failure := range []string{"queue", "mark", "escalation"} {
+	for _, failure := range []string{"announce", "escalation"} {
 		t.Run(failure, func(t *testing.T) {
-			s := &announcementFailureStore{SQLiteStore: testStore(t), failMark: failure == "mark", failEscalation: failure == "escalation"}
+			s := &announcementFailureStore{SQLStore: testStore(t), failAnnounce: failure == "announce", failEscalation: failure == "escalation"}
 			ctx := context.Background()
 			policyID := createTestPolicy(t, s)
 			mon := createTestMonitor(t, s, &storage.Monitor{EscalationPolicyID: &policyID})
 			logger := discardLogger()
-			mgr := incident.NewManager(s, logger)
-			p := NewPipeline(s, checker.NewRegistry(), mgr, 1, false, logger)
-			inc, _, err := mgr.ProcessFailure(ctx, mon.ID, mon.Name, "down", "failure")
-			if err != nil {
-				t.Fatal(err)
-			}
-			attemptCtx := ctx
-			if failure == "queue" {
-				for range cap(p.notifyChan) {
-					p.notifyChan <- NotificationEvent{}
-				}
-				cancelled, cancel := context.WithCancel(ctx)
-				cancel()
-				attemptCtx = cancelled
-			}
-			p.announceIncident(attemptCtx, mon, inc)
-			stored, err := s.GetIncident(ctx, inc.ID)
-			if err != nil || (failure != "escalation" && !stored.AnnouncementPending) || (failure == "escalation" && (stored.AnnouncementPending || !stored.EscalationPending)) {
+			p := NewPipeline(s, checker.NewRegistry(), incident.NewManager(s, logger), 1, false, logger)
+			setMaintenance(t, s, true)
+			p.processFailure(ctx, mon, "down", "failure")
+			setMaintenance(t, s, false)
+			p.processFailure(ctx, mon, "down", "failure")
+			stored, err := s.GetOpenIncident(ctx, mon.ID)
+			if err != nil || stored.AnnouncementPending != s.failAnnounce || !stored.EscalationPending {
 				t.Fatalf("failed announcement lost its retry marker: %+v %v", stored, err)
 			}
-			drainEvents(p)
-			s.failMark, s.failEscalation = false, false
-			if err := p.processFailure(ctx, mon, "down", "still down", false); err != nil {
-				t.Fatal(err)
-			}
-			stored, err = s.GetIncident(ctx, inc.ID)
 			wantEvents := 1
 			if failure == "escalation" {
 				wantEvents = 0 // Retrying escalation must not resend the initial alert.
 			}
+			drainEvents(p)
+			s.failAnnounce, s.failEscalation = false, false
+			p.processFailure(ctx, mon, "down", "still down")
+			stored, err = s.GetIncident(ctx, stored.ID)
 			if err != nil || stored.AnnouncementPending || stored.EscalationPending || countEvents(drainEvents(p), "incident.created") != wantEvents {
 				t.Fatalf("retry did not finish announcement: %+v %v", stored, err)
 			}
-			if _, err := s.GetEscalationStateByIncident(ctx, inc.ID); err != nil {
+			if _, err := escalationState(ctx, s, stored.ID); err != nil {
 				t.Fatalf("retry failed to preserve/start escalation: %v", err)
 			}
 		})
@@ -237,7 +223,7 @@ func TestAnnouncementFailuresLeaveRetryableState(t *testing.T) {
 }
 
 func TestEscalationFailureDoesNotSuppressRecovery(t *testing.T) {
-	s := &announcementFailureStore{SQLiteStore: testStore(t), failEscalation: true}
+	s := &announcementFailureStore{SQLStore: testStore(t), failEscalation: true}
 	ctx := context.Background()
 	policyID := createTestPolicy(t, s)
 	mon := createTestMonitor(t, s, &storage.Monitor{EscalationPolicyID: &policyID})
@@ -250,5 +236,54 @@ func TestEscalationFailureDoesNotSuppressRecovery(t *testing.T) {
 	p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up"}})
 	if events := drainEvents(p); countEvents(events, "incident.resolved") != 1 {
 		t.Fatalf("failed escalation suppressed recovery for announced incident: %v", events)
+	}
+}
+
+func TestRemindersStopAtAcknowledgement(t *testing.T) {
+	s, p := newCountingPipeline(t)
+	ctx := context.Background()
+	mon := createTestMonitor(t, s, &storage.Monitor{ResendInterval: 1})
+	fail := func() []string {
+		t.Helper()
+		// The last alert was sent long ago.
+		p.lastNotified.Store(mon.ID, time.Now().Add(-time.Hour))
+		p.processFailure(ctx, mon, "down", "failure")
+		return drainEvents(p)
+	}
+	fail()
+	if events := fail(); countEvents(events, "incident.reminder") != 1 {
+		t.Fatalf("open incident: %v", events)
+	}
+	inc, err := s.GetOpenIncident(ctx, mon.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TransitionIncident(ctx, inc.ID, storage.IncidentTransition{Action: "acknowledge", Actor: "op"}); err != nil {
+		t.Fatal(err)
+	}
+	if events := fail(); len(events) != 0 {
+		t.Fatalf("acknowledged incident still reminds: %v", events)
+	}
+}
+
+// Dashboards that stop reading must not hold up checks or the alerts they cause.
+func TestFullLiveUpdateChannelDoesNotBlockAlerts(t *testing.T) {
+	s, p := newCountingPipeline(t)
+	ctx := context.Background()
+	mon := createTestMonitor(t, s, &storage.Monitor{})
+	if err := s.CreateNotificationChannel(ctx, &storage.NotificationChannel{Name: "hook", Type: "webhook", Enabled: true, Settings: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	for len(p.notifyChan) < cap(p.notifyChan) {
+		p.notifyChan <- NotificationEvent{}
+	}
+	started := time.Now()
+	p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "down"}})
+	if took := time.Since(started); took > 2*time.Second {
+		t.Fatalf("result processing waited %v", took)
+	}
+	queued, err := s.ClaimDeliveries(ctx, storage.OutboxChannels, 10, time.Minute)
+	if err != nil || len(queued) != 1 || queued[0].EventType != storage.EventIncidentCreated {
+		t.Fatalf("queued alerts: %+v %v", queued, err)
 	}
 }

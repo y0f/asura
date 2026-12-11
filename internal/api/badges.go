@@ -5,21 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 	"unicode"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 	"golang.org/x/text/width"
 )
 
 const (
-	colorOK       = "#555555"
-	colorWarning  = "#005fcc"
-	colorCritical = "#005fcc"
+	colorOK       = "#005fcc"
+	colorWarning  = "#9a6700"
+	colorCritical = "#cf222e"
 	colorNeutral  = "#666666"
 )
 
@@ -238,5 +237,5 @@ func writeBadgeResponse(w http.ResponseWriter, status int, label, value, color s
 </svg>`, totalWidth, totalWidth, label, value, label, value,
 		totalWidth, labelWidth, valueWidth-3, labelWidth, color,
 		labelWidth/2, label, labelWidth+valueWidth/2, value)
-	io.WriteString(w, svg)
+	w.Write([]byte(svg))
 }

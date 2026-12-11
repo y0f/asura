@@ -1,0 +1,48 @@
+package views
+
+// monitorPickerChoices is the filterable list of the monitors that are not
+// chosen yet, for the pickers in web/static/forms.js. heading is an Alpine
+// expression.
+templ monitorPickerChoices(heading string) {
+	<div class="picker" x-show="hidden.length">
+		<div class="picker-bar">
+			<h3 x-text={ heading }></h3>
+			<div class="search-field">
+				@Icon("search")
+				<input type="search" x-ref="filter" x-model="filter" placeholder="Filter monitors" aria-label="Filter monitors" @keydown.enter.prevent class="form-input"/>
+			</div>
+		</div>
+		<template x-for="monitor in matches().slice(0, limit)" :key="monitor.id">
+			<div class="picker-row">
+				<span class="picker-name"><span class="row-title" x-text="monitor.name"></span> <span class="text-muted" x-text="monitor.type"></span></span>
+				<span></span>
+				<button type="button" @click="show(monitor, $el)" :aria-label="`Add ${monitor.name}`" data-add class="btn-secondary btn-sm">Add</button>
+			</div>
+		</template>
+		<p class="picker-bar" x-show="!matches().length">No monitors match.</p>
+		<div class="picker-bar" x-show="matches().length > limit">
+			<button type="button" @click="limit = Infinity" class="btn-secondary btn-sm" x-text="`Show all ${matches().length}`"></button>
+		</div>
+	</div>
+}
+
+// monitorPicker posts the chosen monitors as name. chosen is an Alpine
+// expression for the IDs to start with.
+templ monitorPicker(name, chosen, choices string) {
+	<div x-data="monitorPicker" x-effect={ "choose(" + chosen + ")" } data-monitors={ choices } class="field">
+		<p x-show="!shown.length" class="form-hint">No monitors chosen yet.</p>
+		<div class="picker" x-show="shown.length">
+			<template x-for="monitor in shown" :key="monitor.id">
+				<div class="picker-row">
+					<input type="hidden" name={ name } :value="monitor.id"/>
+					<span class="picker-name"><span class="row-title" x-text="monitor.name"></span> <span class="text-muted" x-text="monitor.type"></span></span>
+					<span></span>
+					<button type="button" @click="hide(monitor)" :aria-label="`Remove ${monitor.name}`" title="Remove" class="row-action row-action-danger">
+						@Icon("x")
+					</button>
+				</div>
+			</template>
+		</div>
+		@monitorPickerChoices("`Other monitors (${hidden.length})`")
+	</div>
+}

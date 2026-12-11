@@ -2,47 +2,47 @@ package monitor
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/anomaly"
-	"github.com/y0f/asura/v3/internal/assertion"
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/diff"
-	"github.com/y0f/asura/v3/internal/escalation"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/anomaly"
+	"github.com/y0f/asura/v4/internal/assertion"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/diff"
+	"github.com/y0f/asura/v4/internal/escalation"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // Pipeline orchestrates the full monitoring flow:
 // Scheduler -> Workers -> Result Processor -> Incident Manager -> Notifications
 type Pipeline struct {
-	store                storage.Store
-	registry             *checker.Registry
-	incMgr               *incident.Manager
-	logger               *slog.Logger
-	scheduler            *Scheduler
-	jobs                 chan Job
-	results              chan WorkerResult
-	notifyChan           chan NotificationEvent
-	workers              int
-	adaptiveIntervals    bool
-	droppedNotifications atomic.Int64
-	lastNotified         sync.Map     // map[int64]time.Time — tracks last resend per monitor
-	slaStates            sync.Map     // map[int64]slaAlertState — guarded by each monitor's status lock
-	statusLocks          monitorLocks // serializes status read-modify-write per monitor
-	sources              sync.Map     // map[int64]monitorSources — per-location result streaks (guarded by statusLocks)
-	sourceCheckedAt      sync.Map     // map[int64]map[string]time.Time — newest applied checked_at per location (guarded by statusLocks)
-	sourceRevision       sync.Map     // map[int64]int64 — configuration shared by source caches (guarded by statusLocks)
-	incidentOpen         sync.Map     // map[int64]bool — false once a recovery pass found no open incident; absent = unknown
+	store             storage.Store
+	registry          *checker.Registry
+	incMgr            *incident.Manager
+	logger            *slog.Logger
+	scheduler         *Scheduler
+	jobs              chan Job
+	results           chan WorkerResult
+	notifyChan        chan NotificationEvent
+	workers           int
+	adaptiveIntervals bool
+	lastNotified      sync.Map     // map[int64]time.Time — tracks last resend per monitor
+	slaStates         sync.Map     // map[int64]slaAlertState — guarded by each monitor's status lock
+	statusLocks       monitorLocks // serializes status read-modify-write per monitor
+	sources           sync.Map     // map[int64]monitorSources — per-location result streaks (guarded by statusLocks)
+	sourceCheckedAt   sync.Map     // map[int64]map[string]time.Time — newest applied checked_at per location (guarded by statusLocks)
+	sourceRevision    sync.Map     // map[int64]int64 — configuration shared by source caches (guarded by statusLocks)
+	sourceInherited   sync.Map     // map[int64]time.Time — when sourceRevision began, if during an outage (guarded by statusLocks)
+	incidentOpen      sync.Map     // map[int64]bool — false once a recovery pass found no open incident; absent = unknown
 }
 
 // lockMonitorStatus serializes the monitor_status read-modify-write for a
@@ -52,7 +52,8 @@ func (p *Pipeline) lockMonitorStatus(monitorID int64) func() {
 	return p.statusLocks.lock(monitorID)
 }
 
-// NotificationEvent is emitted when something noteworthy happens.
+// NotificationEvent tells open dashboards that something noteworthy happened.
+// Alerts do not depend on it: they go through the notification outbox.
 type NotificationEvent struct {
 	EventType string
 	MonitorID int64
@@ -82,24 +83,18 @@ func NewPipeline(store storage.Store, registry *checker.Registry, incMgr *incide
 	return p
 }
 
-// NotifyChan returns the channel for notification events.
+// NotifyChan returns the channel for live dashboard updates.
 func (p *Pipeline) NotifyChan() <-chan NotificationEvent {
 	return p.notifyChan
 }
 
-// ReloadMonitors triggers a scheduler reload.
 func (p *Pipeline) ReloadMonitors() {
 	p.scheduler.TriggerReload()
 }
 
-// DroppedJobs returns the total number of scheduler jobs dropped due to a full channel.
+// DroppedJobs returns how many scheduled runs never happened.
 func (p *Pipeline) DroppedJobs() int64 {
 	return p.scheduler.droppedJobs.Load()
-}
-
-// DroppedNotifications returns the total number of notification events dropped due to a full channel.
-func (p *Pipeline) DroppedNotifications() int64 {
-	return p.droppedNotifications.Load()
 }
 
 func (p *Pipeline) Run(ctx context.Context) {
@@ -123,10 +118,7 @@ func (p *Pipeline) processResults(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case wr, ok := <-p.results:
-			if !ok {
-				return
-			}
+		case wr := <-p.results:
 			p.handleResult(ctx, wr)
 		}
 	}
@@ -145,7 +137,12 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 	}
 
 	result := wr.Result
-	finalStatus := applyUpsideDown(mon, evaluateAssertions(mon, result), result)
+	finalStatus := result.Status
+	// Asura could not check at all after an error, which says nothing about a
+	// target that should be down.
+	if wr.Err == nil {
+		finalStatus = applyUpsideDown(mon, evaluateAssertions(mon, result), result)
+	}
 
 	now := time.Now()
 	unlock := p.lockMonitorStatus(mon.ID)
@@ -168,40 +165,40 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 
 	cr := buildCheckResult(mon, result, finalStatus)
 
-	// Capture the previous check's body before inserting the new row, so the
-	// content diff compares against the prior body (not the one just stored).
-	// The (up to 1MB) body is only loaded when the hash actually changed.
-	var prevBody string
+	// Checks that failed without a body may lie between the two versions. The
+	// (up to 1MB) body is only loaded when the hash actually changed.
+	var effects storage.CheckEffects
 	bodyChanged := mon.TrackChanges && result.BodyHash != "" &&
 		status.LastBodyHash != "" && status.LastBodyHash != result.BodyHash
 	if bodyChanged {
-		if prev, err := p.store.GetLatestCheckResult(ctx, mon.ID); err == nil && prev != nil {
-			prevBody = prev.Body
+		prevBody, err := p.store.GetCheckBody(ctx, mon.ID, status.LastBodyHash)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			p.logger.Error("read previous body", "monitor_id", mon.ID, "error", err)
 		}
+		effects.ContentChange = contentChange(status.LastBodyHash, result.BodyHash, prevBody, storage.CleanText(result.Body))
 	}
 
+	previous := *status
 	prepared := p.prepareSourceResult(mon, status, localSource, finalStatus, cr.Message, now, now)
+	held, err := p.holdRecovery(ctx, mon, &previous, status, prepared, now)
+	if err != nil {
+		p.logger.Error("read monitor locations", "monitor_id", mon.ID, "error", err)
+		return
+	}
 	status.LastCheckAt = &now
 	status.ResponseTime = cr.ResponseTime
 
-	oldBodyHash := status.LastBodyHash
 	if result.BodyHash != "" {
 		status.LastBodyHash = result.BodyHash
 	}
-	certChanged := updateCertFingerprint(status, result.CertFingerprint)
-	if err := p.store.RecordMonitorCheck(ctx, mon, cr, status); err != nil {
+	if err := p.store.RecordMonitorCheck(ctx, mon, cr, status, &effects); err != nil {
 		if !errors.Is(err, storage.ErrStaleMonitorCheck) {
 			p.logger.Error("record monitor check", "monitor_id", mon.ID, "error", err)
 		}
 		return
 	}
 	p.commitSourceResult(mon, prepared)
-	if bodyChanged {
-		p.handleContentChange(ctx, mon, oldBodyHash, result.BodyHash, prevBody, result.Body)
-	}
-	if certChanged {
-		p.emitNotification(ctx, "cert.changed", nil, mon, nil)
-	}
+	p.publishEffects(mon, &effects)
 
 	if p.adaptiveIntervals {
 		baseInterval := time.Duration(mon.Interval) * time.Second
@@ -210,7 +207,9 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 		p.scheduler.UpdateInterval(mon.ID, newInterval)
 	}
 
-	p.processIncidents(ctx, mon, status.Status, status, prepared.message)
+	if !held {
+		p.processIncidents(ctx, mon, status.Status, status, prepared.message)
+	}
 }
 
 // ProcessAgentResult handles a check result submitted by a remote agent.
@@ -222,7 +221,8 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 //
 // cr.CreatedAt is when the agent ran the check (zero or a future time means
 // now). A result checked before the newest one already applied from the same
-// agent is stored but does not change the monitor's status or incidents.
+// agent is stored but does not change the monitor's status or incidents, and
+// one checked at the same time is rejected as a repetition.
 // There is no absolute age limit, so an agent with a long cycle that posts
 // minutes after checking is still applied.
 func (p *Pipeline) ProcessAgentResult(ctx context.Context, mon *storage.Monitor, cr *storage.CheckResult) error {
@@ -233,7 +233,8 @@ func (p *Pipeline) ProcessAgentResult(ctx context.Context, mon *storage.Monitor,
 	defer unlock()
 	now := time.Now()
 	checkedAt := cr.CreatedAt
-	if checkedAt.IsZero() || checkedAt.After(now) {
+	dated := !checkedAt.IsZero() && !checkedAt.After(now)
+	if !dated {
 		checkedAt = now
 	}
 
@@ -246,28 +247,37 @@ func (p *Pipeline) ProcessAgentResult(ctx context.Context, mon *storage.Monitor,
 	saved := *cr
 	finalStatus := evaluateAgentResult(mon, &saved, status)
 
-	source := agentSource(cr)
-	if p.staleSourceResult(mon, source, checkedAt) {
-		if err := p.store.RecordMonitorCheck(ctx, mon, &saved, nil); err != nil {
+	source := agentSource(*cr.AgentID)
+	last := p.lastSourceResult(mon, source)
+	if dated && checkedAt.Equal(last) {
+		return storage.ErrStaleMonitorCheck // The same result again.
+	}
+	if dated && checkedAt.Before(last) {
+		if err := p.store.RecordMonitorCheck(ctx, mon, &saved, nil, nil); err != nil {
 			return err
 		}
 		*cr = saved
 		return nil
 	}
 
+	previous := *status
 	prepared := p.prepareSourceResult(mon, status, source, finalStatus, saved.Message, checkedAt, now)
+	held, err := p.holdRecovery(ctx, mon, &previous, status, prepared, now)
+	if err != nil {
+		return err
+	}
 	status.LastCheckAt = &now
 	status.ResponseTime = saved.ResponseTime
-	certChanged := updateCertFingerprint(status, saved.CertFingerprint)
-	if err := p.store.RecordMonitorCheck(ctx, mon, &saved, status); err != nil {
+	var effects storage.CheckEffects
+	if err := p.store.RecordMonitorCheck(ctx, mon, &saved, status, &effects); err != nil {
 		return err
 	}
 	*cr = saved
 	p.commitSourceResult(mon, prepared)
-	if certChanged {
-		p.emitNotification(ctx, "cert.changed", nil, mon, nil)
+	p.publishEffects(mon, &effects)
+	if !held {
+		p.processIncidents(ctx, mon, status.Status, status, prepared.message)
 	}
-	p.processIncidents(ctx, mon, status.Status, status, prepared.message)
 	return nil
 }
 
@@ -286,7 +296,7 @@ func (p *Pipeline) loadMonitorStatus(ctx context.Context, mon *storage.Monitor) 
 	if copy.ObservationKind != storage.ObservationProbe {
 		// Legacy and passive state cannot seed comparisons against a new probe.
 		// Keep these changes staged until the result transaction succeeds.
-		copy.LastBodyHash, copy.LastCertFingerprint = "", ""
+		copy.LastBodyHash = ""
 		copy.BaselineAvg, copy.BaselineStddev, copy.BaselineUpdatedAt = 0, 0, nil
 	}
 	if copy.ConfigRevision > 0 && copy.ConfigRevision != mon.ConfigRevision {
@@ -296,13 +306,13 @@ func (p *Pipeline) loadMonitorStatus(ctx context.Context, mon *storage.Monitor) 
 	return &copy, nil
 }
 
-func updateCertFingerprint(status *storage.MonitorStatus, fp string) bool {
-	if fp == "" {
-		return false
+func (p *Pipeline) publishEffects(mon *storage.Monitor, effects *storage.CheckEffects) {
+	if effects.ContentChange != nil {
+		p.publish(NotificationEvent{EventType: storage.EventContentChanged, MonitorID: mon.ID, Monitor: mon, Change: effects.ContentChange})
 	}
-	changed := status.LastCertFingerprint != "" && status.LastCertFingerprint != fp
-	status.LastCertFingerprint = fp
-	return changed
+	if effects.CertChanged {
+		p.publish(NotificationEvent{EventType: storage.EventCertChanged, MonitorID: mon.ID, Monitor: mon})
+	}
 }
 
 // applyUpsideDown inverts the status of upside-down monitors.
@@ -357,8 +367,34 @@ func evaluateAssertionSet(assertions json.RawMessage, result *checker.Result) st
 	return finalStatus
 }
 
+const (
+	maxMessageBytes      = 2 << 10
+	maxStoredHeaderBytes = 16 << 10 // as JSON, which can be six times the size received
+)
+
+// clipMessage bounds text that can quote what a target or an agent sent.
+func clipMessage(message string) string {
+	if len(message) <= maxMessageBytes {
+		return message
+	}
+	return strings.ToValidUTF8(message[:maxMessageBytes], "")
+}
+
+// storedHeaders keeps the headers that fit, in alphabetical order.
+func storedHeaders(headers map[string]string) string {
+	kept, size := make(map[string]string), 0
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		encoded, _ := json.Marshal(map[string]string{name: headers[name]})
+		if size+len(encoded) <= maxStoredHeaderBytes {
+			kept[name] = headers[name]
+			size += len(encoded)
+		}
+	}
+	encoded, _ := json.Marshal(kept)
+	return string(encoded)
+}
+
 func buildCheckResult(mon *storage.Monitor, result *checker.Result, finalStatus string) *storage.CheckResult {
-	headersJSON, _ := json.Marshal(result.Headers)
 	dnsJSON, _ := json.Marshal(result.DNSRecords)
 
 	var certExpiry *time.Time
@@ -380,8 +416,8 @@ func buildCheckResult(mon *storage.Monitor, result *checker.Result, finalStatus 
 		Status:          finalStatus,
 		ResponseTime:    result.ResponseTime,
 		StatusCode:      result.StatusCode,
-		Message:         result.Message,
-		Headers:         string(headersJSON),
+		Message:         clipMessage(result.Message),
+		Headers:         storedHeaders(result.Headers),
 		Body:            body,
 		BodyHash:        result.BodyHash,
 		CertExpiry:      certExpiry,
@@ -393,15 +429,10 @@ func buildCheckResult(mon *storage.Monitor, result *checker.Result, finalStatus 
 func (p *Pipeline) processIncidents(ctx context.Context, mon *storage.Monitor, finalStatus string, status *storage.MonitorStatus, message string) {
 	switch {
 	case finalStatus != "up" && status.ConsecFails >= mon.FailureThreshold:
-		p.processFailure(ctx, mon, finalStatus, message, p.inMaintenance(ctx, mon.ID))
+		p.processFailure(ctx, mon, finalStatus, message)
 	case finalStatus == "up" && status.ConsecSuccesses >= mon.SuccessThreshold && p.mayHaveOpenIncident(mon.ID):
-		p.processRecovery(ctx, mon)
+		_ = p.processRecovery(ctx, mon) // Logged; the next check tries again.
 	}
-}
-
-func (p *Pipeline) inMaintenance(ctx context.Context, monitorID int64) bool {
-	in, _ := p.store.IsMonitorInMaintenance(ctx, monitorID, time.Now())
-	return in
 }
 
 // mayHaveOpenIncident lets steady healthy checks skip the recovery queries
@@ -411,45 +442,83 @@ func (p *Pipeline) mayHaveOpenIncident(monitorID int64) bool {
 	return !ok || v.(bool)
 }
 
-func (p *Pipeline) processFailure(ctx context.Context, mon *storage.Monitor, monitorStatus, message string, inMaintenance bool) error {
-	inc, created, err := p.incMgr.ProcessFailure(ctx, mon.ID, mon.Name, monitorStatus, message)
+// processFailure only logs a failure to store the incident: the next check, or
+// for heartbeats the next scan, tries again.
+func (p *Pipeline) processFailure(ctx context.Context, mon *storage.Monitor, monitorStatus, message string) {
+	inc, created, err := p.incMgr.ProcessFailure(ctx, mon.ID, monitorStatus, message)
 	if err != nil {
 		p.logger.Error("process failure", "error", err)
-		return err
-	}
-	p.incidentOpen.Store(mon.ID, true)
-	if inMaintenance {
-		return nil
-	}
-	if created || inc.AnnouncementPending {
-		p.announceIncident(ctx, mon, inc)
-	} else {
-		p.prepareEscalation(ctx, mon, inc)
-		if p.shouldResend(mon) {
-			p.emitNotification(ctx, "incident.reminder", inc, mon, nil)
-			p.lastNotified.Store(mon.ID, time.Now())
-		}
-	}
-	p.checkSLABreach(ctx, mon)
-	return nil
-}
-
-// announceIncident emits incident.created and starts escalation.
-func (p *Pipeline) announceIncident(ctx context.Context, mon *storage.Monitor, inc *storage.Incident) {
-	if !p.emitNotification(ctx, "incident.created", inc, mon, nil) {
 		return
 	}
-	p.lastNotified.Store(mon.ID, time.Now())
-	if err := p.store.MarkIncidentAnnounced(ctx, inc.ID); err != nil {
-		p.logger.Error("mark incident announced", "incident_id", inc.ID, "error", err)
+	p.incidentFailed(ctx, mon, inc, created)
+}
+
+// incidentFailed follows up on a failure whose incident is stored. Whatever is
+// lost on the way, reconcilePendingAnnouncements makes up for.
+func (p *Pipeline) incidentFailed(ctx context.Context, mon *storage.Monitor, inc *storage.Incident, created bool) {
+	p.incidentOpen.Store(mon.ID, true)
+	switch {
+	case created && !inc.AnnouncementPending:
+		p.incidentAnnounced(ctx, mon, inc)
+	case inc.AnnouncementPending:
+		p.announceIncident(ctx, mon, inc)
+	default:
+		p.followUpIncident(ctx, mon, inc)
 	}
+}
+
+// announceIncident queues the opening alert an incident still owes, once the
+// maintenance it began in is over.
+func (p *Pipeline) announceIncident(ctx context.Context, mon *storage.Monitor, inc *storage.Incident) {
+	announced, err := p.store.AnnounceIncident(ctx, inc.ID)
+	if err != nil {
+		p.logger.Error("announce incident", "incident_id", inc.ID, "error", err)
+		return
+	}
+	if announced {
+		p.incidentAnnounced(ctx, mon, inc)
+	}
+}
+
+func (p *Pipeline) incidentAnnounced(ctx context.Context, mon *storage.Monitor, inc *storage.Incident) {
+	p.publish(NotificationEvent{EventType: storage.EventIncidentCreated, MonitorID: mon.ID, Incident: inc, Monitor: mon})
+	p.lastNotified.Store(mon.ID, time.Now())
 	p.prepareEscalation(ctx, mon, inc)
 	p.checkSLABreach(ctx, mon)
 }
 
+// followUpIncident handles an incident that continues after its announcement.
+func (p *Pipeline) followUpIncident(ctx context.Context, mon *storage.Monitor, inc *storage.Incident) {
+	inMaintenance, err := p.store.IsMonitorInMaintenance(ctx, mon.ID, time.Now())
+	if err != nil {
+		p.logger.Error("check maintenance", "monitor_id", mon.ID, "error", err)
+	}
+	if err != nil || inMaintenance {
+		return
+	}
+	p.prepareEscalation(ctx, mon, inc)
+	p.remind(ctx, mon, inc)
+	p.checkSLABreach(ctx, mon)
+}
+
+// remind repeats the alert of an incident nobody has acknowledged yet.
+func (p *Pipeline) remind(ctx context.Context, mon *storage.Monitor, inc *storage.Incident) {
+	if inc.Status != incident.StatusOpen || !p.shouldResend(mon) {
+		return
+	}
+	now := time.Now()
+	event := storage.ReminderEvent(inc, time.Duration(mon.ResendInterval)*time.Second, now)
+	if err := p.store.EnqueueNotification(ctx, event); err != nil {
+		p.logger.Error("queue incident reminder", "incident_id", inc.ID, "error", err)
+		return
+	}
+	p.lastNotified.Store(mon.ID, now)
+	p.publish(NotificationEvent{EventType: event.Type, MonitorID: mon.ID, Incident: inc, Monitor: mon})
+}
+
 func (p *Pipeline) prepareEscalation(ctx context.Context, mon *storage.Monitor, inc *storage.Incident) {
 	if inc.EscalationPending {
-		if err := escalation.StartEscalation(ctx, p.store, mon, inc.ID, p.logger); err != nil {
+		if err := escalation.StartEscalation(ctx, p.store, mon, inc.ID); err != nil {
 			p.logger.Error("start incident escalation", "incident_id", inc.ID, "error", err)
 		}
 	}
@@ -461,110 +530,43 @@ func (p *Pipeline) processRecovery(ctx context.Context, mon *storage.Monitor) er
 		p.logger.Error("process recovery", "error", err)
 		return err
 	}
-	p.incidentOpen.Store(mon.ID, false)
-	if resolved {
-		p.notifyResolved(ctx, mon, inc, p.inMaintenance(ctx, mon.ID))
-	}
-	p.lastNotified.Delete(mon.ID)
+	p.incidentRecovered(mon, inc, resolved)
 	return nil
 }
 
-// notifyResolved cancels escalation and emits incident.resolved, unless the
-// monitor is in maintenance or the incident was never announced.
-func (p *Pipeline) notifyResolved(ctx context.Context, mon *storage.Monitor, inc *storage.Incident, inMaintenance bool) {
-	escalation.CancelEscalation(ctx, p.store, inc.ID)
-	if inc.AnnouncementPending || inMaintenance {
-		return
+func (p *Pipeline) incidentRecovered(mon *storage.Monitor, inc *storage.Incident, resolved bool) {
+	p.incidentOpen.Store(mon.ID, false)
+	if resolved && !inc.AnnouncementPending {
+		p.publish(NotificationEvent{EventType: storage.EventIncidentResolved, MonitorID: mon.ID, Incident: inc, Monitor: mon})
 	}
-	p.emitNotification(ctx, "incident.resolved", inc, mon, nil)
+	p.lastNotified.Delete(mon.ID)
 }
 
 func (p *Pipeline) shouldResend(mon *storage.Monitor) bool {
 	if mon.ResendInterval <= 0 {
 		return false
 	}
-	v, ok := p.lastNotified.Load(mon.ID)
-	if !ok {
-		return true
-	}
+	// Without a record, as after a restart, the interval starts now.
+	v, _ := p.lastNotified.LoadOrStore(mon.ID, time.Now())
 	return time.Since(v.(time.Time)) >= time.Duration(mon.ResendInterval)*time.Second
 }
 
-func (p *Pipeline) handleContentChange(ctx context.Context, mon *storage.Monitor, oldHash, newHash, oldBody, newBody string) {
-	diffText := diff.Compute(oldBody, newBody)
-
-	change := &storage.ContentChange{
-		MonitorID: mon.ID,
-		OldHash:   oldHash,
-		NewHash:   newHash,
-		Diff:      diffText,
-		OldBody:   oldBody,
-		NewBody:   newBody,
-	}
-
-	if err := p.store.InsertContentChange(ctx, change); err != nil {
-		p.logger.Error("insert content change", "error", err)
-		return
-	}
-
-	p.emitNotification(ctx, "content.changed", nil, mon, change)
-}
-
-// criticalNotification reports whether an event is a state-transition that must
-// not be dropped under load (mass outages fill the buffer fastest exactly when
-// these events matter most).
-func criticalNotification(eventType string) bool {
-	switch eventType {
-	case "incident.created", "incident.resolved", "sla.breach":
-		return true
-	default:
-		return false
+func contentChange(oldHash, newHash, oldBody, newBody string) *storage.ContentChange {
+	return &storage.ContentChange{
+		OldHash: oldHash,
+		NewHash: newHash,
+		Diff:    diff.Compute(oldBody, newBody),
+		OldBody: oldBody,
+		NewBody: newBody,
 	}
 }
 
-func (p *Pipeline) emitNotification(ctx context.Context, eventType string, inc *storage.Incident, mon *storage.Monitor, change *storage.ContentChange) bool {
-	var monitorID int64
-	if mon != nil {
-		monitorID = mon.ID
-	} else if inc != nil {
-		monitorID = inc.MonitorID
-	} else if change != nil {
-		monitorID = change.MonitorID
-	}
-	ev := NotificationEvent{
-		EventType: eventType,
-		MonitorID: monitorID,
-		Incident:  inc,
-		Monitor:   mon,
-		Change:    change,
-	}
-
-	if criticalNotification(eventType) {
-		// Prefer delivery of state-transition events, but bound the wait so a
-		// slow consumer cannot stall the single result-processing goroutine
-		// (and thus every monitor) during a mass outage.
-		timer := time.NewTimer(5 * time.Second)
-		defer timer.Stop()
-		select {
-		case p.notifyChan <- ev:
-			return true
-		case <-ctx.Done():
-			p.droppedNotifications.Add(1)
-			p.logger.Warn("notification channel send aborted", "event", eventType, "error", ctx.Err())
-		case <-timer.C:
-			p.droppedNotifications.Add(1)
-			p.logger.Warn("notification channel full, dropped event after timeout", "event", eventType)
-		}
-		return false
-	}
-
+// publish never waits: a busy dashboard must not hold up checks.
+func (p *Pipeline) publish(event NotificationEvent) {
 	select {
-	case p.notifyChan <- ev:
-		return true
+	case p.notifyChan <- event:
 	default:
-		p.droppedNotifications.Add(1)
-		p.logger.Warn("notification channel full, dropping event", "event", eventType)
-		return false
+		p.logger.Debug("live update dropped", "event", event.EventType)
 	}
 }
 
@@ -590,31 +592,14 @@ func (p *Pipeline) ProcessHeartbeatPing(ctx context.Context, monitorID int64, to
 func (p *Pipeline) ProcessManualStatus(ctx context.Context, mon *storage.Monitor, newStatus, message string, access ...storage.MonitorAccess) error {
 	unlock := p.lockMonitorStatus(mon.ID)
 	defer unlock()
-	mon, err := p.store.RecordManualStatus(ctx, mon.ID, newStatus, message, access...)
+	transition, err := p.incMgr.ProcessManualStatus(ctx, mon.ID, newStatus, message, access...)
 	if err != nil {
 		return err
 	}
-
-	inMaintenance := p.inMaintenance(ctx, mon.ID)
-
 	if newStatus == "up" {
-		inc, resolved, err := p.incMgr.ProcessRecovery(ctx, mon.ID)
-		if err != nil {
-			p.logger.Error("manual status: process recovery", "error", err)
-			return err
-		}
-		p.incidentOpen.Store(mon.ID, false)
-		if resolved {
-			p.notifyResolved(ctx, mon, inc, inMaintenance)
-		}
-		p.lastNotified.Delete(mon.ID)
-		return nil
+		p.incidentRecovered(transition.Monitor, transition.Incident, transition.Changed)
+	} else {
+		p.incidentFailed(ctx, transition.Monitor, transition.Incident, transition.Changed)
 	}
-	// Continued failures may raise severity or announce an incident after maintenance.
-	return p.processFailure(ctx, mon, newStatus, message, inMaintenance)
-}
-
-func HashBody(body string) string {
-	h := sha256.Sum256([]byte(body))
-	return hex.EncodeToString(h[:])
+	return nil
 }

@@ -21,6 +21,11 @@ import (
 //go:embed testdata/postgres-v40.sql
 var postgresSchema40 string
 
+// The schema released with v3.0.0.
+//
+//go:embed testdata/postgres-v41.sql
+var postgresSchema41 string
+
 func postgres40Fixture(t *testing.T) (*sqlPool, string) {
 	t.Helper()
 	dsn := postgresFixtureDSN(t)
@@ -53,7 +58,7 @@ func postgres40Fixture(t *testing.T) (*sqlPool, string) {
 	u.User = url.UserPassword(role, "fixture-only-owner")
 	dsn = u.String()
 	config.User, config.Password = role, "fixture-only-owner"
-	db := &sqlPool{DB: postgresDB(*config), dialect: postgresDialect}
+	db := &sqlPool{DB: postgresDB(*config, true), dialect: postgresDialect}
 	t.Cleanup(func() { db.Close() })
 	if _, err := db.Exec(postgresSchema40); err != nil {
 		t.Fatal(err)
@@ -78,7 +83,7 @@ func TestPostgresObservationUpgradePreservesHistoryAndConstraints(t *testing.T) 
 	}
 	t.Cleanup(func() { store.Close() })
 	var version int
-	if err := db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil || version != 41 {
+	if err := db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil || version != postgresBaselineVersion {
 		t.Fatalf("version: %d %v", version, err)
 	}
 	var privileged bool
@@ -257,7 +262,56 @@ func TestPostgresObservationConcurrentUpgradesSerialize(t *testing.T) {
 		}
 	}
 	var version int
-	if err := db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil || version != 41 {
+	if err := db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil || version != postgresBaselineVersion {
 		t.Fatalf("concurrent version: %d %v", version, err)
+	}
+}
+
+func TestPostgresUpgradeFromV300MatchesFreshSchema(t *testing.T) {
+	dsn := postgresFixtureDSN(t)
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid fixture DSN")
+	}
+	db := &sqlPool{DB: postgresDB(*config, true), dialect: postgresDialect}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(postgresSchema41); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO schema_version(version) VALUES(41);
+		INSERT INTO meta(key,value) VALUES('tokens_hashed','1');
+		INSERT INTO monitors(name,type,target) VALUES('released','http','https://example.invalid');
+		INSERT INTO incidents(monitor_id,status,cause) VALUES(1,'open','down')`); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := Open(t.Context(), Options{Driver: "postgres", DSN: dsn, MaxReadConns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded := opened
+	t.Cleanup(func() { upgraded.Close() })
+	newTestChannel(t, upgraded, "webhook")
+	if _, resolved, err := upgraded.RecordIncidentRecovery(t.Context(), 1); err != nil || !resolved {
+		t.Fatalf("upgrade lost the open incident: %v %v", resolved, err)
+	}
+	wantOutboxEvents(t, upgraded, EventIncidentResolved)
+
+	fresh := postgresFixtureStore(t)
+	for name, query := range map[string]string{
+		"columns":     `SELECT table_name||'.'||column_name||':'||data_type||':'||is_nullable||':'||COALESCE(column_default,'')||':'||is_identity||':'||COALESCE(collation_name,'') FROM information_schema.columns WHERE table_schema='public' ORDER BY 1`,
+		"indexes":     `SELECT indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY 1`,
+		"constraints": `SELECT conrelid::regclass||':'||pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY 1`,
+	} {
+		shape := func(s *SQLStore) string {
+			t.Helper()
+			var all string
+			if err := s.readDB.QueryRow("SELECT string_agg(line, E'\\n') FROM (" + query + ") shape(line)").Scan(&all); err != nil {
+				t.Fatal(err)
+			}
+			return all
+		}
+		if want, got := shape(fresh), shape(upgraded); got != want {
+			t.Errorf("%s differ\nfresh:\n%s\nupgraded:\n%s", name, want, got)
+		}
 	}
 }

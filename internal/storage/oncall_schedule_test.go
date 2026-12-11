@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func rotationFixture(t *testing.T, s *SQLiteStore) *OnCallRotation {
+func rotationFixture(t *testing.T, s *SQLStore) *OnCallRotation {
 	t.Helper()
 	r := &OnCallRotation{Name: "primary", Period: "daily"}
 	for i := range 3 {
@@ -143,7 +143,7 @@ func TestRotationLegacyIndexCannotPanic(t *testing.T) {
 func TestUpgradeFromV37PreservesRotationAnchor(t *testing.T) {
 	var id int64
 	anchor := time.Now().UTC().Truncate(time.Second).Add(-49 * time.Hour)
-	s := reopenAtVersion(t, 37, func(s *SQLiteStore) {
+	s := reopenAtVersion(t, 37, func(s *SQLStore) {
 		result, err := s.writeDB.Exec(`INSERT INTO on_call_rotations (name, channel_ids, period, current_index, updated_at)
 		 VALUES ('legacy', '[10,20,30]', 'daily', 1, ?)`, formatTime(anchor))
 		if err != nil {

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestGotifyRedirectDoesNotForwardCredentials(t *testing.T) {
@@ -71,7 +71,7 @@ func TestNotificationHTTPRequiresSuccessfulStatus(t *testing.T) {
 					return (&WebhookSender{AllowPrivate: true}).Send(context.Background(), &storage.NotificationChannel{Settings: webhook}, payload)
 				}},
 				{"subscriber", func() error {
-					return subscriber.sendSubscriberWebhook(context.Background(), &storage.StatusPageSubscriber{WebhookURL: server.URL}, &storage.StatusPage{}, "test", nil, nil)
+					return subscriber.sendSubscriberWebhook(context.Background(), &storage.StatusPageSubscriber{WebhookURL: server.URL}, &storage.StatusPage{}, &storage.OutboxDelivery{}, "")
 				}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {

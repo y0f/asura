@@ -1,166 +1,131 @@
 package web
 
 import (
-	"database/sql"
-	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/redact"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/validate"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/redact"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
+const groupMonitorsPerPage = 50
+
 func (h *Handler) Groups(w http.ResponseWriter, r *http.Request) {
+	h.renderGroups(w, r, nil, views.Rejection{})
+}
+
+// renderGroups lists the groups. A draft is a rejected submission, shown again
+// in the form with the reason.
+func (h *Handler) renderGroups(w http.ResponseWriter, r *http.Request, draft *storage.MonitorGroup, rejected views.Rejection) {
 	groups, err := h.store.ListMonitorGroups(r.Context())
 	if err != nil {
-		h.logger.Error("web: list groups", "error", err)
-		http.Error(w, "Failed to load groups", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load groups")
 		return
 	}
-
-	lp := h.newLayoutParams(r, "Groups", "groups")
 	h.renderComponent(w, r, views.GroupListPage(views.GroupListParams{
-		LayoutParams: lp,
+		LayoutParams: h.newLayoutParams(w, r, "Groups", "groups"),
 		Groups:       groups,
+		Draft:        draft,
+		Rejection:    rejected,
 	}))
 }
 
 func (h *Handler) GroupDetail(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		h.redirectToReadable(w, r, "/groups")
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
-
 	ctx := r.Context()
 	group, err := h.store.GetMonitorGroup(ctx, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-		} else {
-			h.logger.Error("web: get group", "error", err)
-			http.Error(w, "Failed to load group", http.StatusInternalServerError)
-		}
+		h.failRead(w, r, err, "failed to load group")
 		return
 	}
-
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	if page < 1 {
-		page = 1
+	filter := storage.MonitorListFilter{GroupID: &id, Access: actor(r).MonitorAccess("monitors.read")}
+	page := storage.Pagination{Page: httputil.PageNumber(r, "page"), PerPage: groupMonitorsPerPage}
+	monitors, err := lastPage(page, func(page storage.Pagination) (*storage.PaginatedResult, error) {
+		return h.store.ListMonitors(ctx, filter, page)
+	})
+	if err == nil {
+		monitors, err = summarizeMonitors(monitors)
 	}
-	result, err := h.store.ListMonitors(ctx, storage.MonitorListFilter{GroupID: &id, Access: httputil.MonitorAccess(ctx, "monitors.read")}, storage.Pagination{Page: page, PerPage: 50})
 	if err != nil {
-		h.logger.Error("web: list group monitors", "error", err)
-		http.Error(w, "Failed to load group monitors", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load group monitors")
 		return
 	}
-	if monitors, ok := result.Data.([]*storage.Monitor); ok {
-		result.Data = redact.MonitorSummaries(monitors)
-	}
-
-	lp := h.newLayoutParams(r, group.Name, "groups")
 	h.renderComponent(w, r, views.GroupDetailPage(views.GroupDetailParams{
-		LayoutParams: lp,
+		LayoutParams: h.newLayoutParams(w, r, group.Name, "groups"),
 		Group:        group,
-		Monitors:     result,
+		Monitors:     monitors,
 	}))
 }
 
-func (h *Handler) GroupCreate(w http.ResponseWriter, r *http.Request) {
-	g, err := groupForm(r, 0)
+// summarizeMonitors redacts the rows of a page of monitors.
+func summarizeMonitors(page *storage.PaginatedResult) (*storage.PaginatedResult, error) {
+	rows, err := httputil.PageRows[*storage.Monitor](page)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		return nil, err
+	}
+	summary := *page
+	summary.Data = redact.MonitorSummaries(rows)
+	return &summary, nil
+}
+
+func (h *Handler) GroupCreate(w http.ResponseWriter, r *http.Request) {
+	group, err := groupForm(r, 0)
+	if err == nil {
+		err = h.app.Groups.Create(r.Context(), actor(r), group)
+	}
+	if err != nil {
+		h.rejectGroup(w, r, group, err)
 		return
 	}
-
-	if err := validate.ValidateMonitorGroup(g); err != nil {
-		h.setError(w, err.Error())
-		h.redirectToReadable(w, r, "/groups")
-		return
-	}
-
-	if err := h.store.CreateMonitorGroup(r.Context(), g); err != nil {
-		h.logger.Error("web: create group", "error", err)
-		h.setError(w, "Failed to create group")
-		h.redirectToReadable(w, r, "/groups")
-		return
-	}
-
-	h.setFlash(w, "Group created")
-	h.redirectToReadable(w, r, "/groups")
+	h.done(w, r, "Group created", "/groups")
 }
 
 func (h *Handler) GroupUpdate(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
+	id, ok := h.pathID(w, r)
+	if !ok {
+		return
+	}
+	group, err := groupForm(r, id)
+	if err == nil {
+		err = h.app.Groups.Update(r.Context(), actor(r), group)
+	}
 	if err != nil {
-		h.redirectToReadable(w, r, "/groups")
+		h.rejectGroup(w, r, group, err)
 		return
 	}
-	g, err := groupForm(r, id)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
+	h.done(w, r, "Group updated", "/groups")
+}
 
-	if err := validate.ValidateMonitorGroup(g); err != nil {
-		h.setError(w, err.Error())
-		h.redirectToReadable(w, r, "/groups")
+// rejectGroup shows an invalid submission again, so that it can be corrected.
+func (h *Handler) rejectGroup(w http.ResponseWriter, r *http.Request, group *storage.MonitorGroup, err error) {
+	if group == nil || !h.correctable(r, "/groups", err) {
+		h.failOn(w, r, "/groups", err)
 		return
 	}
-
-	if err := h.store.UpdateMonitorGroup(r.Context(), g); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		h.logger.Error("web: update group", "error", err)
-		h.setError(w, "Failed to update group")
-		h.redirectToReadable(w, r, "/groups")
-		return
-	}
-
-	h.setFlash(w, "Group updated")
-	h.redirectToReadable(w, r, "/groups")
+	h.renderGroups(w, r, group, rejection(err))
 }
 
 func groupForm(r *http.Request, id int64) (*storage.MonitorGroup, error) {
-	if err := r.ParseForm(); err != nil {
-		return nil, fmt.Errorf("invalid group form")
+	if err := parseForm(r); err != nil {
+		return nil, err
 	}
-	g := &storage.MonitorGroup{ID: id, Name: r.FormValue("name")}
+	group := &storage.MonitorGroup{ID: id, Name: r.FormValue("name")}
 	if value := r.FormValue("sort_order"); value != "" {
 		order, err := strconv.Atoi(value)
 		if err != nil {
-			return nil, fmt.Errorf("sort order must be an integer")
+			return group, app.InvalidInput("position must be a whole number")
 		}
-		g.SortOrder = order
+		group.SortOrder = order
 	}
-	return g, nil
+	return group, nil
 }
 
 func (h *Handler) GroupDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		h.redirectToReadable(w, r, "/groups")
-		return
-	}
-	if err := h.store.DeleteEmptyMonitorGroup(r.Context(), id); err != nil {
-		if errors.Is(err, storage.ErrGroupNotEmpty) {
-			http.Error(w, "Move this group's monitors before deleting it", http.StatusConflict)
-			return
-		}
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		h.logger.Error("web: delete group", "error", err)
-		http.Error(w, "Failed to delete group", http.StatusInternalServerError)
-		return
-	}
-	h.setFlash(w, "Group deleted")
-	h.redirectToReadable(w, r, "/groups")
+	h.remove(w, r, h.app.Groups.Delete, "Group deleted", "/groups")
 }

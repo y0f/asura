@@ -1,0 +1,390 @@
+package views
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Section is one tile of a form page: its heading on the left, its fields on
+// the right. Action is an optional control under the heading.
+type Section struct {
+	ID     string
+	Title  string
+	Intro  string
+	Action templ.Component
+	Attrs  templ.Attributes
+}
+
+templ FormSection(s Section) {
+	<section class="form-section" aria-labelledby={ s.ID } { s.Attrs... }>
+		<header>
+			<h2 id={ s.ID }>{ s.Title }</h2>
+			if s.Intro != "" {
+				<p>{ s.Intro }</p>
+			}
+			if s.Action != nil {
+				@s.Action
+			}
+		</header>
+		<div class="fields">
+			{ children... }
+		</div>
+	</section>
+}
+
+// FormActions ends a form page. It stays in view while the page scrolls.
+templ FormActions(cancelHref, label string) {
+	<div class="form-actions" x-data="saveBar" :data-stuck="stuck" :data-dirty="dirty">
+		<p x-show="dirty" x-cloak role="status" class="form-status">Unsaved changes</p>
+		<a href={ templ.SafeURL(cancelHref) } class="btn-secondary">Cancel</a>
+		<button type="submit" class="btn-primary">{ label }</button>
+	</div>
+}
+
+// Rejection is why a submitted form came back, and the name of the field at
+// fault where that is known. Removals are the saved secrets that it asked to
+// remove.
+type Rejection struct {
+	Message  string
+	Field    string
+	Removals []string
+}
+
+// Reenter adds which credentials have to be typed again, because a form that
+// comes back does not hold them.
+func (r Rejection) Reenter(credentials []string) Rejection {
+	if len(credentials) > 0 {
+		r.Message = strings.TrimSuffix(r.Message, ".") + ". Credentials are not shown again, so re-enter: " + strings.Join(credentials, ", ") + "."
+	}
+	return r
+}
+
+// FormError heads a form that came back, and moves to the field at fault.
+templ FormError(r Rejection) {
+	if r.Message != "" {
+		@ErrorNotice(r.Message, templ.Attributes{"id": "form-error", "tabindex": "-1", "data-field": r.Field, "data-removals": ToJSON(r.Removals), "x-data": "formError", "x-init": "mark()"})
+	}
+}
+
+// DialogError is FormError for a dialog. The editor's boolean rejected hides
+// it once the dialog opens for something else.
+templ DialogError(r Rejection) {
+	if r.Message != "" {
+		@ErrorNotice(r.Message, templ.Attributes{"id": "form-error", "data-field": r.Field, "x-data": "formError", "x-effect": "rejected ? mark() : unmark()", "x-show": "rejected"})
+	}
+}
+
+// ErrorNotice says what went wrong.
+templ ErrorNotice(message string, attrs templ.Attributes) {
+	<div role="alert" class="notice notice-crit" { attrs... }>
+		@Icon("octagon-x")
+		<p>{ message }</p>
+	</div>
+}
+
+// DialogActions ends a dialog form. Children are the submit button.
+templ DialogActions() {
+	<div class="form-actions">
+		<button type="button" data-dismiss class="btn-secondary">Cancel</button>
+		{ children... }
+	</div>
+}
+
+// fieldsWhen shows fields while an Alpine condition holds. Hidden fields are
+// disabled: they are not submitted, and an invalid one cannot block the form.
+templ fieldsWhen(condition string) {
+	<fieldset x-show={ condition } :disabled={ "!(" + condition + ")" } class="field-group">
+		{ children... }
+	</fieldset>
+}
+
+// editorFields holds one of two editors of the same settings: the form, or
+// JSON while flag is true. See editorSwitch in web/static/forms.js.
+templ editorFields(flag string, asJSON bool) {
+	{{ shown := "!" + flag }}
+	if asJSON {
+		{{ shown = flag }}
+	}
+	<fieldset x-show={ shown } :disabled={ "!(" + shown + ")" } @input={ "editorChanged('" + flag + "')" } @change={ "editorChanged('" + flag + "')" } @click={ "$event.target.closest('button') && editorChanged('" + flag + "')" } class="field-group">
+		{ children... }
+	</fieldset>
+}
+
+// editorToggle switches between the editors. visible is the condition for
+// offering it.
+templ editorToggle(flag, visible string) {
+	<div x-show={ visible }>
+		<button type="button" @click={ "switchEditor('" + flag + "')" } class="btn-secondary btn-sm" x-text={ flag + " ? 'Use form' : 'Edit as JSON'" }>Edit as JSON</button>
+	</div>
+}
+
+// Field describes one labelled control. Name defaults to ID. Width is the
+// share of the row the control needs: "half", "third" or "quarter", or "" for
+// all of it. Attrs are added to the control itself.
+type Field struct {
+	ID       string
+	Name     string
+	Label    string
+	Hint     string
+	Unit     string
+	Width    string
+	Optional bool
+	Attrs    templ.Attributes
+}
+
+func (f Field) control() templ.Attributes {
+	attrs := templ.Attributes{"id": f.ID, "name": f.Name}
+	if f.Name == "" {
+		attrs["name"] = f.ID
+	}
+	if f.Hint != "" {
+		attrs["aria-describedby"] = f.ID + "-help"
+	}
+	for key, value := range f.Attrs {
+		attrs[key] = value
+	}
+	return attrs
+}
+
+func (f Field) widthClass() string {
+	if f.Width == "" {
+		return ""
+	}
+	return "field-" + f.Width
+}
+
+// field wraps a control in its label and hint. Children are the control.
+templ field(f Field) {
+	<div class={ "field", f.widthClass() }>
+		<label class="form-label" for={ f.ID }>
+			{ f.Label }
+			if f.Optional {
+				<span class="optional">(optional)</span>
+			}
+		</label>
+		{ children... }
+		if f.Hint != "" {
+			<p id={ f.ID + "-help" } class="form-hint">{ f.Hint }</p>
+		}
+	</div>
+}
+
+// InputField is a single-line control of the given input type. Children follow
+// the control.
+templ InputField(kind string, f Field) {
+	@field(f) {
+		if f.Unit != "" {
+			<div class="input-unit">
+				<input type={ kind } class={ inputClass(kind) } { f.control()... }/>
+				<span>{ f.Unit }</span>
+			</div>
+		} else {
+			<input type={ kind } class={ inputClass(kind) } { f.control()... }/>
+		}
+		{ children... }
+	}
+}
+
+// DateTimeField takes a time in the visitor's zone, which it names. The form
+// posts it in UTC; see wallTime in web/static/times.js. Any step lets a saved
+// time keep its seconds.
+templ DateTimeField(f Field) {
+	@InputField("datetime-local", f.withAttr("data-wall-time", true).withAttr("step", "any")) {
+		<p class="form-hint" data-time-zone>UTC</p>
+	}
+}
+
+// DurationField is a number of seconds, entered in the unit people think in.
+// The unit is posted as its length in seconds, under the name plus "_unit".
+templ DurationField(f Field, seconds int) {
+	{{ amount, unit := splitDuration(seconds) }}
+	@field(f) {
+		<div class="input-group">
+			<input type="number" class="form-input num" value={ fmt.Sprint(amount) } required { f.control()... }/>
+			<select name={ f.ID + "_unit" } class="form-select" aria-label={ f.Label + ", unit" }>
+				for _, u := range durationUnits {
+					@Option(fmt.Sprint(u.seconds), u.label, u == unit)
+				}
+			</select>
+		</div>
+	}
+}
+
+type durationUnit struct {
+	seconds          int
+	label            string
+	singular, plural string
+}
+
+var durationUnits = []durationUnit{
+	{1, "Seconds", "second", "seconds"},
+	{60, "Minutes", "minute", "minutes"},
+	{3600, "Hours", "hour", "hours"},
+	{86400, "Days", "day", "days"},
+}
+
+// splitDuration picks the largest unit that holds seconds exactly.
+func splitDuration(seconds int) (int, durationUnit) {
+	unit := durationUnits[0]
+	for _, u := range durationUnits[1:] {
+		if seconds != 0 && seconds%u.seconds == 0 {
+			unit = u
+		}
+	}
+	if seconds == 0 {
+		unit = durationUnits[1]
+	}
+	return seconds / unit.seconds, unit
+}
+
+// durationText words a whole number of seconds, such as "5 minutes".
+func durationText(seconds int) string {
+	amount, unit := splitDuration(seconds)
+	return Count(int64(amount), unit.singular, unit.plural)
+}
+
+func inputClass(kind string) string {
+	if kind == "number" {
+		return "form-input num"
+	}
+	return "form-input"
+}
+
+// SelectField is a drop-down. Children are its options.
+templ SelectField(f Field) {
+	@field(f) {
+		<select class="form-select" { f.control()... }>
+			{ children... }
+		</select>
+	}
+}
+
+// Option is one option of a SelectField.
+templ Option(value, label string, selected bool) {
+	<option value={ value } selected?={ selected }>{ label }</option>
+}
+
+templ TextAreaField(f Field, value string) {
+	@field(f) {
+		<textarea class="form-input" { f.control()... }>{ value }</textarea>
+		{ children... }
+	}
+}
+
+// CodeField is a TextAreaField for code, in the monospace font.
+templ CodeField(f Field, value string) {
+	@field(f) {
+		<textarea class="form-input form-code" spellcheck="false" { f.control()... }>{ value }</textarea>
+		{ children... }
+	}
+}
+
+// SwitchField is an on/off setting: a full-width row with the switch at its
+// end.
+templ SwitchField(f Field) {
+	<label class="switch-row">
+		<span>
+			<span id={ f.ID + "-label" } class="form-label">{ f.Label }</span>
+			if f.Hint != "" {
+				<span id={ f.ID + "-help" } class="form-hint">{ f.Hint }</span>
+			}
+		</span>
+		<input type="checkbox" role="switch" class="switch" aria-labelledby={ f.ID + "-label" } { f.control()... }/>
+	</label>
+}
+
+// Saved secrets. The server never writes a stored value into the page: the
+// control starts blank, a blank submission keeps the value, and a checkbox
+// removes it. A value that came back with a rejected form is not shown either.
+
+// SecretField is a password whose saved value can be kept or removed.
+templ SecretField(f Field, key string, stored bool) {
+	@InputField("password", f.withSavedHint(stored)) {
+		if stored {
+			@clearSecret(key, "Remove saved value")
+		}
+	}
+}
+
+// PayloadField is request or response content, which may contain credentials.
+templ PayloadField(f Field, key string, stored bool) {
+	@InputField("text", f.withSavedHint(stored)) {
+		if stored {
+			@savedPayload(key)
+		}
+	}
+}
+
+// SecretURLField is a URL whose path may contain credentials. Only its origin
+// is shown again.
+templ SecretURLField(f Field, key string, stored bool) {
+	@InputField("url", f) {
+		if stored {
+			@savedURL(key)
+		}
+	}
+}
+
+func (f Field) withAttr(name string, value any) Field {
+	attrs := templ.Attributes{name: value}
+	for key, value := range f.Attrs {
+		attrs[key] = value
+	}
+	f.Attrs = attrs
+	return f
+}
+
+func (f Field) withSavedHint(stored bool) Field {
+	attrs := templ.Attributes{"autocomplete": "off", "spellcheck": "false"}
+	for key, value := range f.Attrs {
+		attrs[key] = value
+	}
+	if stored {
+		attrs["placeholder"] = "Saved. Leave blank to keep it."
+	}
+	f.Attrs = attrs
+	return f
+}
+
+templ savedPayload(key string) {
+	<p class="form-hint">Saved content stays hidden. Leave this blank to keep it, or enter replacement content.</p>
+	@clearSecret(key, "Remove saved value, including any replacement entered here")
+}
+
+templ savedURL(key string) {
+	<p class="form-hint">The saved URL's path and credentials stay hidden. Leave this blank or at the shown origin to keep the full URL. A different URL replaces it.</p>
+	@clearSecret(key, "Use the entered URL as a replacement, including when it is only an origin")
+}
+
+templ savedTarget() {
+	<p class="form-hint">The saved target stays hidden. Leave this blank to keep it, or enter a replacement.</p>
+	@clearSecret("target", "Use the entered target as a replacement, including when it is blank")
+}
+
+templ clearSecret(key, label string) {
+	<label class="choice">
+		<input type="checkbox" name="clear_secrets" value={ key } class="form-checkbox"/>
+		{ label }
+	</label>
+}
+
+// HeaderListEditor edits request headers. model is the Alpine list they live
+// in, and prefix the start of the posted field names.
+templ HeaderListEditor(model, prefix string) {
+	<fieldset class="field">
+		<legend class="form-label">Headers</legend>
+		<template x-for={ "(header, index) in " + model } :key="index">
+			<div class="field-row">
+				<input type="text" name={ prefix + "_key[]" } x-model="header.key" placeholder="Header name" :required="header.value !== ''" aria-label="Header name" class="form-input"/>
+				<input type="text" name={ prefix + "_value[]" } x-model="header.value" placeholder="Value" aria-label="Header value" class="form-input"/>
+				<button type="button" @click={ model + ".splice(index, 1)" } aria-label="Remove header" title="Remove" class="row-action row-action-danger">
+					@Icon("x")
+				</button>
+			</div>
+		</template>
+		<p x-show={ model + ".length" } class="form-hint">Saved values stay hidden. Leave a value blank to keep it; remove its row to delete it.</p>
+		<div>
+			<button type="button" @click={ model + ".push({key: '', value: ''})" } class="btn-secondary btn-sm">Add header</button>
+		</div>
+	</fieldset>
+}

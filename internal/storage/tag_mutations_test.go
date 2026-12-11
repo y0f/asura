@@ -23,7 +23,7 @@ func TestTagMutationsReportCurrentRowsAndConflicts(t *testing.T) {
 	if err := s.UpdateTag(ctx, &edit); !errors.Is(err, ErrTagNameConflict) || !edit.CreatedAt.Equal(time.Unix(1, 0)) {
 		t.Fatalf("conflicting edit changed output or lost classification: %v", err)
 	}
-	stored, err := s.GetTag(ctx, a.ID)
+	stored, err := findTag(ctx, s, a.ID)
 	if err != nil || stored.Name != a.Name || !stored.CreatedAt.Equal(a.CreatedAt) {
 		t.Fatalf("conflicting edit changed stored row: %+v, %v", stored, err)
 	}

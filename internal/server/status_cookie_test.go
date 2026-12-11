@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/pageauth"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/pageauth"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestStatusPageCookieAuthorityAcrossPublicRoutes(t *testing.T) {
@@ -27,7 +28,7 @@ func TestStatusPageCookieAuthorityAcrossPublicRoutes(t *testing.T) {
 			t.Cleanup(srv.Close)
 			page := createTestStatusPage(t, srv, "page-secret")
 			page.Title = "private-page-title"
-			if err := srv.store.UpdateStatusPage(context.Background(), page); err != nil {
+			if err := srv.store.(*storage.SQLStore).UpdateStatusPage(context.Background(), page); err != nil {
 				t.Fatal(err)
 			}
 			form := url.Values{"password": {"page-secret"}}

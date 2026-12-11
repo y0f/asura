@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -13,9 +12,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
-	"golang.org/x/net/http2"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type GRPCChecker struct {
@@ -27,32 +24,19 @@ const maxGRPCResponseBytes = 4096
 func (c *GRPCChecker) Type() string { return "grpc" }
 
 func (c *GRPCChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.GRPCSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.GRPCSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
-	target := monitor.Target
-	if _, _, err := net.SplitHostPort(target); err != nil {
-		if settings.UseTLS {
-			target += ":443"
-		} else {
-			target += ":50051"
-		}
+	port := "50051"
+	if settings.UseTLS {
+		port = "443"
 	}
+	target := withDefaultPort(monitor.Target, port)
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
-	baseDial := (&net.Dialer{
-		Timeout: timeout,
-		Control: safenet.MaybeDialControl(c.AllowPrivate),
-	}).DialContext
-
-	dialFn := baseDial
-	if socks := ProxyDialer(monitor.ProxyURL, baseDial, c.AllowPrivate); socks != nil {
-		dialFn = socks
-	}
+	dialFn := monitorDialer(monitor, c.AllowPrivate)
 
 	scheme, transport := grpcTransport(settings, target, dialFn)
 	reqBody := encodeGRPCFrame(encodeHealthRequest(settings.ServiceName))
@@ -101,33 +85,32 @@ func (c *GRPCChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 }
 
 func grpcTransport(settings model.GRPCSettings, target string, dialFn func(context.Context, string, string) (net.Conn, error)) (string, http.RoundTripper) {
-	if settings.UseTLS {
-		host, _, _ := net.SplitHostPort(target)
-		return "https", &http2.Transport{
-			TLSClientConfig: &tls.Config{
-				ServerName:         host,
-				InsecureSkipVerify: settings.SkipTLSVerify,
-			},
-			DialTLSContext: func(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
-				rawConn, err := dialFn(ctx, network, addr)
-				if err != nil {
-					return nil, err
-				}
-				tlsConn := tls.Client(rawConn, cfg)
-				if err := tlsConn.HandshakeContext(ctx); err != nil {
-					rawConn.Close()
-					return nil, err
-				}
-				return tlsConn, nil
-			},
+	transport := &http.Transport{Protocols: new(http.Protocols), DialContext: dialFn, MaxResponseHeaderBytes: maxResponseHeaderBytes}
+	transport.Protocols.SetUnencryptedHTTP2(true)
+	if !settings.UseTLS {
+		return "http", transport
+	}
+	host, _, _ := net.SplitHostPort(target)
+	config := &tls.Config{
+		ServerName:         host,
+		InsecureSkipVerify: settings.SkipTLSVerify,
+		NextProtos:         []string{"h2"},
+	}
+	transport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		rawConn, err := dialFn(ctx, network, addr)
+		if err != nil {
+			return nil, err
 		}
+		tlsConn := tls.Client(rawConn, config)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			rawConn.Close()
+			return nil, err
+		}
+		// Hide the TLS connection: net/http speaks HTTP/1.1 over one on which
+		// no protocol was negotiated, but gRPC servers may not support ALPN.
+		return struct{ net.Conn }{tlsConn}, nil
 	}
-	return "http", &http2.Transport{
-		AllowHTTP: true,
-		DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-			return dialFn(ctx, network, addr)
-		},
-	}
+	return "https", transport
 }
 
 func evaluateGRPCResponse(resp *http.Response, body []byte, elapsed int64) (*Result, error) {

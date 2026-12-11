@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 	"golang.org/x/net/html"
 )
 
@@ -17,6 +17,7 @@ func TestHistoryFactsFollowObservationKindNotCurrentMonitorType(t *testing.T) {
 		{ObservationKind: storage.ObservationManual, Status: "up", ResponseTime: 777, StatusCode: 598, CertExpiry: &expires},
 		{ObservationKind: storage.ObservationHeartbeat, Status: "up", ResponseTime: 666, StatusCode: 597, CertExpiry: &expires},
 	}
+	sources := []string{"Server", "Legacy observation", "Manual state", "Heartbeat state"}
 	for _, currentType := range []string{"http", "manual", "heartbeat"} {
 		t.Run(currentType, func(t *testing.T) {
 			p := MonitorDetailParams{Monitor: &storage.Monitor{ID: 1, Type: currentType}, Checks: &storage.PaginatedResult{Data: checks}}
@@ -45,7 +46,7 @@ func TestHistoryFactsFollowObservationKindNotCurrentMonitorType(t *testing.T) {
 				if len(row) != 6 {
 					t.Fatalf("history columns=%v", row)
 				}
-				if row[1] != observationLabel(checks[i].ObservationKind) {
+				if row[1] != sources[i] {
 					t.Errorf("wrong observation source: %v", row)
 				}
 				if i == 0 {
@@ -83,6 +84,23 @@ func TestLatestProtocolFactsRequireProbeProvenance(t *testing.T) {
 			if shown := strings.Contains(textOf(render(t, MonitorDetailPage(p))), heading); shown != (source == storage.ObservationProbe) {
 				t.Errorf("%s %s protocol facts shown=%v", kind, source, shown)
 			}
+		}
+	}
+}
+
+func TestCheckSourceNamesAgent(t *testing.T) {
+	id := int64(3)
+	for _, tc := range []struct {
+		check storage.CheckResult
+		want  string
+	}{
+		{storage.CheckResult{}, "Server"},
+		{storage.CheckResult{AgentID: &id, AgentName: "Frankfurt"}, "Frankfurt"},
+		{storage.CheckResult{AgentID: &id}, "Agent"},
+	} {
+		tc.check.ObservationKind = storage.ObservationProbe
+		if got := checkSource(&tc.check); got != tc.want {
+			t.Errorf("source = %q, want %q", got, tc.want)
 		}
 	}
 }

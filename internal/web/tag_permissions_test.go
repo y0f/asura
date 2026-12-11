@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
 )
 
 func TestTagWriteOnlyMutationsRedirectToReadableHome(t *testing.T) {
@@ -27,10 +27,11 @@ func TestTagWriteOnlyMutationsRedirectToReadableHome(t *testing.T) {
 	if w := mutate(h.TagCreate, ""); w.Code != 303 || w.Header().Get("Location") != "/console/incidents" {
 		t.Fatalf("create redirect: %d %s", w.Code, w.Header().Get("Location"))
 	}
-	tag, err := store.GetTagByName(context.Background(), "tag")
-	if err != nil {
-		t.Fatal(err)
+	tags, err := store.ListTags(context.Background())
+	if err != nil || len(tags) != 1 || tags[0].Name != "tag" {
+		t.Fatalf("created tag not stored: %+v %v", tags, err)
 	}
+	tag := tags[0]
 	for _, handler := range []http.HandlerFunc{h.TagUpdate, h.TagDelete} {
 		if w := mutate(handler, strconvI(tag.ID)); w.Code != 303 || w.Header().Get("Location") != "/console/incidents" {
 			t.Fatalf("mutation redirect: %d %s", w.Code, w.Header().Get("Location"))

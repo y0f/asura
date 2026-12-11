@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestHTTPCheckersRejectIncompleteBody(t *testing.T) {

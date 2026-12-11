@@ -65,12 +65,14 @@ func (p *Pipeline) reconcilePendingIncident(ctx context.Context, id int64) {
 	if err != nil || !mon.Enabled || (mon.Status != "down" && mon.Status != "degraded") {
 		return
 	}
-	if p.inMaintenance(ctx, mon.ID) {
-		return
-	}
 	if inc.AnnouncementPending {
 		p.announceIncident(ctx, mon, inc)
-	} else {
+		return
+	}
+	inMaintenance, err := p.store.IsMonitorInMaintenance(ctx, mon.ID, time.Now())
+	if err != nil {
+		p.logger.Error("check maintenance", "monitor_id", mon.ID, "error", err)
+	} else if !inMaintenance {
 		p.prepareEscalation(ctx, mon, inc)
 	}
 }

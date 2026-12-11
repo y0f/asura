@@ -3,12 +3,15 @@ package views
 import (
 	"fmt"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type GroupListParams struct {
 	LayoutParams
 	Groups []*storage.MonitorGroup
+	// Draft reopens the dialog with a rejected submission.
+	Draft     *storage.MonitorGroup
+	Rejection Rejection
 }
 
 type GroupDetailParams struct {
@@ -27,39 +30,44 @@ func (p GroupDetailParams) monitors() []*storage.Monitor {
 
 templ GroupListPage(p GroupListParams) {
 	@Layout(p.LayoutParams) {
-		<div x-data={ groupAlpineData(p.BasePath) }>
+		<div
+			x-data="groupEditor"
+			data-action={ p.BasePath + "/groups" }
+			class="stack"
+			if p.Draft != nil {
+				data-draft={ ToJSON(p.Draft) }
+			}
+		>
 			@PageHeader(PageHeaderParams{Title: "Groups", Subtitle: "Organise monitors by team, product or environment."}) {
 				if p.Can("groups.create") {
-					@ToolbarNewButtonClick("resetForm(); showForm = true", "New group")
+					@ToolbarNewButtonClick("create()", "New group")
 				}
 			}
 			if len(p.Groups) > 0 {
-				<div class="panel overflow-x-auto">
-					<table class="w-full">
+				<div class="panel">
+					<table class="data-table table-stacked">
 						<thead>
-							<tr class="border-b border-line">
-								<th class="th">Name</th>
-								<th class="th w-px">Sort order</th>
-								<th class="th w-px"><span class="sr-only">Actions</span></th>
+							<tr>
+								<th scope="col">Name</th>
+								<th scope="col" class="w-px">Position</th>
+								<th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
 							</tr>
 						</thead>
-						<tbody class="divide-y divide-line">
+						<tbody>
 							for _, g := range p.Groups {
 								<tr>
-									<td class="px-4 py-3">
-										<a href={ templ.SafeURL(fmt.Sprintf("%s/groups/%d", p.BasePath, g.ID)) } class="text-sm text-white font-medium hover:underline">{ g.Name }</a>
+									<td>
+										<a href={ templ.SafeURL(fmt.Sprintf("%s/groups/%d", p.BasePath, g.ID)) } class="row-title">{ g.Name }</a>
 									</td>
-									<td class="px-4 py-3 text-sm text-muted tabular-nums">{ fmt.Sprint(g.SortOrder) }</td>
-									<td class="px-4 py-3">
+									<td class="num text-muted" data-label="Position">{ fmt.Sprint(g.SortOrder) }</td>
+									<td>
 										if p.Can("groups.update") || p.Can("groups.delete") {
-											<div class="flex items-center justify-end gap-0.5">
+											<div class="row-actions">
 												if p.Can("groups.update") {
-													<button type="button" @click={ fmt.Sprintf("editGroup(%s)", ToJSON(g)) } class="row-action" title="Edit" aria-label={ "Edit " + g.Name }>
-														@iconEdit()
-													</button>
+													@EditIconButton(g.Name, ToJSON(g))
 												}
 												if p.Can("groups.delete") {
-													@DeleteButton(fmt.Sprintf("%s/groups/%d/delete", p.BasePath, g.ID), "Delete this group? Move its monitors to another group or ungroup them first.")
+													@DeleteButton(g.Name, fmt.Sprintf("%s/groups/%d/delete", p.BasePath, g.ID), "Move its monitors to another group or ungroup them first.")
 												}
 											</div>
 										}
@@ -69,27 +77,18 @@ templ GroupListPage(p GroupListParams) {
 						</tbody>
 					</table>
 				</div>
-			} else if p.Can("groups.create") {
-				@EmptyStateModal("No groups yet.", "resetForm(); showForm = true", "Create your first group")
 			} else {
-				@EmptyState("No groups yet.", "", "")
+				@EmptyState("No groups yet.")
 			}
 			if p.Can("groups.create") || p.Can("groups.update") {
 				@FormModal("showForm", "max-w-md", "editId ? 'Edit group' : 'New group'") {
-					<form method="POST" :action="formAction" class="space-y-4">
-						<div>
-							<label class="form-label" for="group-name">Name</label>
-							<input id="group-name" type="text" name="name" x-model="formData.name" required class="form-input"/>
-						</div>
-						<div>
-							<label class="form-label" for="group-sort">Sort order</label>
-							<input id="group-sort" type="number" name="sort_order" x-model="formData.sort_order" min="0" class="form-input tabular-nums"/>
-							<p class="form-hint">Lower numbers are listed first.</p>
-						</div>
-						<div class="flex items-center gap-2 pt-1">
+					<form method="POST" :action="formAction()" class="fields">
+						@DialogError(p.Rejection)
+						@InputField("text", Field{ID: "group-name", Name: "name", Label: "Name", Attrs: templ.Attributes{"x-model": "form.name", "required": true}})
+						@InputField("number", Field{ID: "group-sort", Name: "sort_order", Label: "Position", Hint: "Lower numbers come first.", Width: "half", Attrs: templ.Attributes{"x-model": "form.sort_order", "min": "0"}})
+						@DialogActions() {
 							<button type="submit" class="btn-primary" x-text="editId ? 'Save changes' : 'Create group'"></button>
-							<button type="button" @click="showForm = false" class="btn-secondary">Cancel</button>
-						</div>
+						}
 					</form>
 				}
 			}
@@ -97,34 +96,11 @@ templ GroupListPage(p GroupListParams) {
 	}
 }
 
-func groupAlpineData(basePath string) string {
-	return `{
-    showForm: false,
-    editId: 0,
-    basePath: '` + JSEscapeString(basePath) + `',
-    formData: {name:'', sort_order:0},
-    get formAction() {
-        return this.editId ? this.basePath + '/groups/' + this.editId : this.basePath + '/groups';
-    },
-    resetForm() {
-        this.editId = 0;
-        this.formData = {name:'', sort_order:0};
-    },
-    editGroup(g) {
-        this.resetForm();
-        this.editId = g.id;
-        this.formData.name = g.name;
-        this.formData.sort_order = g.sort_order;
-        this.showForm = true;
-    }
-}`
-}
-
 func (p GroupDetailParams) subtitle() string {
 	if p.Monitors == nil {
 		return "0 visible monitors"
 	}
-	return fmt.Sprintf("%d visible monitor%s", p.Monitors.Total, plural(p.Monitors.Total))
+	return Count(p.Monitors.Total, "visible monitor", "visible monitors")
 }
 
 func (p GroupDetailParams) pageHref(page int) string {
@@ -136,59 +112,45 @@ templ GroupDetailPage(p GroupDetailParams) {
 		@PageHeader(PageHeaderParams{Title: p.Group.Name, Subtitle: p.subtitle(), BackHref: p.BasePath + "/groups", BackLabel: "Groups"})
 		<div class="panel">
 			if mons := p.monitors(); len(mons) > 0 {
-				<div class="overflow-x-auto">
-					<table class="w-full min-w-[640px]">
-						<thead>
-							<tr class="border-b border-line">
-								<th class="th">Name</th>
-								<th class="th w-px">Type</th>
-								<th class="th w-px">Status</th>
-								<th class="th w-px">Last check</th>
-								<th class="th w-px"><span class="sr-only">Actions</span></th>
+				<table class="data-table table-stacked">
+					<thead>
+						<tr>
+							<th scope="col">Name</th>
+							<th scope="col" class="w-px">Type</th>
+							<th scope="col" class="w-px">Status</th>
+							<th scope="col" class="w-px">Last check</th>
+							<th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, m := range mons {
+							<tr>
+								<td>
+									<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, m.ID)) } class="row-title">{ m.Name }</a>
+									<div class="row-detail num">{ monitorTargetLabel(m) }</div>
+								</td>
+								<td class="whitespace-nowrap">{ TypeLabel(m.Type) }</td>
+								<td>@StatusPill(m.Status)</td>
+								<td class="text-muted whitespace-nowrap" data-label="Last check">
+									@LastCheck(m)
+								</td>
+								<td>
+									@MonitorRowActions(p.LayoutParams, m)
+								</td>
 							</tr>
-						</thead>
-						<tbody class="divide-y divide-line">
-							for _, m := range mons {
-								<tr>
-									<td class="px-4 py-3">
-										<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, m.ID)) } class="text-sm text-white font-medium hover:underline">{ m.Name }</a>
-										<div class="text-xs text-muted mt-0.5 truncate max-w-xs font-mono">{ m.Target }</div>
-									</td>
-									<td class="px-4 py-3 text-sm text-muted-light whitespace-nowrap">{ TypeLabel(m.Type) }</td>
-									<td class="px-4 py-3">@StatusPill(m.Status)</td>
-									<td class="px-4 py-3 text-sm text-muted whitespace-nowrap">
-										if m.LastCheckAt != nil {
-											@RelTime(m.LastCheckAt)
-										} else {
-											—
-										}
-									</td>
-									<td class="px-4 py-3 text-right">
-										@MonitorRowActions(p.LayoutParams, m)
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
+						}
+					</tbody>
+				</table>
 				if p.Monitors != nil && p.Monitors.TotalPages > 1 {
 					@Pager(p.Monitors.Page, p.Monitors.TotalPages, fmt.Sprintf("Page %d of %d", p.Monitors.Page, p.Monitors.TotalPages), p.pageHref(p.Monitors.Page-1), p.pageHref(p.Monitors.Page+1))
 				}
 			} else {
-				<div class="px-4 py-12 text-center">
-					<p class="text-sm text-muted-light">No monitors visible in this group.</p>
+				@EmptyMessage("No monitors visible in this group.") {
 					if p.HasCapability("monitors.read") && p.HasCapability("monitors.assign") && p.CanMonitor("monitors.update", 0, &p.Group.ID) && p.CanMonitor("monitors.assign", 0, &p.Group.ID) {
-						<a href={ templ.SafeURL(p.BasePath + "/monitors") } class="btn-secondary mt-4">Assign monitors</a>
+						<a href={ templ.SafeURL(p.BasePath + "/monitors") } class="btn-secondary">Assign monitors</a>
 					}
-				</div>
+				}
 			}
 		</div>
 	}
-}
-
-func plural(n int64) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
 }

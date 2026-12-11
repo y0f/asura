@@ -4,18 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
 func TestSQLiteFilenameReservedCharactersRemainLiteral(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	names := []string{"data#first.db", "data#second.db", "data%23encoded.db", "data with spaces.db"}
-	if runtime.GOOS != "windows" {
-		// Windows does not allow '?' in file names; Unix does.
-		names = append(names, "data?mode=memory.db")
-	}
+	names := []string{"data#first.db", "data#second.db", "data%23encoded.db", "data with spaces.db", "data?mode=memory.db"}
 	for _, name := range names {
 		path := filepath.Join(root, name)
 		store, err := NewSQLiteStore(path, 1)

@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestPassiveDetailRejectsLegacySampledPresentation(t *testing.T) {
@@ -66,7 +66,7 @@ func TestPassiveConfigurationOnlyRendersWhenItContainsFacts(t *testing.T) {
 			t.Fatalf("%s configuration lost notes or advertised inactive probe flags", kind)
 		}
 		p.Monitor.Description, p.Monitor.ResendInterval = "", 300
-		if text := textOf(render(t, MonitorDetailPage(p))); !strings.Contains(text, "Resend every") || !strings.Contains(text, "300s") {
+		if text := textOf(render(t, MonitorDetailPage(p))); !strings.Contains(text, "Resend every") || !strings.Contains(text, "5 minutes") {
 			t.Fatalf("%s configuration lost incident reminder interval", kind)
 		}
 	}
@@ -145,5 +145,12 @@ func TestInactiveSLAClearIsExplicitAndLimitedToSavedTargets(t *testing.T) {
 		if got := namedControl(render(t, MonitorFormPage(p)), "Clear inactive target"); got != tc.want {
 			t.Errorf("%s id%d target%v clear control=%v; want%v", tc.kind, tc.id, tc.target, got, tc.want)
 		}
+	}
+}
+
+func TestDashboardShowsNoResponseTimeWhileDown(t *testing.T) {
+	p := DashboardParams{Monitors: []*storage.Monitor{{ID: 1, Type: "http", Status: "down"}}, ResponseTimes: map[int64]int64{1: 0}}
+	if text := textOf(render(t, DashboardPage(p))); strings.Contains(text, "0ms") {
+		t.Errorf("a failed check shows a response time: %s", text)
 	}
 }

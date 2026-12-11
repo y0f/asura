@@ -7,26 +7,29 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
+
+// minStartupGrace gives senders a chance to retry pings that failed while
+// Asura was not running.
+const minStartupGrace = time.Minute
 
 // HeartbeatWatcher periodically checks for expired heartbeats and triggers incidents.
 type HeartbeatWatcher struct {
 	store    storage.Store
-	incMgr   *incident.Manager
 	pipeline *Pipeline
 	interval time.Duration
+	started  time.Time
 	logger   *slog.Logger
 }
 
 // NewHeartbeatWatcher creates a watcher that scans for expired heartbeats.
-func NewHeartbeatWatcher(store storage.Store, incMgr *incident.Manager, pipeline *Pipeline, interval time.Duration, logger *slog.Logger) *HeartbeatWatcher {
+func NewHeartbeatWatcher(store storage.Store, pipeline *Pipeline, interval time.Duration, logger *slog.Logger) *HeartbeatWatcher {
 	return &HeartbeatWatcher{
 		store:    store,
-		incMgr:   incMgr,
 		pipeline: pipeline,
 		interval: interval,
+		started:  time.Now(),
 		logger:   logger,
 	}
 }
@@ -73,6 +76,10 @@ func (w *HeartbeatWatcher) checkHeartbeat(ctx context.Context, monitorID int64) 
 		w.resendIfNeeded(ctx, hb)
 		return
 	}
+	// Pings could not arrive while Asura was not running.
+	if time.Since(w.started) < max(time.Duration(hb.Grace)*time.Second, minStartupGrace) {
+		return
+	}
 	mon, err := w.store.GetMonitor(ctx, monitorID)
 	if err != nil {
 		w.logger.Error("heartbeat watcher: get monitor", "error", err)
@@ -87,7 +94,7 @@ func (w *HeartbeatWatcher) checkHeartbeat(ctx context.Context, monitorID int64) 
 		return
 	}
 	w.logger.Info("heartbeat expired", "monitor_id", monitorID)
-	w.pipeline.processFailure(ctx, mon, "down", "heartbeat missed", w.pipeline.inMaintenance(ctx, monitorID))
+	w.pipeline.processFailure(ctx, mon, "down", "heartbeat missed")
 }
 
 func (w *HeartbeatWatcher) resendIfNeeded(ctx context.Context, hb *storage.Heartbeat) {
@@ -99,31 +106,16 @@ func (w *HeartbeatWatcher) resendIfNeeded(ctx context.Context, hb *storage.Heart
 	// process stopped. Retry that transition even when reminders are disabled.
 	inc, err := w.store.GetOpenIncident(ctx, mon.ID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && inc == nil) {
-		w.pipeline.processFailure(ctx, mon, "down", "heartbeat missed", w.pipeline.inMaintenance(ctx, mon.ID))
+		w.pipeline.processFailure(ctx, mon, "down", "heartbeat missed")
 		return
 	}
 	if err != nil {
 		w.logger.Error("heartbeat watcher: get open incident", "monitor_id", mon.ID, "error", err)
 		return
 	}
-	w.pipeline.checkSLABreach(ctx, mon)
 	if inc.AnnouncementPending {
-		if !w.pipeline.inMaintenance(ctx, mon.ID) {
-			w.pipeline.announceIncident(ctx, mon, inc)
-		}
-		return
-	}
-	resend := w.pipeline.shouldResend(mon)
-	if !inc.EscalationPending && !resend {
-		return
-	}
-	inMaintenance, _ := w.store.IsMonitorInMaintenance(ctx, mon.ID, time.Now())
-	if inMaintenance {
-		return
-	}
-	w.pipeline.prepareEscalation(ctx, mon, inc)
-	if resend {
-		w.pipeline.emitNotification(ctx, "incident.reminder", inc, mon, nil)
-		w.pipeline.lastNotified.Store(mon.ID, time.Now())
+		w.pipeline.announceIncident(ctx, mon, inc)
+	} else {
+		w.pipeline.followUpIncident(ctx, mon, inc)
 	}
 }

@@ -36,9 +36,6 @@ func TestPassiveMetricsDoNotInterpretTransitionsAsSamples(t *testing.T) {
 			if err != nil || len(days) != 0 {
 				t.Fatalf("transitions counted as uptime: %v", err)
 			}
-			if _, err := s.GetUptimePercent(ctx, m.ID, from, to); !errors.Is(err, ErrNoMetricSamples) {
-				t.Fatalf("passive percent must be unavailable: %v", err)
-			}
 			if data, err := s.GetMonitorSLASnapshot(ctx, m.ID, from, to, from); err != nil || data.Sampled || len(data.Period)+len(data.Rolling) != 0 {
 				t.Fatalf("passive SLA data: %+v %v", data, err)
 			}
@@ -47,10 +44,6 @@ func TestPassiveMetricsDoNotInterpretTransitionsAsSamples(t *testing.T) {
 			}
 			if times, err := s.GetLatestResponseTimes(ctx); err != nil || len(times) != 0 {
 				t.Fatalf("passive latest latency: %v %v", times, err)
-			}
-			response, err := s.GetResponseTimeSummary(ctx, m.ID, from, to)
-			if err != nil || response.Samples != 0 {
-				t.Fatalf("passive latency fabricated: %v", err)
 			}
 			for _, window := range []time.Duration{time.Hour, 30 * 24 * time.Hour, 120 * 24 * time.Hour} {
 				points, err := s.GetResponseTimeSeries(ctx, m.ID, to.Add(-window), to, 500)
@@ -61,9 +54,6 @@ func TestPassiveMetricsDoNotInterpretTransitionsAsSamples(t *testing.T) {
 			ids, err := s.ListSLAMonitorIDs(ctx, 0, 100)
 			if err != nil || len(ids) != 0 {
 				t.Fatalf("inactive legacy SLA scanned: %v %v", ids, err)
-			}
-			if count, _, _, _, err := s.GetCheckCounts(ctx, m.ID, from, to); err != nil || count != 2 {
-				t.Fatalf("state history was removed: %d %v", count, err)
 			}
 		})
 	}

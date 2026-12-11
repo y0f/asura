@@ -5,13 +5,11 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type TLSChecker struct {
@@ -21,11 +19,9 @@ type TLSChecker struct {
 func (c *TLSChecker) Type() string { return "tls" }
 
 func (c *TLSChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.TLSSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.TLSSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
 	warnDays := settings.WarnDaysBefore
@@ -33,23 +29,11 @@ func (c *TLSChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result
 		warnDays = 30
 	}
 
-	target := monitor.Target
-	// Add default port if missing
-	if _, _, err := net.SplitHostPort(target); err != nil {
-		target = target + ":443"
-	}
+	target := withDefaultPort(monitor.Target, "443")
 
 	host, _, _ := net.SplitHostPort(target)
 
-	baseDial := (&net.Dialer{
-		Timeout: time.Duration(monitor.Timeout) * time.Second,
-		Control: safenet.MaybeDialControl(c.AllowPrivate),
-	}).DialContext
-
-	dialFn := baseDial
-	if socks := ProxyDialer(monitor.ProxyURL, baseDial, c.AllowPrivate); socks != nil {
-		dialFn = socks
-	}
+	dialFn := monitorDialer(monitor, c.AllowPrivate)
 
 	start := time.Now()
 	rawConn, err := dialFn(ctx, "tcp", target)

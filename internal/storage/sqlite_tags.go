@@ -22,7 +22,7 @@ func tagWriteError(err error) error {
 	return err
 }
 
-func (s *SQLiteStore) CreateTag(ctx context.Context, t *Tag) error {
+func (s *SQLStore) CreateTag(ctx context.Context, t *Tag) error {
 	now := formatTime(time.Now())
 	id, err := insertID(ctx, s.writeDB,
 		`INSERT INTO tags (name, color, created_at) VALUES (?, ?, ?)`,
@@ -35,33 +35,7 @@ func (s *SQLiteStore) CreateTag(ctx context.Context, t *Tag) error {
 	return nil
 }
 
-func (s *SQLiteStore) GetTag(ctx context.Context, id int64) (*Tag, error) {
-	var t Tag
-	var createdAt string
-	err := s.readDB.QueryRowContext(ctx,
-		`SELECT id, name, color, created_at FROM tags WHERE id = ?`, id).
-		Scan(&t.ID, &t.Name, &t.Color, &createdAt)
-	if err != nil {
-		return nil, err
-	}
-	t.CreatedAt = parseTime(createdAt)
-	return &t, nil
-}
-
-func (s *SQLiteStore) GetTagByName(ctx context.Context, name string) (*Tag, error) {
-	var t Tag
-	var createdAt string
-	err := s.readDB.QueryRowContext(ctx,
-		`SELECT id, name, color, created_at FROM tags WHERE name = ?`, name).
-		Scan(&t.ID, &t.Name, &t.Color, &createdAt)
-	if err != nil {
-		return nil, err
-	}
-	t.CreatedAt = parseTime(createdAt)
-	return &t, nil
-}
-
-func (s *SQLiteStore) ListTags(ctx context.Context) ([]*Tag, error) {
+func (s *SQLStore) ListTags(ctx context.Context) ([]*Tag, error) {
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT id, name, color, created_at FROM tags ORDER BY `+s.readDB.dialect.noCase("name")+` ASC`)
 	if err != nil {
@@ -85,7 +59,7 @@ func (s *SQLiteStore) ListTags(ctx context.Context) ([]*Tag, error) {
 	return tags, rows.Err()
 }
 
-func (s *SQLiteStore) UpdateTag(ctx context.Context, t *Tag) error {
+func (s *SQLStore) UpdateTag(ctx context.Context, t *Tag) error {
 	var createdAt string
 	err := s.writeDB.QueryRowContext(ctx,
 		`UPDATE tags SET name = ?, color = ? WHERE id = ? RETURNING created_at`,
@@ -97,7 +71,7 @@ func (s *SQLiteStore) UpdateTag(ctx context.Context, t *Tag) error {
 	return nil
 }
 
-func (s *SQLiteStore) DeleteTag(ctx context.Context, id int64) error {
+func (s *SQLStore) DeleteTag(ctx context.Context, id int64) error {
 	result, err := s.writeDB.ExecContext(ctx, `DELETE FROM tags WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -110,34 +84,7 @@ func (s *SQLiteStore) DeleteTag(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (s *SQLiteStore) SetMonitorTags(ctx context.Context, monitorID int64, tags []MonitorTag) error {
-	tx, err := s.writeDB.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("set monitor tags begin: %w", err)
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM monitor_tags WHERE monitor_id = ?`, monitorID); err != nil {
-		return err
-	}
-
-	if len(tags) > 0 {
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO monitor_tags (monitor_id, tag_id, value) VALUES (?, ?, ?)`)
-		if err != nil {
-			return err
-		}
-		defer stmt.Close()
-		for _, t := range tags {
-			if _, err := stmt.ExecContext(ctx, monitorID, t.TagID, t.Value); err != nil {
-				return err
-			}
-		}
-	}
-
-	return tx.Commit()
-}
-
-func (s *SQLiteStore) GetMonitorTags(ctx context.Context, monitorID int64, access ...MonitorAccess) ([]MonitorTag, error) {
+func (s *SQLStore) GetMonitorTags(ctx context.Context, monitorID int64, access ...MonitorAccess) ([]MonitorTag, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err
@@ -168,7 +115,7 @@ func (s *SQLiteStore) GetMonitorTags(ctx context.Context, monitorID int64, acces
 	return tags, rows.Err()
 }
 
-func (s *SQLiteStore) GetMonitorTagsBatch(ctx context.Context, monitorIDs []int64, access ...MonitorAccess) (map[int64][]MonitorTag, error) {
+func (s *SQLStore) GetMonitorTagsBatch(ctx context.Context, monitorIDs []int64, access ...MonitorAccess) (map[int64][]MonitorTag, error) {
 	if len(monitorIDs) == 0 {
 		return map[int64][]MonitorTag{}, nil
 	}

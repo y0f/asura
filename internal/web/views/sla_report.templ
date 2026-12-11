@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/sla"
+	"github.com/y0f/asura/v4/internal/sla"
 )
 
 type SLAReportParams struct {
@@ -33,96 +33,96 @@ func (p SLAReportParams) isFutureMonth() bool {
 	return !p.Period.Before(nextMonth)
 }
 
-// slaState is the one place that decides whether an SLA entry is healthy, at
-// risk (under 10% of the error budget left) or breached.
-func slaState(entry *sla.ReportEntry) (label, tone string) {
+// slaState says how much of the month's error budget is left: less than 10% is
+// low. Uptime so far can be under the target while the budget still covers it.
+func slaState(checks int64, atRisk, breached bool) (label, tone string) {
 	switch {
-	case entry.TotalChecks == 0:
+	case checks == 0:
 		return "No checks", "neutral"
-	case entry.Breached:
-		return "Breached", "crit"
-	case entry.BudgetAtRisk:
-		return "At risk", "warn"
+	case breached:
+		return "Budget spent", "crit"
+	case atRisk:
+		return "Budget low", "warn"
 	default:
-		return "Healthy", "ok"
+		return "Within budget", "ok"
 	}
+}
+
+// actualLabel heads the uptime column, which is incomplete until the month is.
+func (p SLAReportParams) actualLabel() string {
+	if p.isCurrentMonth() {
+		return "Uptime so far"
+	}
+	return "Uptime"
 }
 
 templ SLAReportPage(p SLAReportParams) {
 	@Layout(p.LayoutParams) {
-		@PageHeader(PageHeaderParams{Title: "SLA Report", Subtitle: "Monthly uptime against each monitor's SLA target."}) {
-			<div class="flex items-center gap-1 sm:ml-auto">
+		@PageHeader(PageHeaderParams{Title: "SLA report", Subtitle: "The downtime each target allows in a month, and how much of it is left."}) {
+			<div class="cluster">
 				if !p.isFutureMonth() {
-					<a href={ templ.SafeURL(fmt.Sprintf("%s/sla?period=%s", p.BasePath, p.prevPeriod())) } class="icon-btn border border-line-light" aria-label="Previous month" title="Previous month">
-						<svg focusable="false" aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
-					</a>
+					@StepLink(fmt.Sprintf("%s/sla?period=%s", p.BasePath, p.prevPeriod()), "Previous month", "chevron-left")
 				}
-				<span class="px-2 text-sm text-white font-medium tabular-nums min-w-[8.5rem] text-center">{ p.Period.Format("January 2006") }</span>
+				<span class="min-w-36 text-center text-sm font-medium text-white">{ p.Period.Format("January 2006") }</span>
 				if !p.isCurrentMonth() && !p.isFutureMonth() {
-					<a href={ templ.SafeURL(fmt.Sprintf("%s/sla?period=%s", p.BasePath, p.nextPeriod())) } class="icon-btn border border-line-light" aria-label="Next month" title="Next month">
-						<svg focusable="false" aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
-					</a>
-				} else {
-					<span class="icon-btn border border-line opacity-40" aria-hidden="true">
-						<svg focusable="false" aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
-					</span>
+					@StepLink(fmt.Sprintf("%s/sla?period=%s", p.BasePath, p.nextPeriod()), "Next month", "chevron-right")
 				}
-				<a href={ templ.SafeURL(fmt.Sprintf("%s/sla/export?period=%s", p.BasePath, p.Period.Format("2006-01"))) } class="btn-secondary ml-2">Export JSON</a>
 			</div>
+			<a href={ templ.SafeURL(fmt.Sprintf("%s/sla/export?period=%s", p.BasePath, p.Period.Format("2006-01"))) } class="btn-secondary">
+				@Icon("download")
+				Export JSON
+			</a>
 		}
 		if len(p.Entries) == 0 {
-			<div class="card px-6 py-12 text-center">
-				<p class="text-sm text-muted-light">No monitors have an SLA target.</p>
-				<p class="text-sm text-muted mt-1">Set one under "Routing &amp; behaviour" when editing a monitor.</p>
-			</div>
+			@EmptyState("No monitors have an SLA target. Set one under Advanced when editing a monitor.")
 		} else {
-			<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+			<div class="summary-strip">
 				@StatCard("Monitors tracked", fmt.Sprint(len(p.Entries)), "")
-				@StatCard("Meeting target", fmt.Sprint(p.meetingSLA()), toneIf(p.meetingSLA() > 0, "ok"))
-				@StatCard("Breached", fmt.Sprint(p.breachedCount()), toneIf(p.breachedCount() > 0, "crit"))
+				@StatCard("Within budget", fmt.Sprint(p.withinBudget()), toneIf(p.withinBudget() > 0, "ok"))
+				@StatCard("Budget spent", fmt.Sprint(p.breachedCount()), toneIf(p.breachedCount() > 0, "crit"))
 			</div>
-			<div class="panel overflow-x-auto">
-				<table class="w-full min-w-[760px]">
+			<div class="panel">
+				<table class="data-table table-stacked">
 					<thead>
-						<tr class="border-b border-line">
-							<th class="th">Monitor</th>
-							<th class="th">Target</th>
-							<th class="th">Actual</th>
-							<th class="th">Status</th>
-							<th class="th">Error budget left</th>
-							<th class="th">Checks</th>
+						<tr>
+							<th scope="col">Monitor</th>
+							<th scope="col">Target</th>
+							<th scope="col">{ p.actualLabel() }</th>
+							<th scope="col">Status</th>
+							<th scope="col">Error budget left</th>
+							<th scope="col">Checks</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-line">
+					<tbody>
 						for _, entry := range p.Entries {
 							<tr>
-								<td class="px-4 py-3">
+								<td>
 									if entry.MonitorName != "" && (p.Can("monitors.read") || p.ReadableMonitors[entry.MonitorID]) {
-										<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, entry.MonitorID)) } class="text-sm text-white font-medium hover:underline">{ entry.MonitorName }</a>
+										<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, entry.MonitorID)) } class="row-title">{ entry.MonitorName }</a>
 									} else {
 										<span class="text-sm text-white font-medium">{ fmt.Sprintf("Monitor #%d", entry.MonitorID) }</span>
 									}
 								</td>
-								<td class="px-4 py-3 text-sm text-muted-light tabular-nums">{ fmt.Sprintf("%.2f%%", entry.Target) }</td>
-								<td class={ "px-4 py-3 text-sm font-medium tabular-nums", UptimeColor(entry.UptimePct) }>
+								<td class="num" data-label="Target">{ fmt.Sprintf("%.2f%%", entry.Target) }</td>
+								<td class={ "num font-medium", UptimeColor(entry.UptimePct) } data-label="Uptime">
 									if entry.TotalChecks > 0 {
 										{ UptimeFmt(entry.UptimePct) }
 									} else {
-										<span class="text-muted" aria-label="No check data">—</span>
+										@noCheckData()
 									}
 								</td>
-								<td class="px-4 py-3">
-									{{ label, tone := slaState(entry) }}
-									<span class={ "inline-flex items-center gap-1.5 text-sm whitespace-nowrap", toneTextClass(tone) }><span class={ "dot", toneDotClass(tone) }></span>{ label }</span>
+								<td>
+									{{ label, tone := slaState(entry.TotalChecks, entry.BudgetAtRisk, entry.Breached) }}
+									@StateDot(label, tone)
 								</td>
-								<td class="px-4 py-3">
-									<div class="text-sm text-white tabular-nums">{ sla.FormatDuration(entry.RemainSecs) }</div>
-									<div class="text-xs text-muted">of { sla.FormatDuration(entry.BudgetSecs) }</div>
+								<td data-label="Budget left">
+									<span class="text-white num">{ sla.FormatDuration(entry.RemainSecs) }</span>
+									<span class="text-xs text-muted">of { sla.FormatDuration(entry.BudgetSecs) }</span>
 								</td>
-								<td class="px-4 py-3 text-sm text-muted-light tabular-nums">
+								<td class="num whitespace-nowrap" data-label="Checks">
 									{ fmt.Sprint(entry.TotalChecks) }
 									if entry.DownChecks > 0 {
-										<span class="text-crit ml-1">({ fmt.Sprint(entry.DownChecks) } failed)</span>
+										<span class="text-crit">({ fmt.Sprint(entry.DownChecks) } failed)</span>
 									}
 								</td>
 							</tr>
@@ -144,7 +144,7 @@ func (p SLAReportParams) breachedCount() int {
 	return n
 }
 
-func (p SLAReportParams) meetingSLA() int {
+func (p SLAReportParams) withinBudget() int {
 	count := 0
 	for _, entry := range p.Entries {
 		if entry.TotalChecks > 0 && !entry.Breached {

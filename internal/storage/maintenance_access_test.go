@@ -44,7 +44,7 @@ func TestMaintenanceAccessRequiresEveryCurrentTarget(t *testing.T) {
 		if _, err := store.GetMaintenanceWindow(ctx, window.ID, access); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("inaccessible window read: %v", err)
 		}
-		if err := store.ToggleMaintenanceWindow(ctx, window.ID, true, access); !errors.Is(err, sql.ErrNoRows) {
+		if _, err := store.FlipMaintenanceWindow(ctx, window.ID, []MonitorAccess{access}); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("inaccessible window toggled: %v", err)
 		}
 		if err := store.DeleteMaintenanceWindow(ctx, window.ID, access); !errors.Is(err, sql.ErrNoRows) {
@@ -64,10 +64,10 @@ func TestMaintenanceAccessRequiresEveryCurrentTarget(t *testing.T) {
 		}
 		replacement := *ungrouped
 		replacement.MonitorIDs = []int64{monitors[0].ID}
-		if err := store.UpdateMaintenanceWindow(ctx, &replacement, filter); !errors.Is(err, sql.ErrNoRows) {
+		if err := replaceMaintenanceWindow(ctx, store, &replacement, filter); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("NULL group membership widened update scope: %v", err)
 		}
-		if err := store.ToggleMaintenanceWindow(ctx, ungrouped.ID, true, filter); !errors.Is(err, sql.ErrNoRows) {
+		if _, err := store.FlipMaintenanceWindow(ctx, ungrouped.ID, []MonitorAccess{filter}); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("NULL group membership widened toggle scope: %v", err)
 		}
 		if err := store.DeleteMaintenanceWindow(ctx, ungrouped.ID, filter); !errors.Is(err, sql.ErrNoRows) {
@@ -82,13 +82,13 @@ func TestMaintenanceAccessRequiresEveryCurrentTarget(t *testing.T) {
 	if _, err := store.GetMaintenanceWindow(ctx, all.ID, MonitorAccess{MonitorIDs: ids}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("ID coverage became global maintenance authority: %v", err)
 	}
-	if err := store.ToggleMaintenanceWindow(ctx, allowed.ID, true, access); err != nil {
+	if _, err := store.FlipMaintenanceWindow(ctx, allowed.ID, []MonitorAccess{access}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.BulkSetMonitorGroup(ctx, []int64{monitors[0].ID}, &groups[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ToggleMaintenanceWindow(ctx, allowed.ID, false, access); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := store.FlipMaintenanceWindow(ctx, allowed.ID, []MonitorAccess{access}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("stale group authority toggled maintenance: %v", err)
 	}
 	stored, err := store.GetMaintenanceWindow(ctx, allowed.ID)
@@ -107,11 +107,11 @@ func TestMaintenanceUpdateChecksExistingAndReplacementTargets(t *testing.T) {
 	}
 	window.Name = "denied replacement"
 	window.MonitorIDs = []int64{monitors[1].ID}
-	if err := store.UpdateMaintenanceWindow(ctx, window, access); !errors.Is(err, sql.ErrNoRows) {
+	if err := replaceMaintenanceWindow(ctx, store, window, access); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("replacement outside scope accepted: %v", err)
 	}
 	window.MonitorIDs = nil
-	if err := store.UpdateMaintenanceWindow(ctx, window, access); !errors.Is(err, sql.ErrNoRows) {
+	if err := replaceMaintenanceWindow(ctx, store, window, access); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("replacement broadened to all monitors: %v", err)
 	}
 	stored, err := store.GetMaintenanceWindow(ctx, window.ID)
@@ -120,7 +120,7 @@ func TestMaintenanceUpdateChecksExistingAndReplacementTargets(t *testing.T) {
 	}
 	window.MonitorIDs = []int64{monitors[2].ID}
 	window.Name = "authorized replacement"
-	if err := store.UpdateMaintenanceWindow(ctx, window, access); err != nil {
+	if err := replaceMaintenanceWindow(ctx, store, window, access); err != nil {
 		t.Fatal(err)
 	}
 	// The new target is allowed, but the stored window was moved out of scope.
@@ -128,7 +128,7 @@ func TestMaintenanceUpdateChecksExistingAndReplacementTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	window.MonitorIDs = []int64{monitors[0].ID}
-	if err := store.UpdateMaintenanceWindow(ctx, window, access); !errors.Is(err, sql.ErrNoRows) {
+	if err := replaceMaintenanceWindow(ctx, store, window, access); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("replacement skipped authorization of current targets: %v", err)
 	}
 }

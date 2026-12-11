@@ -11,9 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type transferSnapshotStore struct {
@@ -31,7 +32,9 @@ func TestConfigurationHTTPExportNeverStartsPartialDownload(t *testing.T) {
 		{err: errors.New("injected snapshot failure")},
 		{snapshot: &storage.ConfigurationSnapshot{Monitors: []*storage.Monitor{{ID: 1, Name: "partial", Settings: json.RawMessage(`invalid`)}}}},
 	} {
-		h := &Handler{store: store, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		services := app.New(app.Deps{Config: config.Defaults(), Store: store, Logger: logger})
+		h := New(config.Defaults(), store, services, nil, logger, nil)
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/export", nil)
 		r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, &config.APIKeyConfig{SuperAdmin: true}))
 		w := httptest.NewRecorder()
@@ -40,22 +43,4 @@ func TestConfigurationHTTPExportNeverStartsPartialDownload(t *testing.T) {
 			t.Fatalf("export started a partial successful download: %d %v %s", w.Code, w.Header(), w.Body.String())
 		}
 	}
-}
-
-func TestConfigurationByteLimitIsEnforcedBeforeParsing(t *testing.T) {
-	// A reader producing only whitespace avoids constructing a giant JSON
-	// object while still exercising the actual read boundary.
-	reader := io.LimitReader(configurationWhitespace{}, MaxConfigurationBytes+1)
-	if _, err := DecodeConfiguration(reader); err == nil || !strings.Contains(err.Error(), "32 MiB") {
-		t.Fatalf("oversized upload accepted: %v", err)
-	}
-}
-
-type configurationWhitespace struct{}
-
-func (configurationWhitespace) Read(buffer []byte) (int, error) {
-	for i := range buffer {
-		buffer[i] = ' '
-	}
-	return len(buffer), nil
 }

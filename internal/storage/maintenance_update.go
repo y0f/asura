@@ -20,8 +20,8 @@ type MaintenanceUpdateAccess struct {
 
 // UpdateMaintenanceWindowWithActions checks each action against the current and
 // resulting targets. Changing active state needs toggle authority in addition to
-// update authority; metadata-only changes do not.
-func (s *SQLiteStore) UpdateMaintenanceWindowWithActions(ctx context.Context, id int64, prepare MaintenanceUpdate, access MaintenanceUpdateAccess) (*MaintenanceWindow, error) {
+// update authority and queues the matching alert; metadata-only changes do not.
+func (s *SQLStore) UpdateMaintenanceWindowWithActions(ctx context.Context, id int64, prepare MaintenanceUpdate, access MaintenanceUpdateAccess) (*MaintenanceWindow, error) {
 	if prepare == nil {
 		return nil, fmt.Errorf("missing maintenance update")
 	}
@@ -79,15 +79,31 @@ func (s *SQLiteStore) UpdateMaintenanceWindowWithActions(ctx context.Context, id
 	} else if count != 1 {
 		return nil, sql.ErrNoRows
 	}
+	if next.Active != current.Active {
+		if err := s.enqueueEvent(ctx, tx, maintenanceEvent(&next)); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &next, nil
 }
 
+func maintenanceEvent(mw *MaintenanceWindow) OutboxEvent {
+	kind, action := EventMaintenanceEnded, "ended"
+	if mw.Active {
+		kind, action = EventMaintenanceStarted, "started"
+	}
+	return OutboxEvent{
+		Key:  fmt.Sprintf("maintenance:%d:%s", mw.ID, newDeliveryID()),
+		Type: kind, Payload: OutboxPayload{Message: fmt.Sprintf("[MAINTENANCE] %s %s", mw.Name, action)},
+	}
+}
+
 // FlipMaintenanceWindow changes only active state and returns the current row
 // committed by that transition. Empty access denies the operation.
-func (s *SQLiteStore) FlipMaintenanceWindow(ctx context.Context, id int64, access []MonitorAccess) (*MaintenanceWindow, error) {
+func (s *SQLStore) FlipMaintenanceWindow(ctx context.Context, id int64, access []MonitorAccess) (*MaintenanceWindow, error) {
 	return s.UpdateMaintenanceWindowWithActions(ctx, id, func(current *MaintenanceWindow) (*MaintenanceWindow, error) {
 		current.Active = !current.Active
 		return current, nil

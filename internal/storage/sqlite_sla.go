@@ -7,7 +7,7 @@ import (
 
 // ListSLAMonitorIDs is an internal keyset scan. The worker checks current
 // configuration again under its monitor lock before computing any budget.
-func (s *SQLiteStore) ListSLAMonitorIDs(ctx context.Context, afterID int64, limit int) ([]int64, error) {
+func (s *SQLStore) ListSLAMonitorIDs(ctx context.Context, afterID int64, limit int) ([]int64, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, fmt.Errorf("SLA batch limit must be between 1 and 1000")
 	}

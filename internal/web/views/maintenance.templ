@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type MaintenanceListParams struct {
@@ -12,11 +12,39 @@ type MaintenanceListParams struct {
 	Windows        []*storage.MaintenanceWindow
 	AllowedActions map[int64]map[string]bool
 	MonitorChoices []MaintenanceMonitorChoice
+	// Draft reopens the dialog with a rejected submission.
+	Draft     *MaintenanceDraft
+	Rejection Rejection
 }
 
+// MaintenanceDraft is a rejected submission. A stored window covers all
+// monitors when it names none, but a submission may name none by mistake.
+type MaintenanceDraft struct {
+	*storage.MaintenanceWindow
+	AllMonitors bool
+}
+
+// MaintenanceMonitorChoice is a monitor a window may cover, read by
+// monitorPicker in web/static/forms.js.
 type MaintenanceMonitorChoice struct {
-	ID    int64
-	Label string
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// maintenanceRecord is a window as the editor dialog reads it.
+func maintenanceRecord(w *storage.MaintenanceWindow, allMonitors bool) string {
+	input := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format("2006-01-02T15:04:05")
+	}
+	return ToJSON(map[string]any{
+		"id": w.ID, "name": w.Name, "recurring": w.Recurring, "cron_expr": w.CronExpr,
+		"start_time": input(w.StartTime), "end_time": input(w.EndTime), "monitor_ids": w.MonitorIDs,
+		"all_monitors": allMonitors,
+	})
 }
 
 func (p MaintenanceListParams) CanMaintenance(action string, window *storage.MaintenanceWindow) bool {
@@ -55,48 +83,83 @@ func toneDotClass(tone string) string {
 	return "bg-" + tone
 }
 
+// sameClockToday moves a recurring window's UTC time of day to today, so that
+// it localizes with today's UTC offset.
+func sameClockToday(t time.Time) time.Time {
+	t, now := t.UTC(), time.Now().UTC()
+	return time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC)
+}
+
+// sameClockOn is sameClockToday on the coming weekday.
+func sameClockOn(t time.Time, weekday time.Weekday) time.Time {
+	today := sameClockToday(t)
+	return today.AddDate(0, 0, int(weekday-today.Weekday()+7)%7)
+}
+
 templ MaintenanceListPage(p MaintenanceListParams) {
 	@Layout(p.LayoutParams) {
-		<div x-data="{showForm: false, mode: '', allMonitors: false}">
+		<div
+			x-data="maintenanceEditor"
+			data-action={ p.BasePath + "/maintenance" }
+			class="stack"
+			if p.Draft != nil {
+				data-draft={ maintenanceRecord(p.Draft.MaintenanceWindow, p.Draft.AllMonitors) }
+			}
+		>
 			@PageHeader(PageHeaderParams{Title: "Maintenance", Subtitle: "Checks continue while incident notifications are paused."}) {
 				if p.HasCapability("maintenance.create") {
-					@ToolbarNewButtonClick("showForm = true; mode = ''", "New window")
+					@ToolbarNewButtonClick("create()", "New window")
 				}
 			}
 			if len(p.Windows) > 0 {
-				<div class="panel overflow-x-auto">
-					<table class="w-full min-w-[640px]">
+				<div class="panel">
+					<table class="data-table table-stacked">
 						<thead>
-							<tr class="border-b border-line">
-								<th class="th">Name</th>
-								<th class="th">Schedule</th>
-								<th class="th w-px">Status</th>
-								<th class="th w-px"><span class="sr-only">Actions</span></th>
+							<tr>
+								<th scope="col">Name</th>
+								<th scope="col">Schedule</th>
+								<th scope="col" class="w-px">Status</th>
+								<th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
 							</tr>
 						</thead>
-						<tbody class="divide-y divide-line">
+						<tbody>
 							for _, w := range p.Windows {
 								<tr>
-									<td class="px-4 py-3 text-sm text-white font-medium">{ w.Name }</td>
-									<td class="px-4 py-3 text-sm text-muted-light tabular-nums">
+									<td class="row-title">{ w.Name }</td>
+									<td>
 										if w.Recurring == "manual" {
 											Started and stopped by hand
 										} else if w.Recurring == "cron" {
-											<code class="text-xs font-mono text-white px-1.5 py-0.5 rounded-[3px] border border-line-light">{ w.CronExpr }</code>
-											<span class="text-muted ml-1.5">{ fmt.Sprintf("%.0f min window", w.EndTime.Sub(w.StartTime).Minutes()) }</span>
+											<code class="badge num">{ w.CronExpr }</code>
+											<span class="text-muted">{ fmt.Sprintf("%.0f min window", w.EndTime.Sub(w.StartTime).Minutes()) }</span>
 										} else if w.Recurring != "" {
-											{ capitalize(w.Recurring) }
-											<span class="text-muted ml-1.5 font-mono">{ w.StartTime.Format("15:04") }–{ w.EndTime.Format("15:04") } UTC</span>
+											switch w.Recurring {
+												case "weekly":
+													{ "Every " }
+													@Timestamp(sameClockOn(w.StartTime, w.StartTime.UTC().Weekday()), "weekday")
+												case "monthly":
+													{ "Every month on day " }
+													@Timestamp(w.StartTime, "monthday")
+												default:
+													{ capitalize(w.Recurring) }
+											}
+											<span class="text-muted">
+												@Timestamp(sameClockToday(w.StartTime), "time")
+												{ " – " }
+												@Timestamp(sameClockToday(w.EndTime), "time")
+											</span>
 										} else {
-											<span class="font-mono">{ w.StartTime.UTC().Format("Jan 2, 15:04") } – { w.EndTime.UTC().Format("Jan 2, 15:04") } UTC</span>
+											@Timestamp(w.StartTime, "minute")
+											{ " – " }
+											@Timestamp(w.EndTime, "minute")
 										}
 									</td>
-									<td class="px-4 py-3">
+									<td>
 										{{ label, tone := maintenanceState(w) }}
-										<span class={ "inline-flex items-center gap-1.5 text-sm whitespace-nowrap", toneTextClass(tone) }><span class={ "dot", toneDotClass(tone) }></span>{ label }</span>
+										@StateDot(label, tone)
 									</td>
-									<td class="px-4 py-3">
-										<div class="flex items-center justify-end gap-1">
+									<td>
+										<div class="row-actions">
 											if p.CanMaintenance("maintenance.toggle", w) && w.Recurring == "manual" {
 												<form method="POST" action={ templ.SafeURL(fmt.Sprintf("%s/maintenance/%d/toggle", p.BasePath, w.ID)) }>
 													if w.Active {
@@ -106,8 +169,11 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 													}
 												</form>
 											}
+											if p.CanMaintenance("maintenance.update", w) {
+												@EditIconButton(w.Name, maintenanceRecord(w, len(w.MonitorIDs) == 0))
+											}
 											if p.CanMaintenance("maintenance.delete", w) {
-												@DeleteButton(fmt.Sprintf("%s/maintenance/%d/delete", p.BasePath, w.ID), "Delete this maintenance window?")
+												@DeleteButton(w.Name, fmt.Sprintf("%s/maintenance/%d/delete", p.BasePath, w.ID), "Monitors it covers alert as usual again.")
 											}
 										</div>
 									</td>
@@ -116,65 +182,49 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 						</tbody>
 					</table>
 				</div>
-			} else if p.HasCapability("maintenance.create") {
-				@EmptyStateModal("No maintenance windows yet.", "showForm = true; mode = ''", "Schedule a window")
 			} else {
-				@EmptyState("No maintenance windows yet.", "", "")
+				@EmptyState("No maintenance windows yet.")
 			}
-			if p.HasCapability("maintenance.create") {
-				@FormModal("showForm", "max-w-lg", "'New maintenance window'") {
-					<form method="POST" action={ templ.SafeURL(p.BasePath + "/maintenance") } class="space-y-4">
-						<div>
-							<label class="form-label" for="mw-name">Name</label>
-							<input id="mw-name" type="text" name="name" required class="form-input"/>
-						</div>
-						<div>
-							<label class="form-label" for="recurring">Schedule</label>
-							<select id="recurring" name="recurring" x-model="mode" class="form-select">
-								<option value="">One time</option>
-								<option value="manual">Manual (start and stop by hand)</option>
-								<option value="cron">Cron expression</option>
-								<option value="daily">Daily</option>
-								<option value="weekly">Weekly</option>
-								<option value="monthly">Monthly</option>
-							</select>
-						</div>
-						<div x-show="mode !== 'manual'" x-cloak class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+			if p.HasCapability("maintenance.create") || p.HasCapability("maintenance.update") {
+				@FormModal("showForm", "max-w-2xl", "editId ? 'Edit maintenance window' : 'New maintenance window'") {
+					<form method="POST" :action="formAction()" class="fields">
+						@DialogError(p.Rejection)
+						<input type="hidden" name="monitors_present" value="1"/>
+						@InputField("text", Field{ID: "mw-name", Name: "name", Label: "Name", Attrs: templ.Attributes{"x-model": "form.name", "required": true}})
+						@SelectField(Field{ID: "recurring", Label: "Schedule", Attrs: templ.Attributes{"x-model": "form.recurring"}}) {
+							<option value="">One time</option>
+							<option value="manual">Manual (start and stop by hand)</option>
+							<option value="cron">Cron expression</option>
+							<option value="daily">Daily</option>
+							<option value="weekly">Weekly</option>
+							<option value="monthly">Monthly</option>
+						}
+						@fieldsWhen("form.recurring === 'cron'") {
+							@InputField("text", Field{ID: "cron_expr", Label: "Cron expression", Hint: "minute hour day-of-month month day-of-week, in the server's time zone", Attrs: templ.Attributes{"x-model": "form.cron_expr", "required": true, "placeholder": "0 2 * * *"}})
+						}
+						@fieldsWhen("form.recurring !== 'manual'") {
+							@DateTimeField(Field{ID: "start_time", Label: "Start", Width: "half", Attrs: templ.Attributes{"x-model": "form.start_time", "required": true}})
+							@DateTimeField(Field{ID: "end_time", Label: "End", Width: "half", Attrs: templ.Attributes{"x-model": "form.end_time", "required": true}})
+							<p x-show="['daily', 'weekly', 'monthly'].includes(form.recurring)" class="form-hint">Repeats at the same time in UTC, so daylight saving time moves it by an hour.</p>
+						}
+						<template x-if="form.recurring === 'manual'">
 							<div>
-								<label class="form-label" for="start_time">Start</label>
-								<input id="start_time" type="datetime-local" name="start_time" :required="mode !== 'manual'" class="form-input"/>
+								<input type="hidden" name="start_time" :value="form.start_time"/>
+								<input type="hidden" name="end_time" :value="form.end_time"/>
 							</div>
-							<div>
-								<label class="form-label" for="end_time">End</label>
-								<input id="end_time" type="datetime-local" name="end_time" :required="mode !== 'manual'" class="form-input"/>
+						</template>
+						if p.Can("maintenance.create") || p.Can("maintenance.update") {
+							<div class="switch-list">
+								@SwitchField(Field{ID: "all_monitors", Label: "All monitors", Hint: "Including monitors added later.", Attrs: templ.Attributes{"value": "true", "x-model": "form.all_monitors"}})
 							</div>
-							<p class="form-hint sm:col-span-2 mt-0">Times are in UTC.</p>
-						</div>
-						<div x-show="mode === 'cron'" x-cloak>
-							<label class="form-label" for="cron_expr">Cron expression</label>
-							<input id="cron_expr" type="text" name="cron_expr" placeholder="0 2 * * *" class="form-input font-mono"/>
-							<p class="form-hint">minute hour day-of-month month day-of-week</p>
-						</div>
-						<fieldset>
-							<legend class="form-label">Applies to</legend>
-							if p.Can("maintenance.create") {
-								<label class="flex items-center gap-2 text-sm mb-3">
-									<input type="checkbox" name="all_monitors" value="true" x-model="allMonitors" class="form-checkbox"/>
-									All monitors
-								</label>
-							}
-							<label class="form-label" for="monitor_ids">Selected monitors</label>
-							<select id="monitor_ids" name="monitor_ids" multiple size="6" :disabled="allMonitors" :required="!allMonitors" class="form-input">
-								for _, choice := range p.MonitorChoices {
-									<option value={ fmt.Sprint(choice.ID) }>{ choice.Label }</option>
-								}
-							</select>
-							<p class="form-hint">Select one or more monitors. On desktop, hold Ctrl or Command to select multiple items.</p>
+						}
+						<fieldset class="field" x-show="!form.all_monitors" :disabled="form.all_monitors">
+							<legend class="form-label">Monitors</legend>
+							@monitorPicker("monitor_ids", "form.monitor_ids", ToJSON(p.MonitorChoices))
 						</fieldset>
-						<div class="flex items-center gap-2 pt-1">
-							<button type="submit" class="btn-primary">Create window</button>
-							<button type="button" @click="showForm = false" class="btn-secondary">Cancel</button>
-						</div>
+						@DialogActions() {
+							<button type="submit" class="btn-primary" x-text="editId ? 'Save changes' : 'Create window'"></button>
+						}
 					</form>
 				}
 			}

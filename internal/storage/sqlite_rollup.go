@@ -10,15 +10,24 @@ const rollupReplacement = `sum_rt=excluded.sum_rt, avg_rt=excluded.avg_rt, min_r
 	max_rt=excluded.max_rt, p95_rt=excluded.p95_rt, up_count=excluded.up_count,
 	down_count=excluded.down_count, total=excluded.total`
 
-func (s *SQLiteStore) RollupHourly(ctx context.Context, hour string) error {
+// MaxResponseTime is the longest response time in milliseconds that counts
+// towards summaries. Adding up larger ones could overflow.
+const MaxResponseTime = 24 * 60 * 60 * 1000
+
+func (s *SQLStore) RollupHourly(ctx context.Context, hour string) error {
 	_, err := s.writeDB.ExecContext(ctx,
 		`INSERT INTO check_result_hourly (monitor_id, hour, observation_kind, sum_rt, avg_rt, min_rt, max_rt, p95_rt, up_count, down_count, total)
-		 WITH windowed AS (
+		 WITH samples AS (
+		   SELECT monitor_id, observation_kind, status,
+		          CASE WHEN response_time < 0 THEN 0 WHEN response_time > ? THEN ? ELSE response_time END AS response_time
+		   FROM check_results
+		   WHERE created_at >= ? AND created_at < ?
+		 ),
+		 windowed AS (
 		   SELECT monitor_id, observation_kind, response_time,
 		          ROW_NUMBER() OVER (PARTITION BY monitor_id, observation_kind ORDER BY response_time) AS rn,
 		          COUNT(*)     OVER (PARTITION BY monitor_id, observation_kind)                         AS n
-		   FROM check_results
-		   WHERE created_at >= ? AND created_at < ?
+		   FROM samples
 		 ),
 		 p95 AS (
 		   SELECT monitor_id, observation_kind, COALESCE(MIN(CASE WHEN rn >= n * 0.95 THEN response_time END), 0) AS p95_rt
@@ -33,8 +42,7 @@ func (s *SQLiteStore) RollupHourly(ctx context.Context, hour string) error {
 		          SUM(CASE WHEN status='up' THEN 1 ELSE 0 END) AS up_count,
 		          SUM(CASE WHEN status='down' THEN 1 ELSE 0 END) AS down_count,
 		          COUNT(*) AS total
-		   FROM check_results
-		   WHERE created_at >= ? AND created_at < ?
+		   FROM samples
 		   GROUP BY monitor_id, observation_kind
 		 )
 		 SELECT agg.monitor_id, ? AS hour, agg.observation_kind,
@@ -45,22 +53,22 @@ func (s *SQLiteStore) RollupHourly(ctx context.Context, hour string) error {
 		 WHERE ? >= COALESCE((SELECT value FROM meta WHERE key='raw_purged_before'), '')
 		 OR NOT EXISTS (SELECT 1 FROM check_result_hourly h WHERE h.monitor_id=agg.monitor_id AND h.hour=? AND h.observation_kind=agg.observation_kind)
 		 ON CONFLICT(monitor_id, hour, observation_kind) DO UPDATE SET `+rollupReplacement,
-		hour+":00:00Z",
-		hourEnd(hour)+":00:00Z",
+		MaxResponseTime, MaxResponseTime,
 		hour+":00:00Z",
 		hourEnd(hour)+":00:00Z",
 		hour, hour+":00:00Z", hour)
 	return err
 }
 
-func (s *SQLiteStore) RollupDaily(ctx context.Context, day string) error {
+func (s *SQLStore) RollupDaily(ctx context.Context, day string) error {
 	// Old hourly rows have only rounded means; weight those by their sample count.
 	// New rows retain the exact sum so daily means do not compound rounding loss.
+	sum := fmt.Sprintf("CASE WHEN avg_rt < 0 THEN 0 WHEN avg_rt > %[1]d THEN %[1]d * total ELSE COALESCE(sum_rt, avg_rt * total) END", MaxResponseTime)
 	_, err := s.writeDB.ExecContext(ctx,
 		`INSERT INTO check_result_daily (monitor_id, day, observation_kind, sum_rt, avg_rt, min_rt, max_rt, p95_rt, up_count, down_count, total)
 		 SELECT monitor_id, ? AS day, observation_kind,
-		        SUM(COALESCE(sum_rt, avg_rt * total)),
-		        COALESCE(`+s.writeDB.dialect.integer("SUM(COALESCE(sum_rt, avg_rt * total)) / NULLIF(SUM(total), 0)")+`, 0),
+		        SUM(`+sum+`),
+		        COALESCE(`+s.writeDB.dialect.integer("SUM("+sum+") / NULLIF(SUM(total), 0)")+`, 0),
 		        MIN(min_rt),
 		        MAX(max_rt),
 		        MAX(p95_rt),
@@ -79,7 +87,7 @@ func (s *SQLiteStore) RollupDaily(ctx context.Context, day string) error {
 	return err
 }
 
-func (s *SQLiteStore) PurgeHourlyBefore(ctx context.Context, before time.Time) (int64, error) {
+func (s *SQLStore) PurgeHourlyBefore(ctx context.Context, before time.Time) (int64, error) {
 	now := time.Now().UTC()
 	if err := s.RollupPending(ctx, now); err != nil {
 		return 0, err
@@ -102,7 +110,7 @@ func (s *SQLiteStore) PurgeHourlyBefore(ctx context.Context, before time.Time) (
 	return res.RowsAffected()
 }
 
-func (s *SQLiteStore) PurgeDailyBefore(ctx context.Context, before time.Time) (int64, error) {
+func (s *SQLStore) PurgeDailyBefore(ctx context.Context, before time.Time) (int64, error) {
 	res, err := s.writeDB.ExecContext(ctx,
 		`DELETE FROM check_result_daily WHERE day < ?`,
 		before.Format("2006-01-02"))
@@ -112,7 +120,7 @@ func (s *SQLiteStore) PurgeDailyBefore(ctx context.Context, before time.Time) (i
 	return res.RowsAffected()
 }
 
-func (s *SQLiteStore) GetTimeSeriesFromHourly(ctx context.Context, monitorID int64, from, to time.Time, maxPoints int, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
+func (s *SQLStore) GetTimeSeriesFromHourly(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err
@@ -150,7 +158,7 @@ func (s *SQLiteStore) GetTimeSeriesFromHourly(ctx context.Context, monitorID int
 	return points, rows.Err()
 }
 
-func (s *SQLiteStore) GetTimeSeriesFromDaily(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
+func (s *SQLStore) GetTimeSeriesFromDaily(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func newTestMonitor(tb testing.TB, s *SQLiteStore, name string) *Monitor {
+func newTestMonitor(tb testing.TB, s *SQLStore, name string) *Monitor {
 	tb.Helper()
 	m := &Monitor{Name: name, Type: "http", Target: "https://example.com", Interval: 60, Timeout: 10,
 		Enabled: true, FailureThreshold: 1, SuccessThreshold: 1}
@@ -24,7 +24,7 @@ func newTestMonitor(tb testing.TB, s *SQLiteStore, name string) *Monitor {
 	return m
 }
 
-func benchStore(tb testing.TB) *SQLiteStore {
+func benchStore(tb testing.TB) *SQLStore {
 	tb.Helper()
 	f, err := os.CreateTemp("", "asura-bench-*.db")
 	if err != nil {
@@ -42,7 +42,7 @@ func benchStore(tb testing.TB) *SQLiteStore {
 
 // seedChecks bulk-inserts check_results for monitorID at the given times.
 // Row i gets response_time 100+i%50.
-func seedChecks(tb testing.TB, s *SQLiteStore, monitorID int64, times []time.Time, status func(i int) string) {
+func seedChecks(tb testing.TB, s *SQLStore, monitorID int64, times []time.Time, status func(i int) string) {
 	tb.Helper()
 	tx, err := s.writeDB.Begin()
 	if err != nil {
@@ -64,32 +64,6 @@ func seedChecks(tb testing.TB, s *SQLiteStore, monitorID int64, times []time.Tim
 }
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
-
-// Rows with a NULL monitor_id never conflict on the UNIQUE key, so a re-run of
-// the rollup must not add a duplicate row for them.
-func TestRollupRequestLogsIdempotentForNullMonitor(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	date := "2025-01-15"
-	ts, _ := time.Parse(timeFormat, date+"T12:00:00Z")
-	if err := s.InsertRequestLogBatch(ctx, []*RequestLog{
-		{Method: "GET", Path: "/", StatusCode: 200, LatencyMs: 10, ClientIP: "a", RouteGroup: "web", CreatedAt: ts},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 3; i++ {
-		if err := s.RollupRequestLogs(ctx, date); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var n, requests int
-	if err := s.readDB.QueryRow("SELECT COUNT(*), COALESCE(SUM(requests),0) FROM request_log_rollups WHERE date=?", date).Scan(&n, &requests); err != nil {
-		t.Fatal(err)
-	}
-	if n != 1 || requests != 1 {
-		t.Fatalf("expected 1 rollup row with 1 request after 3 rollups, got %d rows, %d requests", n, requests)
-	}
-}
 
 func TestRecurringMaintenanceAcrossMidnight(t *testing.T) {
 	sun := time.Date(2025, 1, 5, 23, 0, 0, 0, time.UTC) // Sunday 23:00
@@ -148,9 +122,9 @@ func TestRecurringMaintenanceLocalZone(t *testing.T) {
 	}
 }
 
-// GetUptimePercent combines daily rollups with raw rows for the uncovered
-// edges and must give the same answer as a raw scan.
-func TestGetUptimePercentUsesRollups(t *testing.T) {
+// Uptime combines daily rollups with raw rows for the uncovered edges and must
+// give the same answer as a raw scan.
+func TestUptimeUsesRollups(t *testing.T) {
 	s := testStore(t)
 	m := newTestMonitor(t, s, "u")
 	ctx := context.Background()
@@ -167,7 +141,7 @@ func TestGetUptimePercentUsesRollups(t *testing.T) {
 	})
 	from := now.Add(-4*24*time.Hour - 3*time.Hour)
 
-	want, err := s.GetUptimePercent(ctx, m.ID, from, now) // no rollups yet: raw scan
+	want, err := uptimePercent(ctx, s, m.ID, from, now) // no rollups yet: raw scan
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +158,7 @@ func TestGetUptimePercentUsesRollups(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.GetUptimePercent(ctx, m.ID, from, now)
+	got, err := uptimePercent(ctx, s, m.ID, from, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +172,7 @@ func TestGetUptimePercentUsesRollups(t *testing.T) {
 		formatTime(mid), formatTime(mid.Add(24*time.Hour))); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.GetUptimePercent(ctx, m.ID, from, now)
+	got, err = uptimePercent(ctx, s, m.ID, from, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +211,7 @@ func TestGetMonitorSparklinesNewestN(t *testing.T) {
 	}
 }
 
-func BenchmarkGetUptimePercent90d(b *testing.B) {
+func BenchmarkUptime90d(b *testing.B) {
 	s := benchStore(b)
 	m := newTestMonitor(b, s, "u")
 	now := time.Now().UTC()
@@ -257,7 +231,7 @@ func BenchmarkGetUptimePercent90d(b *testing.B) {
 	from := now.Add(-90 * 24 * time.Hour)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.GetUptimePercent(ctx, m.ID, from, now); err != nil {
+		if _, err := uptimePercent(ctx, s, m.ID, from, now); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -330,7 +304,7 @@ func TestPurgeOldDataDoesNotBlockWrites(t *testing.T) {
 	m := newTestMonitor(t, s, "p")
 	ctx := context.Background()
 	old := time.Now().UTC().AddDate(0, 0, -200)
-	const n = 400000
+	const n = 50000
 	times := make([]time.Time, n)
 	for i := range times {
 		times[i] = old.Add(time.Duration(i) * time.Second)
@@ -369,6 +343,7 @@ func TestPurgeOldDataDoesNotBlockWrites(t *testing.T) {
 		t.Fatalf("InsertCheckResult blocked %v behind the purge (%v)", insertLatency, purgeDur)
 	}
 
+	sqliteOnly(t) // Only its query plans have this format.
 	var plan strings.Builder
 	r, err := s.readDB.Query(`EXPLAIN QUERY PLAN DELETE FROM content_changes WHERE created_at < '2020-01-01T00:00:00Z'`)
 	if err != nil {

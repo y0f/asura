@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestMonitorPrivateSourceFlowFormDenialIsAtomic(t *testing.T) {
@@ -27,7 +27,7 @@ func TestMonitorPrivateSourceFlowFormDenialIsAtomic(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, &config.APIKeyConfig{Permissions: []string{"monitors.read", "monitors.update"}}))
 	w := httptest.NewRecorder()
 	h.MonitorUpdate(w, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "changing a multi-step request chain") || strings.Contains(w.Body.String(), "private-login-credential") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Changing a multi-step request chain") || strings.Contains(w.Body.String(), "private-login-credential") {
 		t.Fatalf("borrowed credential form accepted/disclosed: %d", w.Code)
 	}
 	stored, err := store.GetMonitor(ctx, mon.ID)

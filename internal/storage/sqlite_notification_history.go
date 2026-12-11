@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) InsertNotificationHistory(ctx context.Context, h *NotificationHistory) error {
+func (s *SQLStore) InsertNotificationHistory(ctx context.Context, h *NotificationHistory) error {
 	_, err := s.writeDB.ExecContext(ctx,
 		`INSERT INTO notification_history (channel_id, monitor_id, incident_id, event_type, status, error, sent_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -22,7 +22,7 @@ func (s *SQLiteStore) InsertNotificationHistory(ctx context.Context, h *Notifica
 	return err
 }
 
-func (s *SQLiteStore) ListNotificationHistory(ctx context.Context, f NotifHistoryFilter, p Pagination) (*PaginatedResult, error) {
+func (s *SQLStore) ListNotificationHistory(ctx context.Context, f NotifHistoryFilter, p Pagination) (*PaginatedResult, error) {
 	where := "1=1"
 	clause, args := monitorOwnerAccessSQL("nh.monitor_id", f.Access)
 	where += clause
@@ -60,7 +60,7 @@ func (s *SQLiteStore) ListNotificationHistory(ctx context.Context, f NotifHistor
 		 JOIN notification_channels nc ON nc.id = nh.channel_id
 		 LEFT JOIN monitors m ON m.id = nh.monitor_id
 		 WHERE `+where+`
-		 ORDER BY nh.sent_at DESC
+		 ORDER BY nh.sent_at DESC, nh.id DESC
 		 LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list notification history: %w", err)

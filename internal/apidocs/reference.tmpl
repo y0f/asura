@@ -1,0 +1,178 @@
+<div class="api"{{if .Target.Live}} data-live{{end}}>
+<nav class="api-nav" aria-label="API reference">
+<input type="search" id="api-filter" class="js-only" placeholder="Filter endpoints" aria-label="Filter endpoints" autocomplete="off">
+<details class="api-nav-groups" open><summary>Endpoints</summary>
+<ul>
+<li><a href="#authentication">Authentication</a></li>
+<li><a href="#conventions">Conventions</a></li>
+<li><a href="#errors">Errors</a></li>
+<li><a href="#schemas">Schemas</a></li>
+</ul>
+{{- range .Groups}}
+<div class="api-nav-group" data-group>
+<a class="api-nav-title" href="#{{.Name}}">{{.Title}}</a>
+<ul>
+{{- range .Operations}}
+<li data-entry="{{lower .Method}} {{.Path}} {{lower .Summary}}"><a href="#{{.ID}}"><span class="method m-{{lower .Method}}">{{if eq .Method "DELETE"}}DEL{{else}}{{.Method}}{{end}}</span>{{.Summary}}</a></li>
+{{- end}}
+</ul>
+</div>
+{{- end}}
+<p class="api-nav-empty" hidden>No endpoints match.</p>
+</details>
+</nav>
+<div class="api-main">
+<header class="api-intro dither">
+<h1>API reference</h1>
+<p class="lede">{{.Spec.Info.Description}}</p>
+<dl class="api-facts">
+<div><dt>Base URL</dt><dd><code data-origin>https://asura.example.com</code></dd></div>
+<div><dt>Version</dt><dd>v1</dd></div>
+<div><dt>Endpoints</dt><dd>{{.Count}}</dd></div>
+<div><dt>Specification</dt><dd><a href="{{.Target.SpecURL}}">OpenAPI 3.1</a></dd></div>
+</dl>
+</header>
+<section class="api-section" id="authentication">
+<div class="api-split">
+<div>
+<h2>Authentication</h2>
+<p>Send an API key in the <code>X-API-Key</code> header. Keys are defined under <code>auth.api_keys</code> in <code>config.yaml</code>; <code>asura --setup</code> generates one.</p>
+<p id="permissions">Each endpoint lists the permissions it needs. A key gets them from roles, and a role can be limited to certain monitors or groups. Objects outside that scope are left out of lists and answer <code>404</code> when fetched. See <a href="{{.Target.GuideURL}}access-control.html">Access control</a>.</p>
+</div>
+<div class="api-code">
+<figure class="code"><figcaption>First request<button type="button" class="copy js-only">Copy</button></figcaption><pre tabindex="0"><code>export ASURA_KEY="your key"
+curl "<span data-origin>https://asura.example.com</span>/api/v1/monitors" \
+  -H "X-API-Key: $ASURA_KEY"</code></pre></figure>
+</div>
+</div>
+</section>
+<section class="api-section" id="conventions">
+<h2>Conventions</h2>
+<dl class="rules">
+<div><dt>JSON</dt><dd>Send <code>Content-Type: application/json</code>. Unknown fields are rejected, so a typo never passes silently.</dd></div>
+<div><dt>Times</dt><dd>RFC 3339 in UTC, such as <code>2026-12-11T09:30:00Z</code>.</dd></div>
+<div><dt>Paging</dt><dd>Long lists take <code>page</code> and <code>per_page</code> (at most 100) and return <code>total</code> and <code>total_pages</code>.</dd></div>
+<div><dt>Absent fields</dt><dd>Optional values are left out of a response when they are empty.</dd></div>
+<div id="stored-credentials"><dt>Credentials</dt><dd>Saved passwords and tokens are never returned. Leave one blank to keep it, or name it in <code>clear_secrets</code> to remove it. <a href="{{.Target.GuideURL}}api-guide.html#stored-credentials">More</a></dd></div>
+<div id="diagnostic-fields"><dt>Diagnostics</dt><dd>Raw responses and error text need <code>diagnostics.read</code>. <a href="{{.Target.GuideURL}}api-guide.html#diagnostic-fields">More</a></dd></div>
+<div id="rate-limits"><dt>Rate limit</dt><dd>30 requests a second per address with bursts of 60, unless <a href="{{.Target.GuideURL}}configuration.html">configured</a> otherwise. A <code>429</code> carries <code>Retry-After</code>.</dd></div>
+</dl>
+</section>
+<section class="api-section" id="errors">
+<div class="api-split">
+<div>
+<h2>Errors</h2>
+<p>An error has a stable <code>code</code> for programs and an <code>error</code> message for people.</p>
+<div class="table"><table>
+<thead><tr><th>Status</th><th>Code</th><th>Meaning</th></tr></thead>
+<tbody>
+{{- range .Errors}}
+<tr><td><span class="status s-{{slice .Status 0 1}}">{{.Status}}</span></td><td><code>{{.Code}}</code></td><td>{{inline .Description}}</td></tr>
+{{- end}}
+</tbody>
+</table></div>
+</div>
+<div class="api-code">
+<figure class="code"><figcaption><span><span class="status s-4">404</span> Not Found</span></figcaption><pre tabindex="0"><code>{{json "{\n  \"error\": \"monitor not found\",\n  \"code\": \"not_found\"\n}"}}</code></pre></figure>
+</div>
+</div>
+</section>
+{{- range .Groups}}
+<section class="api-group" id="{{.Name}}">
+{{- range .Anchors}}<span id="{{.}}"></span>{{end}}
+<header><h2>{{.Title}}</h2><p>{{inline .Description}}</p></header>
+{{- range .Operations}}{{template "operation" (args $ .)}}{{end}}
+</section>
+{{- end}}
+<section class="api-group" id="schemas">
+<header><h2>Schemas</h2><p>The objects requests and responses are made of.</p></header>
+{{- range .Schemas}}
+<article class="api-op" id="schema-{{slug .Key}}">
+<div class="api-split">
+<div>
+<h3>{{.Key}}</h3>
+{{markdown .Value.Description}}
+{{template "fields" fields .Value}}
+{{- with usedBy .Key}}
+<p class="used">Used by {{range $i, $op := .}}{{if $i}}, {{end}}<a href="#{{$op.ID}}">{{$op.Summary}}</a>{{end}}</p>
+{{- end}}
+</div>
+<div class="api-code">
+<figure class="code"><figcaption>Example<button type="button" class="copy js-only">Copy</button></figcaption><pre tabindex="0"><code>{{json (schema .Value)}}</code></pre></figure>
+</div>
+</div>
+</article>
+{{- end}}
+</section>
+</div>
+<dialog class="tester" aria-labelledby="tester-title">
+<form method="dialog">
+<header><div><p class="tester-route"><span class="method"></span><code></code></p><h2 id="tester-title"></h2></div><button type="submit" value="close" class="tester-close" aria-label="Close" formnovalidate><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+<div class="tester-body">
+<div class="tester-fields"></div>
+<figure class="code"><figcaption>Command<button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code class="tester-command"></code></pre></figure>
+<section class="tester-result" aria-live="polite" hidden><figure class="code"><figcaption><span class="tester-status"></span></figcaption><pre tabindex="0"><code></code></pre></figure></section>
+</div>
+<footer>{{if .Target.Live}}<button type="button" class="send">Send request</button>{{end}}<button type="button" class="reset">Reset</button><p>{{if .Target.Live}}Your key stays in this tab and is forgotten when you leave.{{else}}Open <code>/api/docs</code> on your own server to send requests.{{end}}</p></footer>
+</form>
+</dialog>
+<script type="application/json" id="api-operations">{{.Tester}}</script>
+</div>
+{{- define "operation"}}{{$page := .Page}}{{with .Operation}}
+<article class="api-op" id="{{.ID}}">
+<div class="api-split">
+<div>
+<h3>{{.Summary}}</h3>
+<p class="route"><span class="method m-{{lower .Method}}">{{.Method}}</span><code>{{.Path}}</code></p>
+{{markdown .Description}}
+<dl class="access">
+{{- if eq .Auth "ApiKey"}}
+<div><dt>Key</dt><dd><code>X-API-Key</code></dd></div>
+{{- if .Permissions}}<div><dt>Needs</dt><dd>{{range $i, $p := .Permissions}}{{if $i}} and {{end}}{{if eq $p "super_admin"}}a super administrator{{else}}<code>{{$p}}</code>{{end}}{{end}}</dd></div>{{end}}
+{{- else if eq .Auth "AgentToken"}}
+<div><dt>Key</dt><dd><code>X-Agent-Token</code></dd></div>
+{{- else if eq .Auth "PagePassword"}}
+<div><dt>Key</dt><dd>None, or <code>X-Status-Page-Password</code> on a protected page</dd></div>
+{{- else}}
+<div><dt>Key</dt><dd>None</dd></div>
+{{- end}}
+</dl>
+{{- with $page.Fields .}}
+<h4>Parameters</h4>
+{{template "fields" .}}
+{{- end}}
+{{- with .Body}}
+<h4>Body <span class="type">{{typeName .Schema}}</span></h4>
+{{- if fields .Schema}}
+<details class="more"{{if le (len (fields .Schema)) 8}} open{{end}}><summary>Fields</summary>{{template "fields" fields .Schema}}</details>
+{{- end}}
+{{- end}}
+<h4>Returns</h4>
+<ul class="returns">
+{{- range .Responses}}{{if eq (slice .Status 0 1) "2"}}
+<li><span class="status s-2">{{.Status}}</span><span>{{inline .Description}}{{if .Schema}} <span class="type">{{if eq .ContentType "application/json"}}{{typeName .Schema}}{{else}}{{.ContentType}}{{end}}</span>{{end}}</span></li>
+{{- end}}{{end}}
+</ul>
+<p class="failures">Errors {{range .Failures}}<a href="#errors" title="{{.Description}}"><span class="status s-{{slice .Status 0 1}}">{{.Status}}</span></a>{{end}}</p>
+{{- with .Notes}}
+<ul class="notes">{{range .}}<li>{{inline .}}</li>{{end}}</ul>
+{{- end}}
+</div>
+<div class="api-code">
+{{- range $i, $example := .Curl}}
+<figure class="code"><figcaption>{{if .Name}}{{.Name}}{{else}}Request{{end}}<span class="js-only">{{if eq $i 0}}<button type="button" class="try" data-operation="{{$.Operation.ID}}">Try it</button>{{end}}<button type="button" class="copy">Copy</button></span></figcaption><pre tabindex="0"><code>{{origin .Text}}</code></pre></figure>
+{{- end}}
+{{- with .Success}}{{if .Example}}
+<figure class="code"><figcaption><span><span class="status s-2">{{.Status}}</span> {{.Text}}</span></figcaption><pre tabindex="0"><code>{{if eq .ContentType "application/json"}}{{json .Example}}{{else}}{{.Example}}{{end}}</code></pre></figure>
+{{- end}}{{end}}
+</div>
+</div>
+</article>
+{{- end}}{{end}}
+{{- define "fields"}}
+<dl class="fields">
+{{- range .}}
+<div><dt><code>{{.Name}}</code> <span class="type">{{.Type}}</span>{{if .Required}} <span class="required">required</span>{{end}}</dt><dd>{{inline .Description}}{{range .Limits}} <span class="limit">{{.}}</span>{{end}}{{if .Enum}}<span class="enum">{{range .Enum}}<code>{{if .}}{{.}}{{else}}""{{end}}</code> {{end}}</span>{{end}}</dd></div>
+{{- end}}
+</dl>
+{{- end}}

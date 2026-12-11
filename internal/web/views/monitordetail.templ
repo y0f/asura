@@ -1,0 +1,317 @@
+package views
+
+import (
+	"fmt"
+
+	"github.com/y0f/asura/v4/internal/sla"
+	"github.com/y0f/asura/v4/internal/storage"
+)
+
+templ MonitorDetailPage(p MonitorDetailParams) {
+	@Layout(p.LayoutParams) {
+		<div class="stack" { refreshAttrs("monitor-detail", "")... }>
+			@PageHeader(PageHeaderParams{Title: p.Monitor.Name, Subtitle: p.meta(), BackHref: p.BasePath + "/monitors", BackLabel: "Monitors", Status: p.Monitor.Status}) {
+				@monitorActions(p)
+			}
+			<p x-show="refreshError" x-cloak role="status" class="refresh-error">Refresh failed, retrying.</p>
+			if p.OpenIncident != nil && p.CanMonitor("incidents.read", p.Monitor.ID, p.Monitor.GroupID) {
+				@monitorOpenIncident(p)
+			}
+			if p.Monitor.Type == "manual" && p.CanMonitor("monitors.status", p.Monitor.ID, p.Monitor.GroupID) {
+				@manualStatusForm(p)
+			}
+			if p.Monitor.HasSampledMetrics() {
+				@monitorUptimeSummary(p)
+				@monitorResponseChart(p)
+				if p.SLA != nil && p.CanMonitor("sla.read", p.Monitor.ID, p.Monitor.GroupID) {
+					@monitorSLA(p)
+				}
+				if len(p.Heatmap) > 0 {
+					@monitorHeatmap(p)
+				}
+			} else {
+				@monitorReportedState(p)
+			}
+			if p.probed("tls") && p.LatestCheck.CertExpiry != nil {
+				@monitorCertificate(p.LatestCheck)
+			}
+			if p.probed("dns") && p.showsDiagnostics() {
+				@monitorDNSRecords(p.LatestCheck)
+			}
+			<div class={ "detail-grid", templ.KV("detail-grid-split", p.hasConfiguration()) }>
+				@monitorChecks(p)
+				if p.hasConfiguration() {
+					@monitorConfiguration(p)
+				}
+			</div>
+			if changes := p.changes(); len(changes) > 0 {
+				@monitorChanges(p, changes)
+			}
+		</div>
+		@LiveUpdates(p.BasePath, "monitor-detail")
+	}
+}
+
+templ monitorActions(p MonitorDetailParams) {
+	if p.CanMonitor("monitors.read", p.Monitor.ID, p.Monitor.GroupID) && p.CanMonitor("monitors.update", p.Monitor.ID, p.Monitor.GroupID) {
+		<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d/edit", p.BasePath, p.Monitor.ID)) } class="btn-secondary">Edit</a>
+	}
+	if p.Monitor.Enabled && p.CanMonitor("monitors.pause", p.Monitor.ID, p.Monitor.GroupID) {
+		@postButton(fmt.Sprintf("%s/monitors/%d/pause", p.BasePath, p.Monitor.ID), "Pause")
+	}
+	if !p.Monitor.Enabled && p.CanMonitor("monitors.resume", p.Monitor.ID, p.Monitor.GroupID) {
+		@postButton(fmt.Sprintf("%s/monitors/%d/resume", p.BasePath, p.Monitor.ID), "Resume")
+	}
+	if p.canClone() {
+		@postButton(fmt.Sprintf("%s/monitors/%d/clone", p.BasePath, p.Monitor.ID), "Clone")
+	}
+	if p.CanMonitor("monitors.delete", p.Monitor.ID, p.Monitor.GroupID) {
+		@DeleteTextButton(p.Monitor.Name, fmt.Sprintf("%s/monitors/%d/delete", p.BasePath, p.Monitor.ID), "Its check history and incidents go too. This cannot be undone.")
+	}
+}
+
+templ monitorOpenIncident(p MonitorDetailParams) {
+	<div role="status" class="notice notice-crit">
+		@StatusIcon("down")
+		<p class="flex-1"><strong>Open incident.</strong> { p.incidentCause(p.OpenIncident) }</p>
+		<a href={ templ.SafeURL(fmt.Sprintf("%s/incidents/%d", p.BasePath, p.OpenIncident.ID)) } class="text-link">View incident</a>
+	</div>
+}
+
+// manualStatusForm survives live refreshes so a half-typed message is kept.
+templ manualStatusForm(p MonitorDetailParams) {
+	<form id={ fmt.Sprintf("manual-status-%d", p.Monitor.ID) } hx-preserve="true" method="POST" action={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d/status", p.BasePath, p.Monitor.ID)) } class="card">
+		<h2>Set status</h2>
+		@field(Field{ID: "manual-msg", Label: "Message", Optional: true}) {
+			<input id="manual-msg" type="text" name="message" @keydown.enter.prevent class="form-input"/>
+		}
+		<div class="cluster">
+			for _, status := range []string{"up", "degraded", "down"} {
+				<button type="submit" name="status" value={ status } class="btn-secondary">
+					<span class={ StatusColor(status) }>@StatusIcon(status)</span>
+					{ "Set " + status }
+				</button>
+			}
+		</div>
+	</form>
+}
+
+templ monitorUptimeSummary(p MonitorDetailParams) {
+	<div class="summary-strip">
+		@uptimeStat("Uptime 24h", p.Uptime24h, p.Uptime24hHasData)
+		@uptimeStat("Uptime 7d", p.Uptime7d, p.Uptime7dHasData)
+		@uptimeStat("Uptime 30d", p.Uptime30d, p.Uptime30dHasData)
+		@StatCard("Checks 24h", fmt.Sprint(p.TotalChecks), "") {
+			if p.DownChecks > 0 {
+				<div class="text-xs text-crit">{ fmt.Sprintf("%d failed", p.DownChecks) }</div>
+			}
+		}
+	</div>
+}
+
+templ uptimeStat(label string, percent float64, hasData bool) {
+	if hasData {
+		@StatCard(label, UptimeFmt(percent), UptimeTone(percent))
+	} else {
+		@StatCard(label, "—", "muted") {
+			<div class="text-xs text-muted">No check data</div>
+		}
+	}
+}
+
+// monitorReportedState replaces the uptime figures for monitors whose state is
+// pushed to Asura rather than measured.
+templ monitorReportedState(p MonitorDetailParams) {
+	<section class="card" aria-labelledby="reported-state-title">
+		<h2 id="reported-state-title">Reported state</h2>
+		<dl class="figures">
+			if p.Monitor.Type == "heartbeat" {
+				<div>
+					<dt class="stat-label">Last ping</dt>
+					<dd>
+						if p.Heartbeat != nil && p.Heartbeat.LastPingAt != nil {
+							@RelTime(*p.Heartbeat.LastPingAt)
+						} else {
+							No ping received
+						}
+					</dd>
+				</div>
+				<div><dt class="stat-label">Expected every</dt><dd>{ durationText(p.Monitor.Interval) }</dd></div>
+				if p.Heartbeat != nil {
+					<div><dt class="stat-label">Grace period</dt><dd>{ durationText(p.Heartbeat.GraceSecs) }</dd></div>
+				}
+			} else {
+				<div>
+					<dt class="stat-label">Last state update</dt>
+					<dd>
+						if p.Monitor.LastCheckAt != nil {
+							@RelTime(*p.Monitor.LastCheckAt)
+						} else {
+							No update recorded
+						}
+					</dd>
+				</div>
+			}
+		</dl>
+		<p class="form-hint">This monitor tracks reported state. Uptime percentages and SLA budgets are not calculated.</p>
+	</section>
+}
+
+// monitorResponseChart survives live refreshes; monitor-chart.js updates it.
+templ monitorResponseChart(p MonitorDetailParams) {
+	<section
+		id={ fmt.Sprintf("response-chart-%d", p.Monitor.ID) }
+		hx-preserve="true"
+		data-chart-url={ fmt.Sprintf("%s/monitors/%d/chart", p.BasePath, p.Monitor.ID) }
+		class="card"
+		x-data="monitorChart"
+		x-cloak
+		aria-labelledby="response-title"
+	>
+		<div class="section-heading">
+			<h2 id="response-title">Response time</h2>
+			<div class="segmented" role="group" aria-label="Time range">
+				for _, r := range []string{"1h", "6h", "24h", "7d", "30d"} {
+					<button type="button" data-range={ r } @click="range = $el.dataset.range; fetchData()" :aria-pressed="range === $el.dataset.range">{ r }</button>
+				}
+			</div>
+		</div>
+		<div role="status" x-show="error" class="form-error">
+			<span x-text="error"></span>
+			<span x-show="points.length" x-text="'Showing the last loaded ' + loadedRange + ' range.'"></span>
+			<button type="button" @click="fetchData()" class="text-link">Retry</button>
+		</div>
+		<p x-show="!points.length" class="chart-placeholder" x-text="loading ? 'Loading…' : error ? 'Chart unavailable.' : 'No data for this range.'"></p>
+		<div x-show="points.length" class="relative">
+			<div x-ref="chart" role="img" :aria-label="summary"></div>
+			<div x-ref="tooltip" class="chart-tip" hidden>
+				<div class="tip-date"></div>
+				<div class="tip-value"></div>
+				<div class="tip-status"></div>
+			</div>
+		</div>
+		if p.showPercentiles() {
+			<dl class="percentile-summary">
+				<div><dt>Median 24h</dt><dd>{ durationPercentile(p.P50, p.ResponseSamples) }</dd></div>
+				<div><dt>p95 24h</dt><dd>{ durationPercentile(p.P95, p.ResponseSamples) }</dd></div>
+				<div><dt>p99 24h</dt><dd>{ durationPercentile(p.P99, p.ResponseSamples) }</dd></div>
+			</dl>
+		}
+	</section>
+}
+
+templ monitorSLA(p MonitorDetailParams) {
+	{{ label, tone := slaState(p.SLA.TotalChecks, p.SLA.BudgetAtRisk, p.SLA.Breached) }}
+	<section class="card" aria-labelledby="sla-title">
+		<div class="section-heading">
+			<h2 id="sla-title">{ fmt.Sprintf("SLA target %.2f%%", p.SLA.Target) }</h2>
+			@StateDot(label, tone)
+		</div>
+		<dl class="figures">
+			<div>
+				<dt class="stat-label">This month</dt>
+				if p.SLA.TotalChecks > 0 {
+					<dd class={ "figure", UptimeColor(p.SLA.UptimeMonth) }>{ UptimeFmt(p.SLA.UptimeMonth) }</dd>
+				} else {
+					<dd class="figure">@noCheckData()</dd>
+				}
+			</div>
+			<div>
+				<dt class="stat-label">Error budget used</dt>
+				<dd class="figure">{ sla.FormatDuration(p.SLA.BudgetTotalSecs - p.SLA.BudgetRemainSecs) }</dd>
+			</div>
+			<div>
+				<dt class="stat-label">Budget remaining</dt>
+				<dd class={ "figure", templ.KV("text-crit", p.SLA.Breached) }>{ p.SLA.BudgetRemainHuman }</dd>
+			</div>
+		</dl>
+	</section>
+}
+
+templ monitorHeatmap(p MonitorDetailParams) {
+	<section class="card" aria-labelledby="heatmap-title">
+		<div class="section-heading">
+			<h2 id="heatmap-title">Uptime, last 365 days</h2>
+			if p.heatmapHasData() {
+				<ul class="legend">
+					<li><span class="bg-ok"></span>≥ 99.9%</li>
+					<li><span class="bg-warn"></span>≥ 99%</li>
+					<li><span class="bg-major"></span>≥ 95%</li>
+					<li><span class="bg-crit"></span>&lt; 95%</li>
+				</ul>
+			}
+		</div>
+		<div class="table-scroll">
+			@templ.Raw(HeatmapSVG(p.Heatmap))
+		</div>
+		@DailyUptimeData(p.Monitor.Name+": daily uptime", heatmapDailyBars(p.Heatmap))
+	</section>
+}
+
+templ monitorCertificate(check *storage.CheckResult) {
+	<section class="card" aria-labelledby="cert-title">
+		<h2 id="cert-title">TLS certificate</h2>
+		<dl class="facts">
+			<div>
+				<dt>Expires</dt>
+				<dd>@Timestamp(*check.CertExpiry, "date")</dd>
+			</div>
+			<div>
+				<dt>Remaining</dt>
+				<dd class={ CertColor(check.CertExpiry) }>{ Count(int64(CertDays(check.CertExpiry)), "day", "days") }</dd>
+			</div>
+		</dl>
+	</section>
+}
+
+templ monitorDNSRecords(check *storage.CheckResult) {
+	if records := ParseDNS(check.DNSRecords); len(records) > 0 {
+		<section class="card" aria-labelledby="dns-title">
+			<h2 id="dns-title">DNS records</h2>
+			<ul class="num">
+				for _, record := range records {
+					<li>{ record }</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+templ monitorConfiguration(p MonitorDetailParams) {
+	<section class="card" aria-labelledby="config-title">
+		<h2 id="config-title">Configuration</h2>
+		<dl class="facts">
+			if p.Monitor.HasSampledMetrics() {
+				@fact("Interval", fmt.Sprintf("%ds", p.Monitor.Interval))
+				@fact("Timeout", fmt.Sprintf("%ds", p.Monitor.Timeout))
+				@fact("Failures before alert", fmt.Sprint(p.Monitor.FailureThreshold))
+				@fact("Successes to recover", fmt.Sprint(p.Monitor.SuccessThreshold))
+				if p.Monitor.TrackChanges {
+					@fact("Track changes", "Yes")
+				}
+				if p.Monitor.UpsideDown {
+					@fact("Upside-down mode", "Yes")
+				}
+			}
+			if p.Monitor.ResendInterval > 0 {
+				@fact("Resend every", durationText(p.Monitor.ResendInterval))
+			}
+		</dl>
+		if len(p.Tags) > 0 {
+			<div class="cluster">
+				for _, tag := range p.Tags {
+					<span class="badge">
+						@tagDot(tag.Color)
+						{ tag.Name }
+						if tag.Value != "" {
+							<span class="text-muted">{ tag.Value }</span>
+						}
+					</span>
+				}
+			</div>
+		}
+		if p.Monitor.Description != "" {
+			<div class="prose">@templ.Raw(RenderMarkdown(p.Monitor.Description))</div>
+		}
+	</section>
+}

@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // A degraded->down transition on an open incident must upgrade severity
@@ -20,12 +20,12 @@ func TestSeverityRaisedDegradedToDown(t *testing.T) {
 		Interval: 60, Timeout: 10, Enabled: true, Tags: []string{},
 		FailureThreshold: 1, SuccessThreshold: 1,
 	}
-	if err := store.CreateMonitor(ctx, m); err != nil {
+	if err := store.CreateMonitorWithRelations(ctx, m, storage.MonitorCreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	mgr := NewManager(store, logger)
 
-	inc, created, err := mgr.ProcessFailure(ctx, m.ID, m.Name, "degraded", "slow")
+	inc, created, err := mgr.ProcessFailure(ctx, m.ID, "degraded", "slow")
 	if err != nil || !created {
 		t.Fatalf("setup: created=%v err=%v", created, err)
 	}
@@ -33,7 +33,7 @@ func TestSeverityRaisedDegradedToDown(t *testing.T) {
 		t.Fatalf("setup: severity=%q", inc.Severity)
 	}
 
-	_, created2, err := mgr.ProcessFailure(ctx, m.ID, m.Name, "down", "connection refused")
+	_, created2, err := mgr.ProcessFailure(ctx, m.ID, "down", "connection refused")
 	if err != nil {
 		t.Fatal(err)
 	}

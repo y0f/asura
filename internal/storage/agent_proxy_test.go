@@ -16,7 +16,7 @@ func TestAgentProxyAssignmentRemainsLocal(t *testing.T) {
 			ctx := context.Background()
 			m, a, p := agentProxyFixture(t, s)
 			p.Enabled = enabled
-			if err := s.UpdateProxy(ctx, p); err != nil {
+			if err := replaceProxy(ctx, s, p); err != nil {
 				t.Fatal(err)
 			}
 			m.ProxyID = &p.ID
@@ -31,12 +31,9 @@ func TestAgentProxyAssignmentRemainsLocal(t *testing.T) {
 			if err != nil || len(jobs) != 0 {
 				t.Fatalf("proxy monitor offered remotely: %d jobs, %v", len(jobs), err)
 			}
-			if allowed, err := s.AgentMayCheckMonitor(ctx, a.ID, m.ID); err != nil || allowed {
-				t.Fatalf("proxy monitor delegated: %v, %v", allowed, err)
-			}
 			for _, status := range []*MonitorStatus{nil, {MonitorID: m.ID, Status: "down", ConsecFails: 1}} {
 				result := &CheckResult{MonitorID: m.ID, AgentID: &a.ID, Status: "down"}
-				if err := s.RecordMonitorCheck(ctx, m, result, status); !errors.Is(err, ErrStaleMonitorCheck) || result.ID != 0 || !result.CreatedAt.IsZero() {
+				if err := s.RecordMonitorCheck(ctx, m, result, status, nil); !errors.Is(err, ErrStaleMonitorCheck) || result.ID != 0 || !result.CreatedAt.IsZero() {
 					t.Fatalf("current-revision result bypassed local proxy: %v", err)
 				}
 			}
@@ -49,7 +46,7 @@ func TestAgentProxyAssignmentRemainsLocal(t *testing.T) {
 			}
 			// Local checks still execute the configured proxy and can persist.
 			local := &CheckResult{MonitorID: m.ID, Status: "down"}
-			if err := s.RecordMonitorCheck(ctx, m, local, nil); err != nil {
+			if err := s.RecordMonitorCheck(ctx, m, local, nil, nil); err != nil {
 				t.Fatalf("proxy restriction blocked local result: %v", err)
 			}
 			m.ProxyID = nil
@@ -60,11 +57,8 @@ func TestAgentProxyAssignmentRemainsLocal(t *testing.T) {
 			if err != nil || len(jobs) != 1 || jobs[0].ConfigRevision != m.ConfigRevision {
 				t.Fatalf("removing proxy did not restore explicit delegation: %d jobs, %v", len(jobs), err)
 			}
-			if allowed, err := s.AgentMayCheckMonitor(ctx, a.ID, m.ID); err != nil || !allowed {
-				t.Fatalf("ordinary explicit delegation rejected: %v, %v", allowed, err)
-			}
 			remote := &CheckResult{MonitorID: m.ID, AgentID: &a.ID, Status: "up"}
-			if err := s.RecordMonitorCheck(ctx, m, remote, nil); err != nil {
+			if err := s.RecordMonitorCheck(ctx, m, remote, nil, nil); err != nil {
 				t.Fatalf("fresh ordinary agent result rejected: %v", err)
 			}
 		})
@@ -91,7 +85,7 @@ func TestAgentProxyChangeRejectsHeldResult(t *testing.T) {
 	beforeWait := s.writeDB.Stats().WaitCount
 	result := &CheckResult{MonitorID: m.ID, AgentID: &a.ID, Status: "down"}
 	done := make(chan error, 1)
-	go func() { done <- s.RecordMonitorCheck(ctx, m, result, nil) }()
+	go func() { done <- s.RecordMonitorCheck(ctx, m, result, nil, nil) }()
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
 	for s.writeDB.Stats().WaitCount == beforeWait {
@@ -116,7 +110,7 @@ func TestAgentProxyChangeRejectsHeldResult(t *testing.T) {
 	}
 }
 
-func agentProxyFixture(t *testing.T, s *SQLiteStore) (*Monitor, *Agent, *Proxy) {
+func agentProxyFixture(t *testing.T, s *SQLStore) (*Monitor, *Agent, *Proxy) {
 	t.Helper()
 	ctx := context.Background()
 	a := &Agent{Name: "explicit delegate", Enabled: true}

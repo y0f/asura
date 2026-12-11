@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/sla"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/sla"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestSLAWebHidesUnrelatedRowsNamesAndLinks(t *testing.T) {

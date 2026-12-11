@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) CreateNotificationChannel(ctx context.Context, ch *NotificationChannel) error {
+func (s *SQLStore) CreateNotificationChannel(ctx context.Context, ch *NotificationChannel) error {
 	events, _ := json.Marshal(ch.Events)
 	now := formatTime(time.Now())
 	settings, err := s.encryptSettings(string(ch.Settings))
@@ -28,11 +28,11 @@ func (s *SQLiteStore) CreateNotificationChannel(ctx context.Context, ch *Notific
 	return nil
 }
 
-func (s *SQLiteStore) GetNotificationChannel(ctx context.Context, id int64) (*NotificationChannel, error) {
+func (s *SQLStore) GetNotificationChannel(ctx context.Context, id int64) (*NotificationChannel, error) {
 	return s.scanNotificationChannel(s.readDB.QueryRowContext(ctx, "SELECT "+notificationColumns+" FROM notification_channels WHERE id=?", id).Scan)
 }
 
-func (s *SQLiteStore) ListNotificationChannels(ctx context.Context) ([]*NotificationChannel, error) {
+func (s *SQLStore) ListNotificationChannels(ctx context.Context) ([]*NotificationChannel, error) {
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT id, name, type, enabled, settings, events, created_at, updated_at
 		 FROM notification_channels ORDER BY id`)
@@ -58,13 +58,13 @@ func (s *SQLiteStore) ListNotificationChannels(ctx context.Context) ([]*Notifica
 	return channels, nil
 }
 
-func (s *SQLiteStore) UpdateNotificationChannel(ctx context.Context, ch *NotificationChannel) error {
-	_, err := s.UpdateNotificationChannelWith(ctx, ch.ID, func(*NotificationChannel) (*NotificationChannel, error) { return ch, nil })
-	return err
-}
-
-func (s *SQLiteStore) DeleteNotificationChannel(ctx context.Context, id int64) error {
-	result, err := s.writeDB.ExecContext(ctx, "DELETE FROM notification_channels WHERE id=?", id)
+func (s *SQLStore) DeleteNotificationChannel(ctx context.Context, id int64) error {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "DELETE FROM notification_channels WHERE id=?", id)
 	if err != nil {
 		return err
 	}
@@ -73,17 +73,21 @@ func (s *SQLiteStore) DeleteNotificationChannel(ctx context.Context, id int64) e
 	} else if count != 1 {
 		return sql.ErrNoRows
 	}
-	return nil
+	gone := func(channel int64) bool { return channel == id }
+	if err := s.forgetChannels(ctx, tx, gone, false); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-func (s *SQLiteStore) encryptSettings(settings string) (string, error) {
+func (s *SQLStore) encryptSettings(settings string) (string, error) {
 	if s.enc == nil {
 		return settings, nil
 	}
 	return s.enc.Encrypt(settings)
 }
 
-func (s *SQLiteStore) decryptSettings(settings string) (string, error) {
+func (s *SQLStore) decryptSettings(settings string) (string, error) {
 	if s.enc == nil {
 		return settings, nil
 	}

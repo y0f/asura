@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -12,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 	"golang.org/x/time/rate"
 )
 
@@ -26,24 +27,20 @@ const (
 )
 
 func GetRequestID(ctx context.Context) string {
-	if id, ok := ctx.Value(CtxKeyRequestID).(string); ok {
-		return id
-	}
-	return ""
+	id, _ := ctx.Value(CtxKeyRequestID).(string)
+	return id
 }
 
 func GetAPIKeyName(ctx context.Context) string {
-	if k, ok := ctx.Value(CtxKeyAPIKey).(*config.APIKeyConfig); ok {
-		return k.Name
+	if key := GetAPIKey(ctx); key != nil {
+		return key.Name
 	}
 	return ""
 }
 
 func GetAPIKey(ctx context.Context) *config.APIKeyConfig {
-	if k, ok := ctx.Value(CtxKeyAPIKey).(*config.APIKeyConfig); ok {
-		return k
-	}
-	return nil
+	key, _ := ctx.Value(CtxKeyAPIKey).(*config.APIKeyConfig)
+	return key
 }
 
 func GenerateID() string {
@@ -75,26 +72,41 @@ func (w *StatusWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
-func ParsePagination(r *http.Request) storage.Pagination {
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
-	if page < 1 {
-		page = 1
+// ParsePagination reads page and per_page for a web page, where a malformed
+// value falls back to its default. API handlers use Query instead.
+func ParsePagination(r *http.Request, defaultSize int) storage.Pagination {
+	query := r.URL.Query()
+	perPage, _ := strconv.Atoi(query.Get("per_page"))
+	if perPage < 1 || perPage > maxPerPage {
+		perPage = defaultSize
 	}
-	if perPage < 1 || perPage > 100 {
-		perPage = 20
-	}
-	return storage.Pagination{Page: page, PerPage: perPage}
+	return storage.Pagination{Page: PageNumber(r, "page"), PerPage: perPage}
 }
 
-func ParseID(r *http.Request) (int64, error) {
-	idStr := r.PathValue("id")
-	if idStr == "" {
-		return 0, fmt.Errorf("missing id parameter")
+// PageNumber reads a 1-based page parameter of a web page. It fits 32 bits, so
+// that offsets derived from it cannot overflow.
+func PageNumber(r *http.Request, name string) int {
+	page, err := strconv.ParseInt(r.URL.Query().Get(name), 10, 32)
+	if err != nil || page < 1 {
+		return 1
 	}
-	id, err := strconv.ParseInt(idStr, 10, 64)
+	return int(page)
+}
+
+// ParseID returns the positive ID in the request path's {id}.
+func ParseID(r *http.Request) (int64, error) {
+	return ParsePathID(r, "id")
+}
+
+// ParsePathID reads a positive ID from the named path parameter.
+func ParsePathID(r *http.Request, name string) (int64, error) {
+	raw := r.PathValue(name)
+	if raw == "" {
+		return 0, fmt.Errorf("missing %s parameter", name)
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("invalid id: %s", idStr)
+		return 0, fmt.Errorf("invalid %s: %s", name, raw)
 	}
 	return id, nil
 }
@@ -152,20 +164,15 @@ func IsTrusted(ip net.IP, nets []net.IPNet) bool {
 
 type RateLimiter struct {
 	mu       sync.Mutex
-	visitors map[string]*visitorEntry
+	visitors map[string]*rate.Limiter
 	rate     rate.Limit
 	burst    int
 	done     chan struct{}
 }
 
-type visitorEntry struct {
-	limiter  *rate.Limiter
-	lastSeen time.Time
-}
-
 func NewRateLimiter(rps float64, burst int) *RateLimiter {
 	rl := &RateLimiter{
-		visitors: make(map[string]*visitorEntry),
+		visitors: make(map[string]*rate.Limiter),
 		rate:     rate.Limit(rps),
 		burst:    burst,
 		done:     make(chan struct{}),
@@ -186,13 +193,19 @@ func (rl *RateLimiter) cleanup() {
 		case <-rl.done:
 			return
 		case <-ticker.C:
-			rl.mu.Lock()
-			for ip, v := range rl.visitors {
-				if time.Since(v.lastSeen) > 3*time.Minute {
-					delete(rl.visitors, ip)
-				}
-			}
-			rl.mu.Unlock()
+			rl.evict()
+		}
+	}
+}
+
+// evict forgets clients whose bucket is full, so that a new one starts them
+// with no more than they had.
+func (rl *RateLimiter) evict() {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	for ip, limiter := range rl.visitors {
+		if limiter.Tokens() >= float64(rl.burst) {
+			delete(rl.visitors, ip)
 		}
 	}
 }
@@ -223,22 +236,15 @@ func (rl *RateLimiter) GetLimiter(ip string) *rate.Limiter {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
-	now := time.Now()
-	v, exists := rl.visitors[key]
-	if !exists {
-		if len(rl.visitors) >= maxRateLimitVisitors {
-			key = overflowVisitorKey
-			if v, exists = rl.visitors[key]; exists {
-				v.lastSeen = now
-				return v.limiter
-			}
-		}
-		limiter := rate.NewLimiter(rl.rate, rl.burst)
-		rl.visitors[key] = &visitorEntry{limiter: limiter, lastSeen: now}
-		return limiter
+	if _, known := rl.visitors[key]; !known && len(rl.visitors) >= maxRateLimitVisitors {
+		key = overflowVisitorKey
 	}
-	v.lastSeen = now
-	return v.limiter
+	limiter, known := rl.visitors[key]
+	if !known {
+		limiter = rate.NewLimiter(rl.rate, rl.burst)
+		rl.visitors[key] = limiter
+	}
+	return limiter
 }
 
 func (rl *RateLimiter) Allow(ip string) bool {
@@ -263,12 +269,21 @@ func (rl *RateLimiter) LimitFailures(ip string, attempt func() bool) (ok, limite
 	return false, false
 }
 
-func (rl *RateLimiter) Middleware(trustedNets []net.IPNet, writeError func(http.ResponseWriter, int, string)) func(http.Handler) http.Handler {
+// RetryAfter sets the Retry-After header of a response that refuses ip to the
+// number of seconds until its next attempt can succeed.
+func (rl *RateLimiter) RetryAfter(w http.ResponseWriter, ip string) {
+	missing := 1 - rl.GetLimiter(ip).Tokens()
+	seconds := math.Ceil(missing / float64(rl.rate))
+	w.Header().Set("Retry-After", strconv.Itoa(int(max(1, seconds))))
+}
+
+func (rl *RateLimiter) Middleware(trustedNets []net.IPNet) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := ExtractIP(r, trustedNets)
-			if !rl.GetLimiter(ip).Allow() {
-				writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+			if !rl.Allow(ip) {
+				rl.RetryAfter(w, ip)
+				WriteError(w, http.StatusTooManyRequests, "rate limit exceeded")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -276,9 +291,10 @@ func (rl *RateLimiter) Middleware(trustedNets []net.IPNet, writeError func(http.
 	}
 }
 
+// OverallStatus is the worst status of monitors that have one. A monitor that
+// has not been checked yet says nothing about the others.
 func OverallStatus(monitors []*storage.Monitor) string {
-	overall := "operational"
-	pending := len(monitors) == 0
+	overall := "unknown"
 	for _, m := range monitors {
 		switch m.Status {
 		case "down":
@@ -286,12 +302,10 @@ func OverallStatus(monitors []*storage.Monitor) string {
 		case "degraded":
 			overall = "degraded"
 		case "up":
-		default:
-			pending = true
+			if overall == "unknown" {
+				overall = "operational"
+			}
 		}
-	}
-	if overall == "operational" && pending {
-		return "unknown"
 	}
 	return overall
 }

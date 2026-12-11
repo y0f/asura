@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestDiagnosticWebReadSurfacesRequireExplicitPermission(t *testing.T) {
@@ -24,7 +24,8 @@ func TestDiagnosticWebReadSurfacesRequireExplicitPermission(t *testing.T) {
 	if err := store.InsertCheckResult(ctx, &storage.CheckResult{MonitorID: mon.ID, Status: "down", Message: "private-check-marker"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.InsertContentChange(ctx, &storage.ContentChange{MonitorID: mon.ID, Diff: "private-diff-marker", OldHash: "private-old-marker", NewHash: "private-new-marker"}); err != nil {
+	if err := store.RecordMonitorCheck(ctx, mon, &storage.CheckResult{MonitorID: mon.ID, Status: "down", Message: "private-check-marker"}, nil,
+		&storage.CheckEffects{ContentChange: &storage.ContentChange{MonitorID: mon.ID, Diff: "private-diff-marker", OldHash: "private-old-marker", NewHash: "private-new-marker"}}); err != nil {
 		t.Fatal(err)
 	}
 	inc, _, err := store.RecordIncidentFailure(ctx, mon.ID, "critical", "private-cause-marker")

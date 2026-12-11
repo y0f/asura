@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/y0f/asura/v4/internal/httputil"
 )
 
 // SSEEvent contains only refresh metadata. Keeping notification payloads out of
@@ -167,15 +169,9 @@ func (b *EventBroker) Broadcast(event SSEEvent) {
 	}
 }
 
-func (b *EventBroker) ClientCount() int {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	return len(b.clients)
-}
-
 func (b *EventBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if b.authorize == nil {
-		http.Error(w, "stream authorization unavailable", http.StatusServiceUnavailable)
+		httputil.WriteError(w, http.StatusServiceUnavailable, "stream authorization unavailable")
 		return
 	}
 	allowed, err := b.authorize(r, nil)
@@ -184,23 +180,23 @@ func (b *EventBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errStreamIdentity) {
 			code = http.StatusUnauthorized
 		}
-		http.Error(w, "stream authorization failed", code)
+		httputil.WriteError(w, code, "stream authorization failed")
 		return
 	}
 	if !allowed {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		httputil.WriteError(w, http.StatusForbidden, "forbidden")
 		return
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming not supported", http.StatusInternalServerError)
+		httputil.WriteError(w, http.StatusInternalServerError, "streaming not supported")
 		return
 	}
 
 	identity, _ := r.Context().Value(streamIdentityKey{}).(streamIdentity)
 	client := b.SubscribeOwner(identity.name)
 	if client == nil {
-		http.Error(w, "too many connections", http.StatusServiceUnavailable)
+		httputil.WriteError(w, http.StatusServiceUnavailable, "too many connections")
 		return
 	}
 	defer b.Unsubscribe(client)

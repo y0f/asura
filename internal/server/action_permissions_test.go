@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type permissionRoute struct {
@@ -123,7 +123,7 @@ func TestRoutePermissionBoundaries(t *testing.T) {
 				if !headless {
 					req := httptest.NewRequest("POST", basePath+"/login", strings.NewReader(url.Values{"api_key": {regressionAdminKey}}.Encode()))
 					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-					req.Header.Set("Origin", "http://example.com")
+					req.Header.Set("Origin", "https://example.com")
 					w := httptest.NewRecorder()
 					srv.ServeHTTP(w, req)
 					if w.Code != http.StatusSeeOther || len(w.Result().Cookies()) != 1 {
@@ -147,7 +147,7 @@ func TestRoutePermissionBoundaries(t *testing.T) {
 							req.Header.Set("Content-Type", contentType)
 							if route.web {
 								req.AddCookie(cookie)
-								req.Header.Set("Origin", "http://example.com")
+								req.Header.Set("Origin", "https://example.com")
 							} else {
 								req.Header.Set("X-API-Key", regressionAdminKey)
 							}
@@ -199,7 +199,7 @@ func TestBulkActionPermissions(t *testing.T) {
 					groupID = group.ID
 				}
 				m := &storage.Monitor{Name: "bulk boundary", Type: "manual", Target: "manual", Enabled: action != "resume", Interval: 60, Timeout: 10}
-				if err := srv.store.CreateMonitor(ctx, m); err != nil {
+				if err := srv.store.(*storage.SQLStore).CreateMonitor(ctx, m); err != nil {
 					t.Fatal(err)
 				}
 				request := func(origin string) int {
@@ -220,7 +220,7 @@ func TestBulkActionPermissions(t *testing.T) {
 					return w.Code
 				}
 				key.Permissions = []string{"monitors.read", "monitors.update", "incidents.write", "groups.write"}
-				if got := request("http://example.com"); got != http.StatusForbidden {
+				if got := request("https://example.com"); got != http.StatusForbidden {
 					t.Fatalf("unrelated grants: %d", got)
 				}
 				unchanged, err := srv.store.GetMonitor(ctx, m.ID)
@@ -230,11 +230,11 @@ func TestBulkActionPermissions(t *testing.T) {
 				key.Permissions = []string{"monitors." + action}
 				if action == "set_group" {
 					key.Permissions = []string{"monitors.assign"}
-					if got := request("http://example.com"); got != http.StatusForbidden {
+					if got := request("https://example.com"); got != http.StatusForbidden {
 						t.Fatalf("assignment without group visibility: %d", got)
 					}
 					key.Permissions = append(key.Permissions, "groups.read")
-					if got := request("http://example.com"); got != http.StatusForbidden {
+					if got := request("https://example.com"); got != http.StatusForbidden {
 						t.Fatalf("assignment without update authority: %d", got)
 					}
 					key.Permissions = append(key.Permissions, "monitors.update")
@@ -246,7 +246,7 @@ func TestBulkActionPermissions(t *testing.T) {
 				if web {
 					want = http.StatusSeeOther
 				}
-				if got := request("http://example.com"); got != want {
+				if got := request("https://example.com"); got != want {
 					t.Fatalf("exact action grant: %d, want %d", got, want)
 				}
 				updated, err := srv.store.GetMonitor(ctx, m.ID)

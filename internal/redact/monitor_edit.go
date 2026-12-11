@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/y0f/asura/v3/internal/assertion"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/assertion"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // Payloads can carry arbitrary credentials; their contents cannot be safely
@@ -341,14 +341,14 @@ func (m *monitorPrivateMerge) steps(next, old map[string]any, omitted, changed b
 	if old["steps"] != nil && previous == nil || next["steps"] != nil && submitted == nil {
 		return errAmbiguousSettings
 	}
+	inPlace, err := sameStepOrder(submitted, previous)
+	if err != nil {
+		return err
+	}
 	for i, entry := range submitted {
 		step, ok := entry.(map[string]any)
 		if !ok {
 			return errAmbiguousSettings
-		}
-		name, err := settingString(step, "name")
-		if err != nil {
-			return err
 		}
 		var match map[string]any
 		var matches []map[string]any
@@ -357,19 +357,17 @@ func (m *monitorPrivateMerge) steps(next, old map[string]any, omitted, changed b
 			if !ok {
 				return errAmbiguousSettings
 			}
-			oldName, err := settingString(candidate, "name")
-			if err != nil {
-				return err
+			if inPlace && i != j {
+				continue
 			}
-			oldURL, err := settingString(candidate, "url")
-			if err != nil {
-				return err
+			same := i == j
+			if !omitted {
+				var err error
+				if same, err = sameStep(step, candidate); err != nil {
+					return err
+				}
 			}
-			newURL, err := settingString(step, "url")
-			if err != nil {
-				return err
-			}
-			if (omitted && i == j) || (!omitted && oldName == name && (newURL == "" || newURL == oldURL || newURL == URLOrigin(oldURL))) {
+			if same {
 				match = candidate
 				matches = append(matches, candidate)
 			}
@@ -421,6 +419,39 @@ func (m *monitorPrivateMerge) steps(next, old map[string]any, omitted, changed b
 		}
 	}
 	return nil
+}
+
+// sameStepOrder reports whether every submitted step is the saved step in the
+// same place, as far as the redacted copy can show.
+func sameStepOrder(submitted, previous []any) (bool, error) {
+	if len(submitted) != len(previous) {
+		return false, nil
+	}
+	for i := range submitted {
+		next, _ := submitted[i].(map[string]any)
+		old, _ := previous[i].(map[string]any)
+		if next == nil || old == nil {
+			return false, errAmbiguousSettings
+		}
+		if same, err := sameStep(next, old); err != nil || !same {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func sameStep(next, old map[string]any) (bool, error) {
+	var text [4]string
+	for i, field := range []struct {
+		step map[string]any
+		key  string
+	}{{next, "name"}, {old, "name"}, {next, "url"}, {old, "url"}} {
+		var err error
+		if text[i], err = settingString(field.step, field.key); err != nil {
+			return false, err
+		}
+	}
+	return text[0] == text[1] && (text[2] == "" || text[2] == text[3] || text[2] == URLOrigin(text[3])), nil
 }
 
 func (m *monitorPrivateMerge) retainsStepFields(next, old map[string]any, prefix string) (bool, error) {

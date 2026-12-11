@@ -13,7 +13,7 @@ type NotificationUpdate func(current *NotificationChannel) (*NotificationChannel
 
 const notificationColumns = "id, name, type, enabled, settings, events, created_at, updated_at"
 
-func (s *SQLiteStore) scanNotificationChannel(scan func(...any) error) (*NotificationChannel, error) {
+func (s *SQLStore) scanNotificationChannel(scan func(...any) error) (*NotificationChannel, error) {
 	var ch NotificationChannel
 	var settings, events, createdAt, updatedAt string
 	if err := scan(&ch.ID, &ch.Name, &ch.Type, &ch.Enabled, &settings, &events, &createdAt, &updatedAt); err != nil {
@@ -34,7 +34,7 @@ func (s *SQLiteStore) scanNotificationChannel(scan func(...any) error) (*Notific
 // UpdateNotificationChannelWith runs a pure preparation callback against the
 // latest writer-transaction row and commits metadata and credentials together.
 // The callback must not perform I/O or call the store.
-func (s *SQLiteStore) UpdateNotificationChannelWith(ctx context.Context, id int64, prepare NotificationUpdate) (*NotificationChannel, error) {
+func (s *SQLStore) UpdateNotificationChannelWith(ctx context.Context, id int64, prepare NotificationUpdate) (*NotificationChannel, error) {
 	if prepare == nil {
 		return nil, fmt.Errorf("missing notification update")
 	}

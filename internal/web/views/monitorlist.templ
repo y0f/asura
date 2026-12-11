@@ -1,0 +1,177 @@
+package views
+
+import (
+	"fmt"
+
+	"github.com/y0f/asura/v4/internal/storage"
+)
+
+templ MonitorListPage(p MonitorListParams) {
+	@Layout(p.LayoutParams) {
+		@PageHeader(PageHeaderParams{Title: "Monitors", Subtitle: "Availability and recent results for your services."}) {
+			if p.HasCapability("monitors.create") {
+				@ToolbarNewButton(p.BasePath+"/monitors/new", "New monitor")
+			}
+		}
+		<div x-data="monitorList" class="stack" @htmx:after-swap="syncPermissions()">
+			@monitorFilters(p)
+			if p.hasBulkActions() {
+				@monitorBulkActions(p)
+			}
+			<div data-bulk-permissions={ p.bulkPermissions() } class="panel" { refreshAttrs("monitor-list", "")... }>
+				<p x-show="refreshError" x-cloak role="status" class="refresh-error">Refresh failed, retrying.</p>
+				if monitors := p.monitors(); len(monitors) > 0 {
+					@monitorTable(p, monitors)
+				} else if p.filtered() {
+					@EmptyMessage("No monitors match these filters.") {
+						<a href={ templ.SafeURL(p.BasePath + "/monitors") } class="btn-secondary">Clear filters</a>
+					}
+				} else {
+					@EmptyMessage("No monitors yet.")
+				}
+			</div>
+		</div>
+		@LiveUpdates(p.BasePath, "monitor-list")
+	}
+}
+
+templ monitorFilters(p MonitorListParams) {
+	<form method="GET" action={ templ.SafeURL(p.BasePath + "/monitors") } class="filter-toolbar">
+		@SearchInput("q", p.Search, "Search monitors")
+		<details class="filter-disclosure" open x-data="{ filtersOpen: false }" :open="!mobile || filtersOpen" @toggle="if (mobile) filtersOpen = $el.open">
+			<summary class="btn-secondary md:hidden">
+				Filters
+				if count := p.filterCount(); count > 0 {
+					<span class="badge num">{ fmt.Sprint(count) }</span>
+				}
+				@Icon("chevron-down")
+			</summary>
+			<div class="filter-options">
+				<select name="status" class="form-select" aria-label="Status">
+					<option value="">All statuses</option>
+					for _, status := range []string{"up", "down", "degraded", "paused"} {
+						<option value={ status } selected?={ p.StatusFilter == status }>{ StatusLabel(status) }</option>
+					}
+				</select>
+				<select name="type" class="form-select" aria-label="Type">
+					<option value="">All types</option>
+					for _, t := range monitorTypes {
+						<option value={ t } selected?={ p.Type == t }>{ TypeLabel(t) }</option>
+					}
+				</select>
+				if len(p.Groups) > 0 {
+					<select name="group" class="form-select" aria-label="Group">
+						<option value="">All groups</option>
+						for _, g := range p.Groups {
+							<option value={ fmt.Sprint(g.ID) } selected?={ p.GroupFilter != nil && *p.GroupFilter == g.ID }>{ g.Name }</option>
+						}
+					</select>
+				}
+				if len(p.AllTags) > 0 {
+					<select name="tag" class="form-select" aria-label="Tag">
+						<option value="">All tags</option>
+						for _, tag := range p.AllTags {
+							<option value={ fmt.Sprint(tag.ID) } selected?={ p.TagFilter != nil && *p.TagFilter == tag.ID }>{ tag.Name }</option>
+						}
+					</select>
+				}
+				<select name="sort" class="form-select" aria-label="Sort by">
+					<option value="">Sort by name</option>
+					<option value="status" selected?={ p.SortParam == "status" }>Sort by status</option>
+					<option value="last_check" selected?={ p.SortParam == "last_check" }>Sort by last check</option>
+					<option value="response_time" selected?={ p.SortParam == "response_time" }>Sort by response time</option>
+				</select>
+				<button type="submit" class="btn-secondary">Apply</button>
+			</div>
+		</details>
+		if p.filtered() || p.SortParam != "" {
+			<a href={ templ.SafeURL(p.BasePath + "/monitors") } class="text-link">Clear</a>
+		}
+	</form>
+}
+
+templ monitorBulkActions(p MonitorListParams) {
+	<form x-ref="bulkForm" x-show="selected.length" x-cloak method="POST" action={ templ.SafeURL(p.BasePath + "/monitors/bulk") } class="bulk-bar">
+		<template x-for="id in selected" :key="id">
+			<input type="hidden" name="ids[]" :value="id"/>
+		</template>
+		<input type="hidden" name="action" :value="bulkAction"/>
+		<input type="hidden" name="group_id" :value="bulkGroup"/>
+		<span class="font-medium text-white" x-text="`${selected.length} selected`"></span>
+		if p.HasCapability("monitors.pause") {
+			<button type="button" :disabled="!can('pause')" @click="submit('pause')" class="btn-secondary btn-sm">Pause</button>
+		}
+		if p.HasCapability("monitors.resume") {
+			<button type="button" :disabled="!can('resume')" @click="submit('resume')" class="btn-secondary btn-sm">Resume</button>
+		}
+		if p.HasCapability("monitors.update") && p.HasCapability("monitors.assign") && p.Can("groups.read") && len(p.Groups) > 0 {
+			<select x-model="bulkGroup" :disabled="!can('assign')" aria-label="Group to move to" class="form-select">
+				<option value="">Move to group…</option>
+				if p.CanMonitor("monitors.update", 0, nil) && p.CanMonitor("monitors.assign", 0, nil) {
+					<option value="0">No group</option>
+				}
+				for _, g := range p.Groups {
+					if p.CanMonitor("monitors.update", 0, &g.ID) && p.CanMonitor("monitors.assign", 0, &g.ID) {
+						<option value={ fmt.Sprint(g.ID) }>{ g.Name }</option>
+					}
+				}
+			</select>
+			<button type="button" :disabled="!bulkGroup || !can('assign')" @click="submit('set_group')" class="btn-secondary btn-sm">Move</button>
+		}
+		if p.HasCapability("monitors.delete") {
+			<button type="button" :disabled="!can('delete')" @click="confirmDelete()" class="btn-danger btn-sm">Delete</button>
+		}
+		<button type="button" @click="selected = []" class="text-link">Clear selection</button>
+		<p class="basis-full text-xs text-muted">Actions require access to every selected monitor.</p>
+	</form>
+}
+
+templ monitorTable(p MonitorListParams, monitors []*storage.Monitor) {
+	<table class="data-table">
+		<thead>
+			<tr>
+				if p.hasBulkActions() {
+					<th scope="col" class="select-cell">
+						<input type="checkbox" :checked="allSelected" :disabled="!selectable.length" @change="toggleAll()" aria-label="Select all monitors" class="form-checkbox"/>
+					</th>
+				}
+				<th scope="col">Name</th>
+				<th scope="col" class="w-px hidden lg:table-cell">Type</th>
+				<th scope="col" class="w-px hidden sm:table-cell">Status</th>
+				<th scope="col" class="w-px hidden lg:table-cell">Last check</th>
+				<th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
+			</tr>
+		</thead>
+		<tbody>
+			for _, m := range monitors {
+				<tr data-id={ fmt.Sprint(m.ID) } :class="selected.includes(Number($el.dataset.id)) && 'bg-surface-200'">
+					if p.hasBulkActions() {
+						<td class="select-cell">
+							<input type="checkbox" data-id={ fmt.Sprint(m.ID) } :disabled="!canSelect(Number($el.dataset.id))" :checked="selected.includes(Number($el.dataset.id))" @change="toggle(Number($el.dataset.id))" aria-label={ "Select " + m.Name } class="form-checkbox"/>
+						</td>
+					}
+					<td class="w-full max-w-0">
+						<div class="cluster">
+							<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, m.ID)) } class="row-title">{ m.Name }</a>
+							for _, tag := range p.TagMap[m.ID] {
+								<span class="badge hidden sm:inline-flex" title={ tagTooltip(tag) }>
+									@tagDot(tag.Color)
+									{ tag.Name }
+								</span>
+							}
+						</div>
+						<div class="row-detail num">{ monitorTargetLabel(m) }</div>
+						<div class="sm:hidden">@StatusPill(m.Status)</div>
+					</td>
+					<td class="hidden whitespace-nowrap lg:table-cell">{ TypeLabel(m.Type) }</td>
+					<td class="hidden sm:table-cell">@StatusPill(m.Status)</td>
+					<td class="hidden whitespace-nowrap text-muted lg:table-cell">@LastCheck(m)</td>
+					<td>@MonitorRowActions(p.LayoutParams, m)</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+	if p.Result.TotalPages > 1 {
+		@Pager(p.Result.Page, p.Result.TotalPages, fmt.Sprintf("Page %d of %d · %d monitors", p.Result.Page, p.Result.TotalPages, p.Result.Total), p.pageHref(p.Result.Page-1), p.pageHref(p.Result.Page+1))
+	}
+}

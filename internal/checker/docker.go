@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 const defaultDockerSocket = "/var/run/docker.sock"
@@ -37,11 +37,9 @@ func (c *DockerChecker) socketAllowed(path string) bool {
 func (c *DockerChecker) Type() string { return "docker" }
 
 func (c *DockerChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.DockerSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.DockerSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
 	socketPath := settings.SocketPath

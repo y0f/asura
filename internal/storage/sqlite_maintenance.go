@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/cron"
+	"github.com/y0f/asura/v4/internal/cron"
 )
 
-func (s *SQLiteStore) CreateMaintenanceWindow(ctx context.Context, mw *MaintenanceWindow, access ...MonitorAccess) error {
+func (s *SQLStore) CreateMaintenanceWindow(ctx context.Context, mw *MaintenanceWindow, access ...MonitorAccess) error {
 	monitorIDs, _ := json.Marshal(mw.MonitorIDs)
 	now := formatTime(time.Now())
 	tx, err := s.writeDB.BeginTx(ctx, nil)
@@ -54,14 +54,14 @@ func scanMaintenanceWindow(scan func(dest ...any) error) (*MaintenanceWindow, er
 
 const mwColumns = `id, name, monitor_ids, start_time, end_time, recurring, cron_expr, active, created_at, updated_at`
 
-func (s *SQLiteStore) GetMaintenanceWindow(ctx context.Context, id int64, access ...MonitorAccess) (*MaintenanceWindow, error) {
+func (s *SQLStore) GetMaintenanceWindow(ctx context.Context, id int64, access ...MonitorAccess) (*MaintenanceWindow, error) {
 	clause, args := s.readDB.dialect.maintenanceAccessSQL(access)
 	row := s.readDB.QueryRowContext(ctx,
 		`SELECT `+mwColumns+` FROM maintenance_windows WHERE id=?`+clause, append([]any{id}, args...)...)
 	return scanMaintenanceWindow(row.Scan)
 }
 
-func (s *SQLiteStore) ListMaintenanceWindows(ctx context.Context, access ...MonitorAccess) ([]*MaintenanceWindow, error) {
+func (s *SQLStore) ListMaintenanceWindows(ctx context.Context, access ...MonitorAccess) ([]*MaintenanceWindow, error) {
 	clause, args := s.readDB.dialect.maintenanceAccessSQL(access)
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT `+mwColumns+` FROM maintenance_windows WHERE 1=1`+clause+` ORDER BY start_time DESC`, args...)
@@ -87,33 +87,18 @@ func (s *SQLiteStore) ListMaintenanceWindows(ctx context.Context, access ...Moni
 	return windows, nil
 }
 
-// UpdateMaintenanceWindow is the trusted/internal replacement API. Request
-// handlers use UpdateMaintenanceWindowWithActions to distinguish action grants.
-func (s *SQLiteStore) UpdateMaintenanceWindow(ctx context.Context, mw *MaintenanceWindow, access ...MonitorAccess) error {
-	if len(access) == 0 {
-		access = []MonitorAccess{{All: true}}
-	}
-	_, err := s.UpdateMaintenanceWindowWithActions(ctx, mw.ID, func(*MaintenanceWindow) (*MaintenanceWindow, error) { return mw, nil }, MaintenanceUpdateAccess{Update: access, Toggle: access})
-	return err
-}
-
-func (s *SQLiteStore) DeleteMaintenanceWindow(ctx context.Context, id int64, access ...MonitorAccess) error {
+func (s *SQLStore) DeleteMaintenanceWindow(ctx context.Context, id int64, access ...MonitorAccess) error {
 	clause, args := s.readDB.dialect.maintenanceAccessSQL(access)
 	result, err := s.writeDB.ExecContext(ctx, "DELETE FROM maintenance_windows WHERE id=?"+clause, append([]any{id}, args...)...)
 	return scopedMutationResult(result, err, access)
 }
 
-func (s *SQLiteStore) ToggleMaintenanceWindow(ctx context.Context, id int64, active bool, access ...MonitorAccess) error {
-	now := formatTime(time.Now())
-	clause, args := s.readDB.dialect.maintenanceAccessSQL(access)
-	result, err := s.writeDB.ExecContext(ctx,
-		`UPDATE maintenance_windows SET active=?, updated_at=? WHERE id=?`+clause,
-		append([]any{boolToInt(active), now, id}, args...)...)
-	return scopedMutationResult(result, err, access)
+func (s *SQLStore) IsMonitorInMaintenance(ctx context.Context, monitorID int64, at time.Time) (bool, error) {
+	return monitorInMaintenance(ctx, s.readDB, monitorID, at)
 }
 
-func (s *SQLiteStore) IsMonitorInMaintenance(ctx context.Context, monitorID int64, at time.Time) (bool, error) {
-	rows, err := s.readDB.QueryContext(ctx,
+func monitorInMaintenance(ctx context.Context, reader monitorReadQuery, monitorID int64, at time.Time) (bool, error) {
+	rows, err := reader.QueryContext(ctx,
 		`SELECT `+mwColumns+` FROM maintenance_windows
 		 WHERE recurring != '' OR end_time > ? OR active = 1`,
 		formatTime(at))

@@ -1,94 +1,51 @@
-/* base.css - element-level base styles, theme plumbing, focus, scrollbars */
+/* base.css - element defaults, focus, scrollbars, motion */
 
 html {
   color-scheme: dark;
+  background: var(--color-surface);
   scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
 }
-html[data-theme="light"] { color-scheme: light; }
+html:is([data-theme="light"], [data-scheme="light"]) { color-scheme: light; }
+@media (min-width: 641px) {
+  html[data-scale="80"] { font-size: 80%; }
+  html[data-scale="90"] { font-size: 90%; }
+  html[data-scale="110"] { font-size: 110%; }
+}
+html:has(dialog[open]), html.nav-open { overflow: hidden; }
 
 [x-cloak] { display: none !important; }
 
-button:not(:disabled),
-[role="button"]:not([aria-disabled="true"]),
-label.switch,
-summary { cursor: pointer; }
-
 body {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
+  font-weight: 450;
   line-height: 1.5;
   color: var(--color-muted-light);
-  background: var(--color-surface);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-h1, h2, h3, h4 { color: var(--color-white); }
-.app-wordmark { color: var(--color-white); font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.045em; line-height: 1; }
+h1, h2, h3, h4 { color: var(--color-white); font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+h1 { font-size: var(--text-3xl); line-height: 1.2; }
+h2 { font-size: var(--text-md); }
+strong { color: var(--color-white); font-weight: 650; }
 
-.tabular, td, th, .font-mono { font-variant-numeric: tabular-nums; }
+button:not(:disabled), label:has(input), summary { cursor: pointer; }
+fieldset { min-width: 0; }
+textarea { resize: vertical; }
 
-/* Pre-paint collapsed-nav state: reproduces the collapsed sidebar before Alpine
-   boots so a cold load of a collapsed sidebar does not expand then snap. */
-@media (min-width: 768px) {
-  html.nav-collapsed .app-sidebar { width: 60px; }
-  html.nav-collapsed .app-sidebar [x-show="!navCollapsed"] { display: none !important; }
-  html.nav-collapsed .app-sidebar [x-show="navCollapsed"] { display: flex !important; }
-  html.nav-collapsed .app-sidebar .nav-link { justify-content: center; padding-left: 0; padding-right: 0; }
+a, button, input, select, textarea {
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
 
-/* Sidebar link state (driven by aria-current so hx-boost can re-mark) */
-#sidenav .nav-link { color: var(--color-muted-light); }
-#sidenav .nav-link:hover { color: var(--color-white); background-color: var(--color-surface-200); }
-#sidenav .nav-link[aria-current="page"] { color: var(--color-brand); background-color: color-mix(in srgb, var(--color-brand) 9%, var(--color-surface-50)); font-weight: 500; }
-#sidenav .nav-icon { color: currentColor; }
+:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 
-/* Scrollbars */
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--color-surface-300); border-radius: 4px; }
-* { scrollbar-width: thin; scrollbar-color: var(--color-surface-300) transparent; }
 ::selection { background: color-mix(in srgb, var(--color-brand-button) 45%, transparent); color: var(--color-white); }
+* { scrollbar-width: thin; scrollbar-color: var(--color-surface-300) transparent; }
 
-/* Focus ring: one style everywhere. */
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-button:focus-visible,
-a:focus-visible,
-summary:focus-visible,
-[role="button"]:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 1px;
-  box-shadow: none;
-}
-
-/* Tables */
-table thead th { font-weight: 600; }
-table thead { background: var(--color-surface); }
-table tbody td { height: 2.75rem; }
-table tbody tr { transition: background-color 120ms ease; }
-table tbody tr:hover { background-color: color-mix(in srgb, var(--color-surface-200) 50%, transparent); }
-
-/* uPlot chart theming */
-.u-wrap { background: transparent !important; }
-.u-cursor-x, .u-cursor-y { border-color: var(--color-muted) !important; }
-.u-hz .u-cursor-x, .u-vt .u-cursor-y { border-right-style: dashed !important; border-bottom-style: dashed !important; }
-
-/* Motion */
-@keyframes vFadeIn { from { opacity: 0; } to { opacity: 1; } }
-.modal-backdrop { animation: vFadeIn 120ms ease-out; }
-/* Dialog surfaces remain opaque while opening. */
-@keyframes vToastIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-.toast-in { animation: vToastIn 160ms ease-out both; }
-.htmx-indicator { opacity: 0; transition: opacity 120ms ease-in; }
-.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; }
-
-a, button, input, select, textarea, [role="button"] {
-  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
-}
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -97,4 +54,5 @@ a, button, input, select, textarea, [role="button"] {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  :active { transform: none !important; }
 }

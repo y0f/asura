@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestSubscriberRoutesKeepTokenScopeAndDisabledUnsubscribe(t *testing.T) {
@@ -25,6 +25,7 @@ func TestSubscriberRoutesKeepTokenScopeAndDisabledUnsubscribe(t *testing.T) {
 					}
 				}, false, nil)
 				ctx := context.Background()
+				const act = http.MethodPost
 				page := &storage.StatusPage{Slug: "disabled", Title: "private-page-branding", PasswordHash: config.HashAPIKey("page-password")}
 				other := &storage.StatusPage{Slug: "other", Title: "other-private-branding", Enabled: true}
 				for _, p := range []*storage.StatusPage{page, other} {
@@ -36,15 +37,30 @@ func TestSubscriberRoutesKeepTokenScopeAndDisabledUnsubscribe(t *testing.T) {
 				if err := env.store.CreateStatusPageSubscriber(ctx, sub); err != nil {
 					t.Fatal(err)
 				}
-				wrong := env.do(http.MethodGet, base+"/other/unsubscribe?token="+sub.Token, "", nil)
+				wrong := env.do(act, base+"/other/unsubscribe?token="+sub.Token, "", nil)
 				if wrong.Code != http.StatusOK || strings.Contains(wrong.Body.String(), other.Title) {
 					t.Fatalf("wrong-page result exposed branding or failed idempotence: %d", wrong.Code)
 				}
 				if _, err := env.store.GetSubscriberByToken(ctx, sub.Token); err != nil {
 					t.Fatalf("another page removed subscriber: %v", err)
 				}
+				for _, path := range []string{"/disabled/unsubscribe?token=unknown", "/other/unsubscribe?token=" + sub.Token, "/disabled/confirm"} {
+					w := env.do(http.MethodGet, base+path, "", nil)
+					if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "This link is invalid or already used") || strings.Contains(w.Body.String(), "<form") {
+						t.Fatalf("invalid link %s: %d %s", path, w.Code, w.Body)
+					}
+				}
+				for _, method := range []string{http.MethodGet, http.MethodHead} {
+					ask := env.do(method, base+"/disabled/unsubscribe?token="+sub.Token, "", nil)
+					if ask.Code != http.StatusOK || !strings.Contains(strings.ToLower(ask.Body.String()), `<form method="post"`) {
+						t.Fatalf("%s does not ask first: %d", method, ask.Code)
+					}
+					if _, err := env.store.GetSubscriberByToken(ctx, sub.Token); err != nil {
+						t.Fatalf("%s unsubscribed: %v", method, err)
+					}
+				}
 				for range 2 {
-					w := env.do(http.MethodGet, base+"/disabled/unsubscribe?token="+sub.Token, "", nil)
+					w := env.do(act, base+"/disabled/unsubscribe?token="+sub.Token, "", nil)
 					if w.Code != http.StatusOK || strings.Contains(w.Body.String(), page.Title) || strings.Contains(w.Body.String(), sub.Token) {
 						t.Fatalf("disabled unsubscribe failed or exposed branding/token: %d", w.Code)
 					}
@@ -88,7 +104,7 @@ func TestSubscriptionDisabledRejectsRegistrationAndKeepsExistingUnsubscribe(t *t
 	if err != nil || count != 1 {
 		t.Fatalf("disabled admission changed existing subscriptions: %d %v", count, err)
 	}
-	w := env.do(http.MethodGet, "/disabled-subs/unsubscribe?token="+existing.Token, "", nil)
+	w := env.do(http.MethodPost, "/disabled-subs/unsubscribe?token="+existing.Token, "", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("global disable blocked unsubscribe: %d", w.Code)
 	}

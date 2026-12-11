@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestHTTPChecker(t *testing.T) {
@@ -118,7 +118,24 @@ func TestHTTPCheckerExpectedStatus(t *testing.T) {
 			name:           "no expected status set",
 			serverStatus:   502,
 			expectedStatus: 0,
-			wantStatus:     "up",
+			wantStatus:     "down",
+			wantMessage:    "expected a 2xx or 3xx status, got 502",
+		},
+		{
+			name:         "no expected status set, client error",
+			serverStatus: 404,
+			wantStatus:   "down",
+			wantMessage:  "expected a 2xx or 3xx status, got 404",
+		},
+		{
+			name:         "no expected status set, no content",
+			serverStatus: 204,
+			wantStatus:   "up",
+		},
+		{
+			name:         "no expected status set, not modified",
+			serverStatus: 304,
+			wantStatus:   "up",
 		},
 		{
 			name:           "expected non-200 status matches",
@@ -201,7 +218,8 @@ func TestResolveMaxRedirects(t *testing.T) {
 		{"follow true", storage.HTTPSettings{FollowRedirects: boolPtr(true)}, 10},
 		{"follow false", storage.HTTPSettings{FollowRedirects: boolPtr(false)}, 0},
 		{"both unset defaults to 10", storage.HTTPSettings{}, 10},
-		{"max_redirects takes priority over follow", storage.HTTPSettings{MaxRedirects: 3, FollowRedirects: boolPtr(false)}, 3},
+		{"follow false wins over max_redirects", storage.HTTPSettings{MaxRedirects: 3, FollowRedirects: boolPtr(false)}, 0},
+		{"max_redirects with follow true", storage.HTTPSettings{MaxRedirects: 3, FollowRedirects: boolPtr(true)}, 3},
 	}
 
 	for _, tt := range tests {

@@ -4,18 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestDiagnosticAPIReadsRequireExplicitPermission(t *testing.T) {
@@ -37,7 +34,8 @@ func TestDiagnosticAPIReadsRequireExplicitPermission(t *testing.T) {
 	if err := env.store.InsertCheckResult(ctx, &storage.CheckResult{MonitorID: mon.ID, Status: "down", Message: "private-error", Headers: "private-cookie", Body: "private-body", BodyHash: "private-hash", CertFingerprint: "private-fingerprint", DNSRecords: "private-dns"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.store.InsertContentChange(ctx, &storage.ContentChange{MonitorID: mon.ID, Diff: "private-diff", OldHash: "private-old", NewHash: "private-new"}); err != nil {
+	if err := env.store.RecordMonitorCheck(ctx, mon, &storage.CheckResult{MonitorID: mon.ID, Status: "down", Message: "private-error"}, nil,
+		&storage.CheckEffects{ContentChange: &storage.ContentChange{MonitorID: mon.ID, Diff: "private-diff", OldHash: "private-old", NewHash: "private-new"}}); err != nil {
 		t.Fatal(err)
 	}
 	inc, _, err := env.store.RecordIncidentFailure(ctx, mon.ID, "critical", "private-cause")
@@ -116,7 +114,7 @@ func TestDiagnosticReadsRecheckGrantAfterGroupMove(t *testing.T) {
 				store = heldIncidentLookupStore{Store: env.store, read: read, resume: resume}
 				id = inc.ID
 			}
-			h := api.New(cfg, store, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+			h := newHandler(cfg, store, nil, nil)
 			handler := h.ListChecks
 			if endpoint == "changes" {
 				handler = h.ListChanges

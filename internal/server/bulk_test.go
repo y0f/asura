@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func seedMonitors(t *testing.T, srv *Server, n int) []int64 {
@@ -20,7 +20,7 @@ func seedMonitors(t *testing.T, srv *Server, n int) []int64 {
 			Target: "https://example.com", Interval: 60, Timeout: 10,
 			Enabled: true, FailureThreshold: 3, SuccessThreshold: 1,
 		}
-		if err := srv.store.CreateMonitor(ctx, m); err != nil {
+		if err := srv.store.(*storage.SQLStore).CreateMonitor(ctx, m); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, m.ID)

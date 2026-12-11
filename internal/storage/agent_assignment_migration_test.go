@@ -25,7 +25,7 @@ func TestExplicitAgentAssignmentMigrationPreservesEligibleEncryptedJobs(t *testi
 		{Name: "explicit typed", Type: "http", Settings: []byte(`{"password":"private"}`)},
 		{Name: "paused", Type: "http", Settings: []byte(`{}`)},
 	}
-	store := reopenAtVersion(t, 38, func(s *SQLiteStore) {
+	store := reopenAtVersion(t, 38, func(s *SQLStore) {
 		for _, agent := range agents {
 			if err := s.CreateAgent(ctx, agent); err != nil {
 				t.Fatal(err)
@@ -66,11 +66,11 @@ func TestExplicitAgentAssignmentMigrationPreservesEligibleEncryptedJobs(t *testi
 		t.Fatal(err)
 	}
 	store.SetEncryptor(&Encryptor{gcm: wrongGCM, legacyGCM: wrongGCM})
-	if err := store.FinalizeLegacyAgentAssignments(ctx); err == nil {
-		t.Fatal("migration accepted a wrong encryption key")
+	if err := store.FinalizeLegacyAgentAssignments(ctx); err != nil {
+		t.Fatalf("unreadable monitor stopped the migration of the others: %v", err)
 	}
-	if ids, err := store.GetMonitorAgentIDs(ctx, monitors[0].ID); err != nil || len(ids) != 0 {
-		t.Fatalf("wrong-key failure committed earlier assignments: %v, %v", ids, err)
+	if ids, err := store.GetMonitorAgentIDs(ctx, monitors[1].ID); err != nil || len(ids) != 0 {
+		t.Fatalf("assigned agents to an unreadable monitor: %v, %v", ids, err)
 	}
 	store.SetEncryptor(enc)
 	if err := store.FinalizeLegacyAgentAssignments(ctx); err != nil {
@@ -95,18 +95,12 @@ func TestExplicitAgentAssignmentMigrationPreservesEligibleEncryptedJobs(t *testi
 			t.Fatalf("unenrolled legacy delegate received jobs: %+v, %v", jobs, err)
 		}
 	}
-	if allowed, err := store.AgentMayCheckMonitor(ctx, agents[0].ID, monitors[6].ID); err != nil || allowed {
-		t.Fatalf("explicit assignment bypassed typed-secret server-only rule: %t, %v", allowed, err)
-	}
 	newMonitor := &Monitor{Name: "new", Type: "http", Target: "https://example.test", Enabled: true, AgentEnabled: true, Interval: 60, Timeout: 10}
 	if err := store.CreateMonitor(ctx, newMonitor); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.FinalizeLegacyAgentAssignments(ctx); err != nil {
 		t.Fatal(err)
-	}
-	if allowed, err := store.AgentMayCheckMonitor(ctx, agents[0].ID, newMonitor.ID); err != nil || allowed {
-		t.Fatalf("repeated migration implicitly delegated a new monitor: %t, %v", allowed, err)
 	}
 	var pending int
 	if err := store.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM legacy_agent_assignments").Scan(&pending); err != nil || pending != 0 {
@@ -118,7 +112,7 @@ func TestExplicitAgentAssignmentMigrationRollsBackDatabaseFailure(t *testing.T) 
 	ctx := context.Background()
 	var monitors []*Monitor
 	var agentID int64
-	store := reopenAtVersion(t, 38, func(s *SQLiteStore) {
+	store := reopenAtVersion(t, 38, func(s *SQLStore) {
 		agent := &Agent{Name: "delegate", Enabled: true}
 		if err := s.CreateAgent(ctx, agent); err != nil {
 			t.Fatal(err)
@@ -168,7 +162,7 @@ func TestExplicitAgentAssignmentMigrationUsesSnapshotAndCurrentState(t *testing.
 	ctx := context.Background()
 	var monitors []*Monitor
 	var original *Agent
-	store := reopenAtVersion(t, 38, func(s *SQLiteStore) {
+	store := reopenAtVersion(t, 38, func(s *SQLStore) {
 		original = &Agent{Name: "original", Enabled: true}
 		if err := s.CreateAgent(ctx, original); err != nil {
 			t.Fatal(err)

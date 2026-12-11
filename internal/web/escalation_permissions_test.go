@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type unreadableEscalationChannels struct{ storage.Store }
@@ -42,7 +42,7 @@ func TestEscalationWebPreservesHiddenAssignmentsAndRejectsBrokenForms(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.store = unreadableEscalationChannels{store}
+	h.useStore(unreadableEscalationChannels{store})
 	do := func(handler http.HandlerFunc, form url.Values, permissions ...string) *httptest.ResponseRecorder {
 		method := http.MethodGet
 		if form != nil {
@@ -63,8 +63,12 @@ func TestEscalationWebPreservesHiddenAssignmentsAndRejectsBrokenForms(t *testing
 	if w.Code != 303 || w.Header().Get("Location") != "/console/notifications/history" {
 		t.Fatalf("metadata edit redirected to unreadable policy list: %d %v", w.Code, w.Header())
 	}
-	steps, err := store.GetEscalationPolicySteps(ctx, policy.ID)
-	if err != nil || len(steps) != 1 || steps[0].ID != policy.Steps[0].ID || steps[0].NotificationChannelIDs[0] != channel.ID {
+	stored, err := store.GetEscalationPolicy(ctx, policy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := stored.Steps
+	if len(steps) != 1 || steps[0].ID != policy.Steps[0].ID || steps[0].NotificationChannelIDs[0] != channel.ID {
 		t.Fatalf("hidden step assignment lost: %+v %v", steps, err)
 	}
 	for _, form := range []url.Values{
@@ -78,7 +82,7 @@ func TestEscalationWebPreservesHiddenAssignmentsAndRejectsBrokenForms(t *testing
 			t.Fatalf("invalid form claimed success: %d %v", w.Code, w.Header())
 		}
 	}
-	h.store = failedEscalationSave{store}
+	h.useStore(failedEscalationSave{store})
 	w = do(h.EscalationPolicyUpdate, url.Values{"name": {"failed"}}, "escalation_policies.update")
 	if w.Code != 500 || w.Header().Get("Location") != "" || w.Header().Get("Set-Cookie") != "" {
 		t.Fatalf("failed save claimed success: %d %v", w.Code, w.Header())

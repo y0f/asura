@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type canceledCheck struct {
@@ -37,7 +37,7 @@ func TestConnectedChecksCancelBeforeSocketTimeout(t *testing.T) {
 			dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "tcp", target)
 			}
-			_, _, err := queryWhois(ctx, "example.test", "fixture", 30*time.Second, dial)
+			_, err := queryWhois(ctx, "example.test", "fixture", 30*time.Second, dial)
 			return nil, err
 		})
 	})

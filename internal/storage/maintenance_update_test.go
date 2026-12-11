@@ -170,3 +170,26 @@ func TestMaintenanceConcurrentFlipsSerializeWithoutLosingTransitions(t *testing.
 		t.Fatalf("two flips lost a transition: %+v %v states%v", stored, err, states)
 	}
 }
+
+func TestMaintenanceEditAlertsOnlyWhenItSwitchesTheWindow(t *testing.T) {
+	s := testStore(t)
+	newTestChannel(t, s, "webhook")
+	window := startMaintenance(t, s)
+	all := []MonitorAccess{{All: true}}
+	edit := func(name string, active bool) {
+		t.Helper()
+		if _, err := s.UpdateMaintenanceWindowWithActions(t.Context(), window.ID, func(current *MaintenanceWindow) (*MaintenanceWindow, error) {
+			current.Name, current.Active = name, active
+			return current, nil
+		}, MaintenanceUpdateAccess{Update: all, Toggle: all}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit("renamed", true)
+	wantOutboxEvents(t, s)
+	edit("renamed", false)
+	wantOutboxEvents(t, s, EventMaintenanceEnded)
+	edit("renamed again", false)
+	edit("renamed again", true)
+	wantOutboxEvents(t, s, EventMaintenanceEnded, EventMaintenanceStarted)
+}

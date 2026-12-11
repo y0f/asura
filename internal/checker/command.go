@@ -3,7 +3,6 @@ package checker
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -11,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type CommandChecker struct {
@@ -21,11 +20,9 @@ type CommandChecker struct {
 func (c *CommandChecker) Type() string { return "command" }
 
 func (c *CommandChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.CommandSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.CommandSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
 	if settings.Command == "" {
@@ -82,7 +79,7 @@ func (c *CommandChecker) Check(ctx context.Context, monitor *model.Monitor) (*Re
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
-	err := cmd.Run()
+	err = cmd.Run()
 	elapsed := time.Since(start).Milliseconds()
 	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		// The command itself succeeded; only a background child kept the
@@ -92,7 +89,7 @@ func (c *CommandChecker) Check(ctx context.Context, monitor *model.Monitor) (*Re
 
 	if err != nil {
 		exitCode := -1
-		if exitErr, ok := err.(*exec.ExitError); ok {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			exitCode = exitErr.ExitCode()
 		}
 		return &Result{

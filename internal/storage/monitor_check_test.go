@@ -12,47 +12,44 @@ import (
 func TestMonitorRevisionInvalidatesQueuedChecks(t *testing.T) {
 	tests := []struct {
 		name string
-		edit func(context.Context, *SQLiteStore, *Monitor, *Agent, *Proxy) error
+		edit func(context.Context, *SQLStore, *Monitor, *Agent, *Proxy) error
 	}{
-		{"edit", func(ctx context.Context, s *SQLiteStore, m *Monitor, _ *Agent, _ *Proxy) error {
+		{"edit", func(ctx context.Context, s *SQLStore, m *Monitor, _ *Agent, _ *Proxy) error {
 			m.Target += "/edited"
 			return s.UpdateMonitor(ctx, m)
 		}},
-		{"pause resume", func(ctx context.Context, s *SQLiteStore, m *Monitor, _ *Agent, _ *Proxy) error {
+		{"pause resume", func(ctx context.Context, s *SQLStore, m *Monitor, _ *Agent, _ *Proxy) error {
 			if err := s.SetMonitorEnabled(ctx, m.ID, false); err != nil {
 				return err
 			}
 			return s.SetMonitorEnabled(ctx, m.ID, true)
 		}},
-		{"bulk group", func(ctx context.Context, s *SQLiteStore, m *Monitor, _ *Agent, _ *Proxy) error {
+		{"bulk group", func(ctx context.Context, s *SQLStore, m *Monitor, _ *Agent, _ *Proxy) error {
 			_, err := s.BulkSetMonitorGroup(ctx, []int64{m.ID}, nil)
 			return err
 		}},
-		{"delete group", func(ctx context.Context, s *SQLiteStore, m *Monitor, _ *Agent, _ *Proxy) error {
-			return s.DeleteMonitorGroup(ctx, *m.GroupID)
-		}},
-		{"assignments", func(ctx context.Context, s *SQLiteStore, m *Monitor, a *Agent, _ *Proxy) error {
+		{"assignments", func(ctx context.Context, s *SQLStore, m *Monitor, a *Agent, _ *Proxy) error {
 			if err := s.SetMonitorAgentIDs(ctx, m.ID, nil); err != nil {
 				return err
 			}
 			return s.SetMonitorAgentIDs(ctx, m.ID, []int64{a.ID})
 		}},
-		{"agent deleted", func(ctx context.Context, s *SQLiteStore, _ *Monitor, a *Agent, _ *Proxy) error {
+		{"agent deleted", func(ctx context.Context, s *SQLStore, _ *Monitor, a *Agent, _ *Proxy) error {
 			_, err := s.DeleteAgent(ctx, a.ID)
 			return err
 		}},
-		{"agent disabled enabled", func(ctx context.Context, s *SQLiteStore, _ *Monitor, a *Agent, _ *Proxy) error {
+		{"agent disabled enabled", func(ctx context.Context, s *SQLStore, _ *Monitor, a *Agent, _ *Proxy) error {
 			if _, err := s.writeDB.ExecContext(ctx, "UPDATE agents SET enabled=0 WHERE id=?", a.ID); err != nil {
 				return err
 			}
 			_, err := s.writeDB.ExecContext(ctx, "UPDATE agents SET enabled=1 WHERE id=?", a.ID)
 			return err
 		}},
-		{"proxy changed", func(ctx context.Context, s *SQLiteStore, _ *Monitor, _ *Agent, p *Proxy) error {
+		{"proxy changed", func(ctx context.Context, s *SQLStore, _ *Monitor, _ *Agent, p *Proxy) error {
 			p.Host = "new.example"
-			return s.UpdateProxy(ctx, p)
+			return replaceProxy(ctx, s, p)
 		}},
-		{"proxy explicitly detached and deleted", func(ctx context.Context, s *SQLiteStore, m *Monitor, _ *Agent, p *Proxy) error {
+		{"proxy explicitly detached and deleted", func(ctx context.Context, s *SQLStore, m *Monitor, _ *Agent, p *Proxy) error {
 			m.ProxyID = nil
 			if err := s.UpdateMonitor(ctx, m); err != nil {
 				return err
@@ -98,7 +95,7 @@ func TestMonitorRevisionInvalidatesQueuedChecks(t *testing.T) {
 			}
 			for _, agentID := range []*int64{nil, &a.ID} {
 				result := &CheckResult{MonitorID: m.ID, Status: "down", AgentID: agentID}
-				if err := s.RecordMonitorCheck(ctx, &expected, result, nil); !errors.Is(err, ErrStaleMonitorCheck) {
+				if err := s.RecordMonitorCheck(ctx, &expected, result, nil, nil); !errors.Is(err, ErrStaleMonitorCheck) {
 					t.Fatalf("stale check accepted: %v", err)
 				}
 				if result.ID != 0 || !result.CreatedAt.IsZero() {
@@ -122,13 +119,11 @@ func TestMonitorCheckRollsBackHistoryAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.writeDB.ExecContext(ctx, "CREATE TRIGGER reject_check BEFORE INSERT ON "+table+" BEGIN SELECT RAISE(ABORT, 'injected'); END"); err != nil {
-				t.Fatal(err)
-			}
+			restore := rejectWrites(t, s, "BEFORE INSERT", table, "")
 			result := &CheckResult{MonitorID: m.ID, Status: "down", CreatedAt: time.Unix(10, 0)}
 			status := &MonitorStatus{MonitorID: m.ID, Status: "down", ConsecFails: 1}
 			resultBefore, statusBefore := *result, *status
-			if err := s.RecordMonitorCheck(ctx, m, result, status); err == nil {
+			if err := s.RecordMonitorCheck(ctx, m, result, status, nil); err == nil {
 				t.Fatal("write failure ignored")
 			}
 			if !reflect.DeepEqual(*result, resultBefore) || !reflect.DeepEqual(*status, statusBefore) {
@@ -141,10 +136,8 @@ func TestMonitorCheckRollsBackHistoryAndStatus(t *testing.T) {
 			if _, err := s.GetLatestCheckResult(ctx, m.ID); !errors.Is(err, sql.ErrNoRows) {
 				t.Fatalf("history partly committed: %v", err)
 			}
-			if _, err := s.writeDB.ExecContext(ctx, "DROP TRIGGER reject_check"); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.RecordMonitorCheck(ctx, m, result, status); err != nil {
+			restore()
+			if err := s.RecordMonitorCheck(ctx, m, result, status, nil); err != nil {
 				t.Fatal(err)
 			}
 			if result.ID == 0 || status.ConfigRevision != m.ConfigRevision {
@@ -167,7 +160,7 @@ func TestMonitorCheckRequiresCurrentDelegation(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := &CheckResult{MonitorID: m.ID, Status: "up", AgentID: &a.ID}
-	if err := s.RecordMonitorCheck(ctx, m, result, nil); !errors.Is(err, ErrStaleMonitorCheck) {
+	if err := s.RecordMonitorCheck(ctx, m, result, nil, nil); !errors.Is(err, ErrStaleMonitorCheck) {
 		t.Fatalf("unassigned agent accepted: %v", err)
 	}
 	if err := s.SetMonitorAgentIDs(ctx, m.ID, []int64{a.ID}); err != nil {
@@ -177,7 +170,7 @@ func TestMonitorCheckRequiresCurrentDelegation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordMonitorCheck(ctx, m, result, nil); err != nil {
+	if err := s.RecordMonitorCheck(ctx, m, result, nil, nil); err != nil {
 		t.Fatalf("assigned observation rejected: %v", err)
 	}
 	status, err := s.GetMonitorStatus(ctx, m.ID)
@@ -188,14 +181,14 @@ func TestMonitorCheckRequiresCurrentDelegation(t *testing.T) {
 	if err := s.UpdateMonitor(ctx, m); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordMonitorCheck(ctx, m, result, nil); !errors.Is(err, ErrStaleMonitorCheck) {
+	if err := s.RecordMonitorCheck(ctx, m, result, nil, nil); !errors.Is(err, ErrStaleMonitorCheck) {
 		t.Fatalf("server-only settings accepted: %v", err)
 	}
 }
 
 func TestUpgradeFromV39AddsMonitorRevision(t *testing.T) {
 	var id int64
-	s := reopenAtVersion(t, 39, func(s *SQLiteStore) {
+	s := reopenAtVersion(t, 39, func(s *SQLStore) {
 		id = newTestMonitor(t, s, "legacy revision").ID
 		if err := s.UpsertMonitorStatus(context.Background(), &MonitorStatus{MonitorID: id, Status: "down", ConsecFails: 4}); err != nil {
 			t.Fatal(err)

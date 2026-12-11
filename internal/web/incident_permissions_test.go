@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestIncidentWebScopesAndWriteOnlyRedirect(t *testing.T) {
@@ -91,7 +91,7 @@ func (failedIncidentTransitionStore) TransitionIncident(context.Context, int64, 
 
 func TestIncidentWebPersistenceFailureDoesNotReportSuccess(t *testing.T) {
 	h, store := storeHandler(t)
-	h.store = failedIncidentTransitionStore{store}
+	h.useStore(failedIncidentTransitionStore{store})
 	for _, handler := range []http.HandlerFunc{h.IncidentAck, h.IncidentResolve} {
 		r := adminRequest("POST", "/incidents/1", nil)
 		r.SetPathValue("id", "1")

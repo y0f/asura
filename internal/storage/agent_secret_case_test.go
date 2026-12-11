@@ -51,16 +51,12 @@ func TestAgentTypedSecretMatchingUsesCheckerCaseRules(t *testing.T) {
 			if err != nil || len(jobs) != 0 {
 				t.Fatalf("job exposed typed or ambiguous settings: %+v, %v", jobs, err)
 			}
-			allowed, err := s.AgentMayCheckMonitor(ctx, agent.ID, mon.ID)
-			if err != nil || allowed {
-				t.Fatalf("direct delegation check accepted settings: %v, %v", allowed, err)
-			}
 			current, err := s.GetMonitor(ctx, mon.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			result := &CheckResult{MonitorID: mon.ID, AgentID: &agent.ID, Status: "down"}
-			if err := s.RecordMonitorCheck(ctx, current, result, nil); !errors.Is(err, ErrStaleMonitorCheck) || result.ID != 0 {
+			if err := s.RecordMonitorCheck(ctx, current, result, nil, nil); !errors.Is(err, ErrStaleMonitorCheck) || result.ID != 0 {
 				t.Fatalf("result bypassed current typed-secret guard: id=%d, %v", result.ID, err)
 			}
 		})

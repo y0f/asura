@@ -26,7 +26,7 @@ type PublicBadgeData struct {
 
 // GetPublicBadgeMonitor reads only fields exposed by a public badge. The
 // publication predicate is part of the same query; no settings are decrypted.
-func (s *SQLiteStore) GetPublicBadgeMonitor(ctx context.Context, monitorID int64) (*Monitor, error) {
+func (s *SQLStore) GetPublicBadgeMonitor(ctx context.Context, monitorID int64) (*Monitor, error) {
 	return publicBadgeMonitorQuery(ctx, s.readDB, monitorID)
 }
 
@@ -46,7 +46,7 @@ func publicBadgeMonitorQuery(ctx context.Context, reader monitorReadQuery, monit
 
 // GetPublicBadgeData binds publication and only the requested metric to one
 // read snapshot, so revocation cannot be combined with data from a later state.
-func (s *SQLiteStore) GetPublicBadgeData(ctx context.Context, monitorID int64, metric PublicBadgeMetric, now time.Time) (*PublicBadgeData, error) {
+func (s *SQLStore) GetPublicBadgeData(ctx context.Context, monitorID int64, metric PublicBadgeMetric, now time.Time) (*PublicBadgeData, error) {
 	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err

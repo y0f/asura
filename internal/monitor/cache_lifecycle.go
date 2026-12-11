@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type monitorLock struct {
@@ -60,8 +60,8 @@ func (locks *monitorLocks) tryLock(id int64) (func(), bool) {
 	return func() { entry.mu.Unlock(); locks.release(id, entry) }, true
 }
 
-func (p *Pipeline) runtimeCaches() [6]*sync.Map {
-	return [6]*sync.Map{&p.lastNotified, &p.slaStates, &p.sources, &p.sourceCheckedAt, &p.sourceRevision, &p.incidentOpen}
+func (p *Pipeline) runtimeCaches() [7]*sync.Map {
+	return [7]*sync.Map{&p.lastNotified, &p.slaStates, &p.sources, &p.sourceCheckedAt, &p.sourceRevision, &p.sourceInherited, &p.incidentOpen}
 }
 
 // pruneDeletedMonitorCaches runs after a scheduler snapshot, outside its mutex.

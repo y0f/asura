@@ -9,7 +9,7 @@ import (
 
 const proxyColumns = "id, name, protocol, host, port, auth_user, auth_pass, enabled, created_at, updated_at"
 
-func (s *SQLiteStore) CreateProxy(ctx context.Context, p *Proxy) error {
+func (s *SQLStore) CreateProxy(ctx context.Context, p *Proxy) error {
 	now := formatTime(time.Now())
 	authPass, err := s.encryptProxyPassword(p.AuthPass)
 	if err != nil {
@@ -29,11 +29,11 @@ func (s *SQLiteStore) CreateProxy(ctx context.Context, p *Proxy) error {
 	return nil
 }
 
-func (s *SQLiteStore) GetProxy(ctx context.Context, id int64) (*Proxy, error) {
+func (s *SQLStore) GetProxy(ctx context.Context, id int64) (*Proxy, error) {
 	return s.scanProxy(s.readDB.QueryRowContext(ctx, "SELECT "+proxyColumns+" FROM proxies WHERE id=?", id).Scan)
 }
 
-func (s *SQLiteStore) ListProxies(ctx context.Context) ([]*Proxy, error) {
+func (s *SQLStore) ListProxies(ctx context.Context) ([]*Proxy, error) {
 	rows, err := s.readDB.QueryContext(ctx,
 		"SELECT "+proxyColumns+" FROM proxies ORDER BY "+s.readDB.dialect.noCase("name"))
 	if err != nil {
@@ -58,12 +58,7 @@ func (s *SQLiteStore) ListProxies(ctx context.Context) ([]*Proxy, error) {
 	return proxies, nil
 }
 
-func (s *SQLiteStore) UpdateProxy(ctx context.Context, p *Proxy) error {
-	_, err := s.UpdateProxyWith(ctx, p.ID, func(*Proxy) (*Proxy, error) { return p, nil })
-	return err
-}
-
-func (s *SQLiteStore) DeleteProxy(ctx context.Context, id int64) error {
+func (s *SQLStore) DeleteProxy(ctx context.Context, id int64) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

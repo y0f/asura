@@ -29,15 +29,15 @@ func scanCheckResult(scan func(...any) error) (*CheckResult, error) {
 	return &result, nil
 }
 
-func (s *SQLiteStore) ListCheckResults(ctx context.Context, monitorID int64, p Pagination, access ...MonitorAccess) (*PaginatedResult, error) {
+func (s *SQLStore) ListCheckResults(ctx context.Context, monitorID int64, p Pagination, access ...MonitorAccess) (*PaginatedResult, error) {
 	return s.listCheckResults(ctx, monitorID, p, true, access...)
 }
 
-func (s *SQLiteStore) ListCheckSummaries(ctx context.Context, monitorID int64, p Pagination, access ...MonitorAccess) (*PaginatedResult, error) {
+func (s *SQLStore) ListCheckSummaries(ctx context.Context, monitorID int64, p Pagination, access ...MonitorAccess) (*PaginatedResult, error) {
 	return s.listCheckResults(ctx, monitorID, p, false, access...)
 }
 
-func (s *SQLiteStore) listCheckResults(ctx context.Context, monitorID int64, p Pagination, diagnostics bool, access ...MonitorAccess) (*PaginatedResult, error) {
+func (s *SQLStore) listCheckResults(ctx context.Context, monitorID int64, p Pagination, diagnostics bool, access ...MonitorAccess) (*PaginatedResult, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err
@@ -68,15 +68,24 @@ func (s *SQLiteStore) listCheckResults(ctx context.Context, monitorID int64, p P
 	return &PaginatedResult{Data: results, Total: total, Page: p.Page, PerPage: p.PerPage, TotalPages: int(math.Ceil(float64(total) / float64(p.PerPage)))}, nil
 }
 
-func (s *SQLiteStore) GetLatestCheckResult(ctx context.Context, monitorID int64, access ...MonitorAccess) (*CheckResult, error) {
+func (s *SQLStore) GetLatestCheckResult(ctx context.Context, monitorID int64, access ...MonitorAccess) (*CheckResult, error) {
 	return s.latestCheckResult(ctx, monitorID, true, access...)
 }
 
-func (s *SQLiteStore) GetLatestCheckSummary(ctx context.Context, monitorID int64, access ...MonitorAccess) (*CheckResult, error) {
+func (s *SQLStore) GetLatestCheckSummary(ctx context.Context, monitorID int64, access ...MonitorAccess) (*CheckResult, error) {
 	return s.latestCheckResult(ctx, monitorID, false, access...)
 }
 
-func (s *SQLiteStore) latestCheckResult(ctx context.Context, monitorID int64, diagnostics bool, access ...MonitorAccess) (*CheckResult, error) {
+// GetCheckBody returns the latest response with the given hash that Asura itself
+// received. Agents report hashes without bodies.
+func (s *SQLStore) GetCheckBody(ctx context.Context, monitorID int64, hash string) (string, error) {
+	var body string
+	err := s.readDB.QueryRowContext(ctx, `SELECT body FROM check_results
+		WHERE monitor_id=? AND body_hash=? AND agent_id IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`, monitorID, hash).Scan(&body)
+	return body, err
+}
+
+func (s *SQLStore) latestCheckResult(ctx context.Context, monitorID int64, diagnostics bool, access ...MonitorAccess) (*CheckResult, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err

@@ -10,7 +10,7 @@ import (
 
 // SnapshotConfiguration reads every configuration table in one consistent
 // transaction, with no UI pagination cap and no ignored relationship errors.
-func (s *SQLiteStore) SnapshotConfiguration(ctx context.Context) (*ConfigurationSnapshot, error) {
+func (s *SQLStore) SnapshotConfiguration(ctx context.Context) (*ConfigurationSnapshot, error) {
 	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err

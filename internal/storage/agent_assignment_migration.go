@@ -10,13 +10,14 @@ import (
 // after encryption is configured and before serving requests or starting checks.
 // The snapshot contains IDs only, so encrypted settings need not be read during
 // schema migration. Failure leaves both assignments and pending IDs unchanged.
-func (s *SQLiteStore) FinalizeLegacyAgentAssignments(ctx context.Context) error {
+func (s *SQLStore) FinalizeLegacyAgentAssignments(ctx context.Context) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	var afterID int64
+	var unreadable []int64
 	for {
 		rows, err := tx.QueryContext(ctx, `SELECT m.id, m.settings
 			FROM legacy_agent_assignments p JOIN monitors m ON m.id=p.id
@@ -54,6 +55,10 @@ func (s *SQLiteStore) FinalizeLegacyAgentAssignments(ctx context.Context) error 
 				return fmt.Errorf("database encryption key is required to migrate existing agent assignments")
 			}
 			settings, err := s.decryptSettings(item.settings)
+			if s.skipUnreadable(item.id, err) {
+				unreadable = append(unreadable, item.id)
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("decrypt settings for agent assignment migration: %w", err)
 			}
@@ -70,7 +75,14 @@ func (s *SQLiteStore) FinalizeLegacyAgentAssignments(ctx context.Context) error 
 			}
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM legacy_agent_assignments"); err != nil {
+	// Unreadable monitors wait, with the agents, for a start that can read them.
+	done, args := "", []any(nil)
+	if len(unreadable) > 0 {
+		var placeholders string
+		placeholders, args = bulkArgs(unreadable)
+		done = " WHERE kind='monitor' AND id NOT IN (" + placeholders + ")"
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM legacy_agent_assignments"+done, args...); err != nil {
 		return err
 	}
 	return tx.Commit()

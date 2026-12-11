@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/monitor"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/model"
+	"github.com/y0f/asura/v4/internal/monitor"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type reloadCommit struct {
@@ -30,14 +30,14 @@ type reloadCommit struct {
 }
 
 type reloadRuntimeStore struct {
-	*storage.SQLiteStore
+	*storage.SQLStore
 	loads     chan int64
 	committed chan reloadCommit
 	failWrite atomic.Bool
 }
 
 func (s *reloadRuntimeStore) GetAllEnabledMonitors(ctx context.Context) ([]*storage.Monitor, error) {
-	rows, err := s.SQLiteStore.GetAllEnabledMonitors(ctx)
+	rows, err := s.SQLStore.GetAllEnabledMonitors(ctx)
 	if err == nil && len(rows) == 1 {
 		select {
 		case s.loads <- rows[0].ConfigRevision:
@@ -47,8 +47,8 @@ func (s *reloadRuntimeStore) GetAllEnabledMonitors(ctx context.Context) ([]*stor
 	return rows, err
 }
 
-func (s *reloadRuntimeStore) RecordMonitorCheck(ctx context.Context, mon *storage.Monitor, result *storage.CheckResult, status *storage.MonitorStatus) error {
-	if err := s.SQLiteStore.RecordMonitorCheck(ctx, mon, result, status); err != nil {
+func (s *reloadRuntimeStore) RecordMonitorCheck(ctx context.Context, mon *storage.Monitor, result *storage.CheckResult, status *storage.MonitorStatus, effects *storage.CheckEffects) error {
+	if err := s.SQLStore.RecordMonitorCheck(ctx, mon, result, status, effects); err != nil {
 		return err
 	}
 	select {
@@ -62,14 +62,14 @@ func (s *reloadRuntimeStore) UpdateProxyWith(ctx context.Context, id int64, prep
 	if s.failWrite.Load() {
 		return nil, errors.New("injected proxy write failure")
 	}
-	return s.SQLiteStore.UpdateProxyWith(ctx, id, prepare, access...)
+	return s.SQLStore.UpdateProxyWith(ctx, id, prepare, access...)
 }
 
 func (s *reloadRuntimeStore) DeleteAgent(ctx context.Context, id int64) ([]int64, error) {
 	if s.failWrite.Load() {
 		return nil, errors.New("injected agent delete failure")
 	}
-	return s.SQLiteStore.DeleteAgent(ctx, id)
+	return s.SQLStore.DeleteAgent(ctx, id)
 }
 
 type reloadRuntimeChecker struct{}
@@ -89,7 +89,7 @@ func TestProxyAndAgentMutationsRefreshRunningScheduler(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			store := &reloadRuntimeStore{SQLiteStore: db, loads: make(chan int64, 8), committed: make(chan reloadCommit, 8)}
+			store := &reloadRuntimeStore{SQLStore: db, loads: make(chan int64, 8), committed: make(chan reloadCommit, 8)}
 			proxy := &storage.Proxy{Name: "route", Protocol: "http", Host: "old.proxy.test", Port: 8080, Enabled: true}
 			if err := store.CreateProxy(ctx, proxy); err != nil {
 				t.Fatal(err)

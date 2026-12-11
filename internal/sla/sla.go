@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 var ErrFuturePeriod = errors.New("SLA reports are only available for the current or a past month")
@@ -231,18 +231,4 @@ func FormatDuration(secs int64) string {
 		return fmt.Sprintf("%dm %ds", minutes, seconds)
 	}
 	return fmt.Sprintf("%ds", seconds)
-}
-
-// BudgetStatus returns a status string based on remaining budget percentage.
-func BudgetStatus(remainPct float64) string {
-	if remainPct <= 0 {
-		return "breached"
-	}
-	if remainPct <= 10 {
-		return "critical"
-	}
-	if remainPct <= 25 {
-		return "warning"
-	}
-	return "healthy"
 }

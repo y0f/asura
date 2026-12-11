@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -9,7 +11,7 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) InsertAudit(ctx context.Context, entry *AuditEntry) error {
+func (s *SQLStore) InsertAudit(ctx context.Context, entry *AuditEntry) error {
 	now := formatTime(time.Now())
 	_, err := s.writeDB.ExecContext(ctx,
 		`INSERT INTO audit_log (action, entity, entity_id, api_key_name, detail, created_at)
@@ -44,7 +46,7 @@ func buildAuditWhere(f AuditLogFilter) (string, []any) {
 	return where, args
 }
 
-func (s *SQLiteStore) ListAuditLog(ctx context.Context, f AuditLogFilter, p Pagination) (*PaginatedResult, error) {
+func (s *SQLStore) ListAuditLog(ctx context.Context, f AuditLogFilter, p Pagination) (*PaginatedResult, error) {
 	where, args := buildAuditWhere(f)
 
 	var total int64
@@ -60,7 +62,7 @@ func (s *SQLiteStore) ListAuditLog(ctx context.Context, f AuditLogFilter, p Pagi
 	args = append(args, p.PerPage, offset)
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT id, action, entity, entity_id, api_key_name, detail, created_at
-		 FROM audit_log WHERE `+where+` ORDER BY created_at DESC LIMIT ? OFFSET ?`, args...)
+		 FROM audit_log WHERE `+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -92,11 +94,7 @@ func (s *SQLiteStore) ListAuditLog(ctx context.Context, f AuditLogFilter, p Pagi
 	}, nil
 }
 
-// --- Sessions ---
-
-// --- TOTP Keys ---
-
-func (s *SQLiteStore) CreateTOTPKey(ctx context.Context, key *TOTPKey) error {
+func (s *SQLStore) CreateTOTPKey(ctx context.Context, key *TOTPKey) error {
 	now := formatTime(time.Now())
 	secret, err := s.encryptSettings(key.Secret)
 	if err != nil {
@@ -113,7 +111,7 @@ func (s *SQLiteStore) CreateTOTPKey(ctx context.Context, key *TOTPKey) error {
 	return nil
 }
 
-func (s *SQLiteStore) GetTOTPKey(ctx context.Context, apiKeyName string) (*TOTPKey, error) {
+func (s *SQLStore) GetTOTPKey(ctx context.Context, apiKeyName string) (*TOTPKey, error) {
 	var key TOTPKey
 	var createdAt string
 	err := s.readDB.QueryRowContext(ctx,
@@ -129,32 +127,22 @@ func (s *SQLiteStore) GetTOTPKey(ctx context.Context, apiKeyName string) (*TOTPK
 	return &key, nil
 }
 
-func (s *SQLiteStore) DeleteTOTPKey(ctx context.Context, apiKeyName string) error {
-	_, err := s.writeDB.ExecContext(ctx, "DELETE FROM totp_keys WHERE api_key_name=?", apiKeyName)
-	return err
-}
-
-func (s *SQLiteStore) GetTOTPLastCounter(ctx context.Context, apiKeyName string) (uint64, error) {
-	var counter int64
-	err := s.readDB.QueryRowContext(ctx,
-		"SELECT last_counter FROM totp_keys WHERE api_key_name=?", apiKeyName).Scan(&counter)
+func (s *SQLStore) DeleteTOTPKey(ctx context.Context, apiKeyName string) error {
+	result, err := s.writeDB.ExecContext(ctx, "DELETE FROM totp_keys WHERE api_key_name=?", apiKeyName)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	return uint64(counter), nil
-}
-
-func (s *SQLiteStore) UpdateTOTPLastCounter(ctx context.Context, apiKeyName string, counter uint64) error {
-	_, err := s.writeDB.ExecContext(ctx,
-		"UPDATE totp_keys SET last_counter=? WHERE api_key_name=?", int64(counter), apiKeyName)
-	return err
+	if n, err := result.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return sql.ErrNoRows
 }
 
 // AdvanceTOTPCounter atomically advances last_counter to counter only if it is
 // strictly greater than the stored value. It returns true when the row was
 // updated (the code is fresh) and false when it was a replay/stale code. The
 // compare-and-swap closes the TOCTOU window between a read and a blind write.
-func (s *SQLiteStore) AdvanceTOTPCounter(ctx context.Context, apiKeyName string, counter uint64) (bool, error) {
+func (s *SQLStore) AdvanceTOTPCounter(ctx context.Context, apiKeyName string, counter uint64) (bool, error) {
 	res, err := s.writeDB.ExecContext(ctx,
 		"UPDATE totp_keys SET last_counter=? WHERE api_key_name=? AND last_counter < ?",
 		int64(counter), apiKeyName, int64(counter))
@@ -168,9 +156,7 @@ func (s *SQLiteStore) AdvanceTOTPCounter(ctx context.Context, apiKeyName string,
 	return n > 0, nil
 }
 
-// --- Sessions ---
-
-func (s *SQLiteStore) CreateSession(ctx context.Context, sess *Session) error {
+func (s *SQLStore) CreateSession(ctx context.Context, sess *Session) error {
 	now := formatTime(time.Now())
 	id, err := insertID(ctx, s.writeDB,
 		`INSERT INTO sessions (token_hash, api_key_name, key_hash, ip_address, created_at, expires_at)
@@ -184,7 +170,7 @@ func (s *SQLiteStore) CreateSession(ctx context.Context, sess *Session) error {
 	return nil
 }
 
-func (s *SQLiteStore) GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, error) {
+func (s *SQLStore) GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, error) {
 	var sess Session
 	var createdAt, expiresAt string
 	err := s.readDB.QueryRowContext(ctx,
@@ -199,27 +185,19 @@ func (s *SQLiteStore) GetSessionByTokenHash(ctx context.Context, tokenHash strin
 	return &sess, nil
 }
 
-func (s *SQLiteStore) DeleteSession(ctx context.Context, tokenHash string) error {
+func (s *SQLStore) DeleteSession(ctx context.Context, tokenHash string) error {
 	_, err := s.writeDB.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash=?", tokenHash)
 	return err
 }
 
-func (s *SQLiteStore) ExtendSession(ctx context.Context, tokenHash string, newExpiry time.Time) error {
+func (s *SQLStore) ExtendSession(ctx context.Context, tokenHash string, newExpiry time.Time) error {
 	_, err := s.writeDB.ExecContext(ctx,
 		"UPDATE sessions SET expires_at=? WHERE token_hash=?",
 		formatTime(newExpiry), tokenHash)
 	return err
 }
 
-func (s *SQLiteStore) DeleteSessionsByAPIKeyName(ctx context.Context, apiKeyName string) (int64, error) {
-	res, err := s.writeDB.ExecContext(ctx, "DELETE FROM sessions WHERE api_key_name=?", apiKeyName)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
-func (s *SQLiteStore) DeleteSessionsExceptKeyNames(ctx context.Context, validNames []string) (int64, error) {
+func (s *SQLStore) DeleteSessionsExceptKeyNames(ctx context.Context, validNames []string) (int64, error) {
 	if len(validNames) == 0 {
 		res, err := s.writeDB.ExecContext(ctx, "DELETE FROM sessions")
 		if err != nil {
@@ -241,7 +219,7 @@ func (s *SQLiteStore) DeleteSessionsExceptKeyNames(ctx context.Context, validNam
 	return res.RowsAffected()
 }
 
-func (s *SQLiteStore) DeleteExpiredSessions(ctx context.Context) (int64, error) {
+func (s *SQLStore) DeleteExpiredSessions(ctx context.Context) (int64, error) {
 	now := formatTime(time.Now())
 	res, err := s.writeDB.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at < ?", now)
 	if err != nil {
@@ -250,16 +228,70 @@ func (s *SQLiteStore) DeleteExpiredSessions(ctx context.Context) (int64, error) 
 	return res.RowsAffected()
 }
 
-// --- Retention ---
-
-func (s *SQLiteStore) PurgeOldData(ctx context.Context, before time.Time) (int64, error) {
+func (s *SQLStore) PurgeOldData(ctx context.Context, before time.Time) (int64, error) {
 	now := time.Now().UTC()
+	ts := formatTime(before)
+
+	// Checks that cannot be summarized stay, but only they do.
+	totalDeleted, historyErr := s.purgeCheckHistory(ctx, before, now)
+
+	res, err := s.writeDB.ExecContext(ctx,
+		`DELETE FROM incident_events WHERE incident_id IN
+		 (SELECT id FROM incidents WHERE status='resolved' AND resolved_at < ?)`, ts)
+	if err != nil {
+		return totalDeleted, errors.Join(historyErr, err)
+	}
+	n, _ := res.RowsAffected()
+	totalDeleted += n
+
+	res, err = s.writeDB.ExecContext(ctx, "DELETE FROM incidents WHERE status='resolved' AND resolved_at < ?", ts)
+	if err != nil {
+		return totalDeleted, errors.Join(historyErr, err)
+	}
+	n, _ = res.RowsAffected()
+	totalDeleted += n
+
+	n, err = s.deleteInBatches(ctx, "content_changes", "created_at < ?", ts)
+	if err != nil {
+		return totalDeleted, errors.Join(historyErr, err)
+	}
+	totalDeleted += n
+
+	res, err = s.writeDB.ExecContext(ctx, "DELETE FROM audit_log WHERE created_at < ?", ts)
+	if err != nil {
+		return totalDeleted, errors.Join(historyErr, err)
+	}
+	n, _ = res.RowsAffected()
+	totalDeleted += n
+
+	res, err = s.writeDB.ExecContext(ctx, "DELETE FROM notification_history WHERE sent_at < ?", ts)
+	if err != nil {
+		return totalDeleted, errors.Join(historyErr, err)
+	}
+	n, _ = res.RowsAffected()
+	totalDeleted += n
+
+	res, err = s.writeDB.ExecContext(ctx, "DELETE FROM status_page_subscribers WHERE confirmed=0 AND created_at < ?",
+		formatTime(now.Add(-UnconfirmedSubscriberLifetime)))
+	if err != nil {
+		return totalDeleted, errors.Join(historyErr, err)
+	}
+	n, _ = res.RowsAffected()
+	totalDeleted += n
+
+	expired, err := s.DeleteExpiredSessions(ctx)
+	if err != nil {
+		return totalDeleted, errors.Join(historyErr, err)
+	}
+	totalDeleted += expired
+
+	return totalDeleted, historyErr
+}
+
+func (s *SQLStore) purgeCheckHistory(ctx context.Context, before, now time.Time) (int64, error) {
 	if err := s.RollupPending(ctx, now); err != nil {
 		return 0, err
 	}
-	ts := formatTime(before)
-	var totalDeleted int64
-
 	// Keep complete hours; persist the protection before the first batch so
 	// cancellation or process termination cannot expose partial source data.
 	rawBefore := before.UTC()
@@ -270,63 +302,7 @@ func (s *SQLiteStore) PurgeOldData(ctx context.Context, before time.Time) (int64
 	if err := s.advancePurgeFloor(ctx, "raw_purged_before", cutoff); err != nil {
 		return 0, err
 	}
-	n, err := s.deleteInBatches(ctx, "check_results", "created_at < ?", cutoff)
-	if err != nil {
-		return n, err
-	}
-	totalDeleted += n
-
-	res, err := s.writeDB.ExecContext(ctx,
-		`DELETE FROM incident_events WHERE incident_id IN
-		 (SELECT id FROM incidents WHERE status='resolved' AND resolved_at < ?)`, ts)
-	if err != nil {
-		return totalDeleted, err
-	}
-	n, _ = res.RowsAffected()
-	totalDeleted += n
-
-	res, err = s.writeDB.ExecContext(ctx, "DELETE FROM incidents WHERE status='resolved' AND resolved_at < ?", ts)
-	if err != nil {
-		return totalDeleted, err
-	}
-	n, _ = res.RowsAffected()
-	totalDeleted += n
-
-	n, err = s.deleteInBatches(ctx, "content_changes", "created_at < ?", ts)
-	if err != nil {
-		return totalDeleted, err
-	}
-	totalDeleted += n
-
-	res, err = s.writeDB.ExecContext(ctx, "DELETE FROM audit_log WHERE created_at < ?", ts)
-	if err != nil {
-		return totalDeleted, err
-	}
-	n, _ = res.RowsAffected()
-	totalDeleted += n
-
-	res, err = s.writeDB.ExecContext(ctx, "DELETE FROM notification_history WHERE sent_at < ?", ts)
-	if err != nil {
-		return totalDeleted, err
-	}
-	n, _ = res.RowsAffected()
-	totalDeleted += n
-
-	res, err = s.writeDB.ExecContext(ctx, "DELETE FROM status_page_subscribers WHERE confirmed=0 AND created_at < ?",
-		formatTime(now.Add(-UnconfirmedSubscriberLifetime)))
-	if err != nil {
-		return totalDeleted, err
-	}
-	n, _ = res.RowsAffected()
-	totalDeleted += n
-
-	expired, err := s.DeleteExpiredSessions(ctx)
-	if err != nil {
-		return totalDeleted, err
-	}
-	totalDeleted += expired
-
-	return totalDeleted, nil
+	return s.deleteInBatches(ctx, "check_results", "created_at < ?", cutoff)
 }
 
 // purgeBatchSize bounds how many rows one retention DELETE removes. The write
@@ -337,7 +313,7 @@ const purgeBatchSize = 5000
 
 // deleteInBatches deletes rows of table matching where in chunks of
 // purgeBatchSize and returns the total number of rows deleted.
-func (s *SQLiteStore) deleteInBatches(ctx context.Context, table, where string, args ...any) (int64, error) {
+func (s *SQLStore) deleteInBatches(ctx context.Context, table, where string, args ...any) (int64, error) {
 	q := "DELETE FROM " + table + " WHERE id IN (SELECT id FROM " + table + " WHERE " + where + " LIMIT " + strconv.Itoa(purgeBatchSize) + ")"
 	var total int64
 	for {

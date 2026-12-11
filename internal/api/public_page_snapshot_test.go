@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,11 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type pageInterleaveStore struct {
@@ -48,7 +44,6 @@ func TestPublicSubscriptionNeverUsesStalePageAuthorization(t *testing.T) {
 			cfg := config.Defaults()
 			cfg.Monitor.AllowPrivateTargets = true
 			cfg.Subscriptions.Enabled = true
-			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 			body := `{"type":"webhook","webhook_url":"https://127.0.0.1/subscriber-fixture"}`
 			contentType := "application/json"
 			if endpoint == "web" {
@@ -62,9 +57,9 @@ func TestPublicSubscriptionNeverUsesStalePageAuthorization(t *testing.T) {
 			limiter := httputil.NewRateLimiter(100, 100)
 			t.Cleanup(limiter.Stop)
 			if endpoint == "api" {
-				api.New(cfg, wrapped, nil, nil, logger, limiter).SubscribeAPI(w, r)
+				newHandler(cfg, wrapped, nil, limiter).SubscribeAPI(w, r)
 			} else {
-				h := web.New(cfg, wrapped, nil, nil, nil, logger, "test", "frame-ancestors 'none'", limiter)
+				h := newWebHandler(cfg, wrapped, limiter)
 				t.Cleanup(h.Stop)
 				h.StatusPageSubscribe(w, r, page.ID)
 			}
@@ -89,13 +84,12 @@ func TestSubscriberTokenFailuresNeverClaimSuccess(t *testing.T) {
 	for _, endpoint := range []string{"api", "web"} {
 		t.Run(endpoint, func(t *testing.T) {
 			cfg := config.Defaults()
-			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 			store := &subscriberFailureStore{}
-			apiHandler := api.New(cfg, store, nil, nil, logger, nil)
-			webHandler := web.New(cfg, store, nil, nil, nil, logger, "test", "frame-ancestors 'none'", nil)
+			apiHandler := newHandler(cfg, store, nil, nil)
+			webHandler := newWebHandler(cfg, store, nil)
 			t.Cleanup(webHandler.Stop)
 			for _, confirm := range []bool{false, true} {
-				r := httptest.NewRequest(http.MethodGet, "/services/unsubscribe?token=private-fixture-token", nil)
+				r := httptest.NewRequest(http.MethodPost, "/services/unsubscribe?token=private-fixture-token", nil)
 				w := httptest.NewRecorder()
 				if endpoint == "api" {
 					if confirm {
@@ -161,15 +155,14 @@ func TestPublicPageNeverMixesOldAuthorityWithPrivateMembership(t *testing.T) {
 				}
 			}
 			cfg := config.Defaults()
-			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 			r := httptest.NewRequest(http.MethodGet, "/services", nil)
 			r.SetPathValue("id", fmt.Sprint(page.ID))
 			w := httptest.NewRecorder()
 			if endpoint == "api" {
-				h := api.New(cfg, wrapped, nil, nil, logger, nil)
+				h := newHandler(cfg, wrapped, nil, nil)
 				h.PublicStatusPage(w, r)
 			} else {
-				h := web.New(cfg, wrapped, nil, nil, nil, logger, "test", "frame-ancestors 'none'", nil)
+				h := newWebHandler(cfg, wrapped, nil)
 				t.Cleanup(h.Stop)
 				if endpoint == "RSS" {
 					h.StatusPageRSS(w, r, page.ID)

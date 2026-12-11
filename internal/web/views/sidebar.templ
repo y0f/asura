@@ -1,0 +1,169 @@
+package views
+
+// sidebar is the main navigation. It collapses to an icon rail on desktop and
+// is a slide-over drawer on mobile.
+templ sidebar(p LayoutParams) {
+	<aside
+		x-ref="sidebar"
+		@keydown.tab="trapNav($event)"
+		:class="{ 'is-open': nav, 'is-ready': ready }"
+		:inert="mobile && !nav"
+		:aria-hidden="(mobile && !nav) ? 'true' : null"
+		:role="mobile && nav ? 'dialog' : null"
+		:aria-modal="mobile && nav ? 'true' : null"
+		class="app-sidebar z-40"
+		aria-label="Main navigation"
+	>
+		<div class="sidebar-brand">
+			<a href={ templ.SafeURL(p.HomePath()) } class="brand" x-show="!navCollapsed">
+				@Wordmark()
+				if p.Version != "" {
+					<span class="brand-version">{ p.Version }</span>
+				}
+			</a>
+			<a href={ templ.SafeURL(p.HomePath()) } x-cloak x-show="navCollapsed" class="hidden md:flex items-center justify-center" aria-label="Asura home">
+				<img src={ Asset(p.BasePath, "favicon.svg") } alt="" class="size-8"/>
+			</a>
+			<button type="button" x-ref="navClose" @click="nav = false" class="md:hidden icon-btn" aria-label="Close navigation">
+				@Icon("x")
+			</button>
+		</div>
+		<div class="sidebar-search">
+			<button
+				type="button"
+				@click="openSearch()"
+				class="sidebar-search-btn"
+				:title="collapsed ? 'Search (Ctrl K)' : null"
+				aria-label="Search"
+			>
+				@Icon("search")
+				<span class="flex-1 text-left" x-show="!navCollapsed">Search…</span>
+				<kbd
+					x-data="{ mac: /Mac|iPhone|iPad/i.test(navigator.userAgent) }"
+					x-show="!navCollapsed"
+					class="kbd"
+				>
+					<span x-show="!mac">Ctrl&nbsp;</span><span x-cloak x-show="mac">⌘</span><span>K</span>
+				</kbd>
+			</button>
+		</div>
+		<nav id="sidenav" aria-label="Pages" hx-boost="true" hx-target="#content" hx-select="#content" hx-swap="outerHTML show:window:top" hx-sync="this:replace" class="nav-list">
+			for _, section := range navigation {
+				if items := p.sidebarItems(section); len(items) > 0 {
+					<div class="nav-section">
+						if section.Title != "" {
+							<div x-show="!navCollapsed">{ section.Title }</div>
+						}
+						for _, item := range items {
+							@navLink(p, item)
+						}
+					</div>
+				}
+			}
+		</nav>
+		@sidebarUser(p)
+	</aside>
+}
+
+// navLink renders one sidebar entry. shell.js moves aria-current after a
+// boosted navigation, so the active style hangs off that attribute.
+templ navLink(p LayoutParams, item navItem) {
+	<a
+		href={ templ.SafeURL(p.BasePath + item.Path) }
+		data-nav-key={ item.Key() }
+		data-label={ item.Label }
+		@click="nav = false"
+		:title="collapsed ? $el.dataset.label : null"
+		if item.Key() == p.Active {
+			aria-current="page"
+		}
+		class="nav-link"
+	>
+		@Icon(item.Icon)
+		<span class="nav-label" :class="navCollapsed && 'sr-only'">{ item.Label }</span>
+	</a>
+}
+
+// topbar is only shown below md: the menu button and logo. On desktop the
+// sidebar carries the brand and each page renders its own heading.
+templ topbar(p LayoutParams) {
+	<header class="app-topbar md:hidden">
+		<button type="button" x-ref="navOpen" @click="openNav($el)" class="icon-btn" aria-label="Open navigation" :aria-expanded="nav">
+			@Icon("menu")
+		</button>
+		@Wordmark()
+		<span id="page-title" class="text-sm text-muted truncate">{ p.Title }</span>
+	</header>
+}
+
+// sidebarUser is the account control pinned to the bottom of the sidebar.
+templ sidebarUser(p LayoutParams) {
+	<div class="account" x-data="accountMenu" @keydown.escape="close($event)" @focusout="closeOnBlur($event)">
+		<button
+			type="button"
+			x-ref="accountButton"
+			@click="open = !open"
+			class="account-button"
+			aria-controls="account-options"
+			:aria-expanded="open"
+			aria-label={ "Account menu for " + username(p.Username) }
+		>
+			<span class="avatar">{ initial(p.Username) }</span>
+			<span class="account-name" x-show="!navCollapsed">{ username(p.Username) }</span>
+			<span x-show="!navCollapsed" class="text-muted">
+				@Icon("chevrons-up-down")
+			</span>
+		</button>
+		<div
+			id="account-options"
+			x-show="open"
+			x-cloak
+			@click.outside="open = false"
+			class="account-menu glass-popover"
+		>
+			<p class="menu-label">Signed in as <strong>{ username(p.Username) }</strong></p>
+			<div class="menu-label">
+				<span id="theme-label">Theme</span>
+				<div class="segmented" role="group" aria-labelledby="theme-label">
+					@themeButton("light", "Light", "sun")
+					@themeButton("dark", "Dark", "moon")
+					@themeButton("system", "System", "monitor")
+				</div>
+			</div>
+			<a href={ templ.SafeURL(p.BasePath + "/settings/appearance") } class="flex menu-item">Appearance</a>
+			<a href={ templ.SafeURL(p.BasePath + "/api/docs") } class="flex menu-item">API reference</a>
+			<button type="button" @click="toggleCollapse(); open = false; $refs.accountButton.focus()" class="hidden md:flex menu-item" x-text="collapsed ? 'Expand sidebar' : 'Collapse sidebar'">Collapse sidebar</button>
+			<form method="POST" action={ templ.SafeURL(p.BasePath + "/logout") }>
+				<button type="submit" class="flex menu-item row-action-danger">Sign out</button>
+			</form>
+		</div>
+	</div>
+}
+
+templ themeButton(theme, label, icon string) {
+	<button
+		type="button"
+		data-theme-choice={ theme }
+		@click="$store.preferences.theme = $el.dataset.themeChoice"
+		:aria-pressed="$store.preferences.theme === $el.dataset.themeChoice"
+		class="theme-choice"
+		title={ label }
+		aria-label={ label + " theme" }
+	>
+		@Icon(icon)
+	</button>
+}
+
+func username(u string) string {
+	if u == "" {
+		return "Account"
+	}
+	return u
+}
+
+func initial(u string) string {
+	for _, r := range u {
+		return string(r)
+	}
+	return "?"
+}

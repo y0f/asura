@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestMonitorListFiltersIntersectScopeBeforeCountsAndPagination(t *testing.T) {
@@ -32,7 +32,10 @@ func TestMonitorListFiltersIntersectScopeBeforeCountsAndPagination(t *testing.T)
 		t.Fatal(err)
 	}
 	for _, m := range monitors {
-		if err := store.SetMonitorTags(ctx, m.ID, []storage.MonitorTag{{TagID: tag.ID}}); err != nil {
+		if _, err := store.UpdateMonitorWithRelations(ctx, m.ID, func(current *storage.Monitor) (*storage.Monitor, storage.MonitorRelationChanges, error) {
+			current.MonitorTags = []storage.MonitorTag{{TagID: tag.ID}}
+			return current, storage.MonitorRelationChanges{Tags: true}, nil
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

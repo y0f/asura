@@ -23,16 +23,13 @@ func TestIncidentTransitionsRollbackOnTimelineFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 				policy := &EscalationPolicy{Name: "policy", Enabled: true}
-				if err := s.CreateEscalationPolicy(ctx, policy); err != nil {
-					t.Fatal(err)
-				}
-				if err := s.CreateEscalationState(ctx, &EscalationState{IncidentID: before.ID, PolicyID: policy.ID, NextFireAt: time.Now()}); err != nil {
+				policy = saveEscalationPolicy(t, s, policy)
+				startEscalation(t, s, before.ID, policy.ID, time.Now())
+				if before, err = s.GetIncident(ctx, before.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if _, err := s.writeDB.Exec(`CREATE TRIGGER reject_incident_event BEFORE INSERT ON incident_events BEGIN SELECT RAISE(ABORT, 'injected timeline failure'); END`); err != nil {
-				t.Fatal(err)
-			}
+			rejectWrites(t, s, "BEFORE INSERT", "incident_events", "")
 			var got *Incident
 			var err error
 			switch action {
@@ -56,7 +53,7 @@ func TestIncidentTransitionsRollbackOnTimelineFailure(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(before, stored) {
 				t.Fatalf("failure partially changed incident: before %+v after %+v, %v", before, stored, err)
 			}
-			if _, err := s.GetEscalationStateByIncident(ctx, before.ID); err != nil {
+			if _, err := escalationState(ctx, s, before.ID); err != nil {
 				t.Fatalf("failure cancelled escalation: %v", err)
 			}
 			events, err := s.ListIncidentEvents(ctx, before.ID)
@@ -71,6 +68,7 @@ func TestIncidentTransitionsUseCurrentScopeAndExactColumns(t *testing.T) {
 	s, groups, monitors := accessFixture(t)
 	ctx := context.Background()
 	mon := monitors[0]
+	startMaintenance(t, s)
 	inc, _, err := s.RecordIncidentFailure(ctx, mon.ID, "warning", "original cause")
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +170,7 @@ func TestIncidentRecoveryRetainsOnlyEventAnnouncementDecision(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	mon := newTestMonitor(t, s, "silent incident")
+	startMaintenance(t, s)
 	inc, _, err := s.RecordIncidentFailure(ctx, mon.ID, "critical", "maintenance outage")
 	if err != nil {
 		t.Fatal(err)

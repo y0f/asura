@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type DashboardParams struct {
@@ -48,7 +48,7 @@ func sparklineSVG(points []*storage.SparklinePoint) string {
 		color := "var(--color-chart-empty)"
 		if p != nil {
 			if tone := StatusTone(p.Status); tone != "neutral" {
-				color = "var(--color-" + tone + ")"
+				color = "var(--fill-" + tone + ")"
 			}
 		}
 		sb.WriteString(fmt.Sprintf(`<rect x="%d" y="0" width="%d" height="%d" rx="1" fill="%s"/>`, x, barW, barH, color))
@@ -66,14 +66,9 @@ func (p DashboardParams) pageHref(page int) string {
 	return p.BasePath + "/?" + q.Encode()
 }
 
+// summary adds what the tiles below it do not say.
 func (p DashboardParams) summary() string {
-	parts := []string{fmt.Sprintf("%d monitors", p.Total)}
-	if p.Down > 0 {
-		parts = append(parts, fmt.Sprintf("%d down", p.Down))
-	}
-	if p.Degraded > 0 {
-		parts = append(parts, fmt.Sprintf("%d degraded", p.Degraded))
-	}
+	parts := []string{Count(int64(p.Total), "monitor", "monitors")}
 	if p.Paused > 0 {
 		parts = append(parts, fmt.Sprintf("%d paused", p.Paused))
 	}
@@ -86,33 +81,30 @@ func (p DashboardParams) summary() string {
 	return strings.Join(parts, " · ")
 }
 
+func (p DashboardParams) responseTime(m *storage.Monitor) string {
+	ms, measured := p.ResponseTimes[m.ID]
+	if !measured {
+		return "—"
+	}
+	return responseTime(ms, m.Status)
+}
+
 func toneIf(cond bool, tone string) string {
 	if cond {
 		return tone
 	}
-	return "muted"
+	return ""
 }
 
 templ DashboardPage(p DashboardParams) {
 	@Layout(p.LayoutParams) {
-		<div
-			id="dashboard-content"
-			x-data="{ refreshError: false }"
-			hx-get={ p.pageHref(p.Page) }
-			hx-trigger="sse:refresh, every 30s"
-			hx-select="#dashboard-content"
-			hx-swap="outerHTML"
-			hx-push-url="false"
-			@htmx:after-request="if ($event.detail.successful) refreshError = false"
-			@htmx:response-error="refreshError = true"
-			@htmx:send-error="refreshError = true"
-		>
-			<div x-show="refreshError" x-cloak role="status" class="mb-4 text-xs text-crit">Refresh failed. Showing the last loaded dashboard; retrying.</div>
+		<div class="stack" { refreshAttrs("dashboard-content", p.pageHref(p.Page))... }>
 			@PageHeader(PageHeaderParams{Title: "Dashboard", Subtitle: p.summary()}) {
 				if p.HasCapability("monitors.create") {
 					@ToolbarNewButton(p.BasePath+"/monitors/new", "New monitor")
 				}
 			}
+			<p x-show="refreshError" x-cloak role="status" class="refresh-error">Refresh failed. Showing the last loaded dashboard; retrying.</p>
 			<div class="summary-strip">
 				@StatCard("Up", fmt.Sprint(p.Up), toneIf(p.Up > 0, "ok"))
 				@StatCard("Down", fmt.Sprint(p.Down), toneIf(p.Down > 0, "crit"))
@@ -120,98 +112,77 @@ templ DashboardPage(p DashboardParams) {
 				if p.HasCapability("incidents.read") {
 					@StatCard("Open incidents", fmt.Sprint(p.OpenIncidents), toneIf(p.OpenIncidents > 0, "crit"))
 				} else {
-					@StatCard("Paused", fmt.Sprint(p.Paused), "muted")
+					@StatCard("Paused", fmt.Sprint(p.Paused), "")
 				}
 			</div>
 			<div class={ "dashboard-grid", templ.KV("dashboard-grid-split", p.HasCapability("incidents.read")) }>
-				<section class="min-w-0" aria-labelledby="dash-monitors">
-					<div class="section-heading flex-wrap">
-						<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-							<h2 id="dash-monitors">Monitors</h2>
-							<span class="flex items-center gap-1.5 text-xs text-muted tabular-nums">
-								@StatusIcon("pending")
-								{ fmt.Sprintf("%d awaiting data", p.Pending) }
-							</span>
-						</div>
-						<a href={ templ.SafeURL(p.BasePath + "/monitors") } class="section-link">View all monitors</a>
+				<section class="section" aria-labelledby="dash-monitors">
+					<div class="section-heading">
+						<h2 id="dash-monitors">Monitors</h2>
+						<a href={ templ.SafeURL(p.BasePath + "/monitors") } class="text-link" aria-label="View all monitors">View all</a>
 					</div>
 					<div id="monitor-grid" class="panel">
-						if len(p.Monitors) > 0 {
-							<ul class="divide-y divide-line">
-								for _, m := range p.Monitors {
-									<li>
-										<a
-											href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, m.ID)) }
-											class="dashboard-monitor-row flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-surface-200 group"
-										>
-											<div class="min-w-0">
-												<div class="text-sm font-medium text-white wrap-break-word">{ m.Name }</div>
-												<div class="text-xs text-muted truncate mt-0.5">
-													{ TypeLabel(m.Type) }
-													if target := monitorTargetLabel(m); target != "" {
-														<span aria-hidden="true">· </span><span class="font-mono">{ target }</span>
-													}
-												</div>
-											</div>
-											<div class="flex items-center gap-3 shrink-0">
-												<span class="hidden sm:block min-w-14 text-right text-xs text-muted tabular-nums font-mono">
-													if rt, measured := p.ResponseTimes[m.ID]; measured && m.HasSampledMetrics() {
-														{ FormatMs(rt) }
-													}
-												</span>
-												<span class="dashboard-sparkline w-[79px] justify-end items-center">
-													if pts := p.Sparklines[m.ID]; m.HasSampledMetrics() && len(pts) > 0 {
-														@templ.Raw(sparklineSVG(pts))
-													}
-												</span>
-												<span class="dashboard-status min-w-24 shrink-0 flex justify-end">
-													@StatusPill(m.Status)
-												</span>
-											</div>
-										</a>
-									</li>
-								}
-							</ul>
-						} else if p.Filter != "" {
-							<div class="px-4 py-10 text-center text-sm text-muted">{ fmt.Sprintf("No %s monitors.", TypeLabel(p.Filter)) }</div>
-						} else {
-							<div class="px-4 py-10 text-center">
-								@emptyMark()
-								<p class="text-sm text-muted-light">No monitors yet.</p>
-								if p.HasCapability("monitors.create") {
-									<a href={ templ.SafeURL(p.BasePath + "/monitors/new") } class="btn-secondary mt-4">Create your first monitor</a>
-								}
-							</div>
-						}
-						if p.TotalPages > 1 {
-							@Pager(p.Page, p.TotalPages, fmt.Sprintf("Page %d of %d", p.Page, p.TotalPages), p.pageHref(p.Page-1), p.pageHref(p.Page+1))
-						}
+						@dashboardMonitors(p)
 					</div>
 				</section>
 				if p.HasCapability("incidents.read") {
-					<section class="min-w-0" aria-labelledby="dash-incidents">
+					<section class="section" aria-labelledby="dash-incidents">
 						<div class="section-heading">
 							<h2 id="dash-incidents">Open incidents</h2>
-							<a href={ templ.SafeURL(p.BasePath + "/incidents") } class="section-link">View all</a>
+							<a href={ templ.SafeURL(p.BasePath + "/incidents") } class="text-link" aria-label="View all incidents">View all</a>
 						</div>
-						<div class="panel">
-							if len(p.Incidents) > 0 {
-								<div class="divide-y divide-line">
-									for _, inc := range p.Incidents {
-										@IncidentRow(p.LayoutParams, inc)
-									}
-								</div>
-							} else {
-								<div class="px-4 py-10 text-center">
-									<span class="empty-mark">@StatusIcon("up")</span>
-									<p class="text-sm text-muted-light">No open incidents.</p>
-								</div>
+						<div class="panel rows">
+							for _, inc := range p.Incidents {
+								@IncidentRow(p.LayoutParams, inc)
+							}
+							if len(p.Incidents) == 0 {
+								@EmptyMessage("No open incidents.")
 							}
 						</div>
 					</section>
 				}
 			</div>
 		</div>
-		@MonitorListListener(p.BasePath, "dashboard-content")
+		@LiveUpdates(p.BasePath, "dashboard-content")
+	}
+}
+
+templ dashboardMonitors(p DashboardParams) {
+	if len(p.Monitors) > 0 {
+		<ul class="rows">
+			for _, m := range p.Monitors {
+				<li>
+					<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, m.ID)) } class="dashboard-row">
+						<div class="min-w-0">
+							<div class="row-title">{ m.Name }</div>
+							<div class="row-detail">
+								{ TypeLabel(m.Type) }
+								if target := monitorTargetLabel(m); target != "" {
+									<span class="num">{ "· " + target }</span>
+								}
+							</div>
+						</div>
+						if m.HasSampledMetrics() {
+							<span class="dashboard-sparkline">
+								if points := p.Sparklines[m.ID]; len(points) > 0 {
+									@templ.Raw(sparklineSVG(points))
+								}
+							</span>
+							<span class="num text-xs text-muted">
+								{ p.responseTime(m) }
+							</span>
+						}
+						@StatusPill(m.Status)
+					</a>
+				</li>
+			}
+		</ul>
+	} else if p.Filter != "" {
+		@EmptyMessage(fmt.Sprintf("No %s monitors.", TypeLabel(p.Filter)))
+	} else {
+		@EmptyMessage("No monitors yet.")
+	}
+	if p.TotalPages > 1 {
+		@Pager(p.Page, p.TotalPages, fmt.Sprintf("Page %d of %d", p.Page, p.TotalPages), p.pageHref(p.Page-1), p.pageHref(p.Page+1))
 	}
 }

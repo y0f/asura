@@ -2,19 +2,12 @@ package views
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 
-	"github.com/y0f/asura/v3/internal/redact"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/redact"
+	"github.com/y0f/asura/v4/internal/storage"
 )
-
-// Stored credentials are never written back into HTML. Edit forms render
-// secret fields empty (with a "saved" placeholder) and the handlers keep the
-// stored value when the field comes back blank. These tables list which
-// settings keys are secrets, per monitor type and per notification type.
-
-// These aliases keep the form contract on the shared API redaction policy.
-var MonitorSecretKeys = redact.MonitorSecretKeys
-var NotificationSecretKeys = redact.NotificationSecretKeys
 
 // NotificationRequiredSecrets lists the secret keys a channel cannot work
 // without. They can be replaced but not removed.
@@ -47,39 +40,44 @@ func MissingRequiredSecret(ch *storage.NotificationChannel) string {
 	return ""
 }
 
-func RedactSettings(raw json.RawMessage, keys []string) (json.RawMessage, map[string]bool) {
-	return redact.RedactSettings(raw, keys)
-}
-
-func MergeSecrets(updated, old json.RawMessage, keys []string, clear map[string]bool) (json.RawMessage, error) {
-	return redact.MergeSecrets(updated, old, keys, clear)
-}
-
-// ClearSet reads the "Remove saved value" checkboxes from a submitted form.
-func ClearSet(values []string) map[string]bool {
-	m := make(map[string]bool, len(values))
-	for _, v := range values {
-		m[v] = true
-	}
-	return m
-}
-
 // channelEditData is what the notifications page hands to the edit dialog:
 // the channel with its secrets blanked, plus which secrets are stored.
 type channelEditData struct {
 	*storage.NotificationChannel
 	SecretsSet []string `json:"secrets_set"`
+	// SettingsJSON reopens the JSON editor.
+	SettingsJSON *string  `json:"settings_json,omitempty"`
+	ClearSecrets []string `json:"clear_secrets,omitempty"`
+}
+
+// ChannelDraft is a rejected submission without its credentials. SettingsJSON
+// is the text of the JSON editor, when that was used.
+type ChannelDraft struct {
+	storage.NotificationChannel
+	SettingsJSON *string
+	ClearSecrets []string
 }
 
 // ChannelEditJSON returns the channel as JSON for the edit dialog, without
 // secret values.
 func ChannelEditJSON(ch *storage.NotificationChannel) string {
-	c := *ch
-	_, set := RedactSettings(ch.Settings, NotificationSecretKeys[ch.Type])
-	c.Settings = redact.Notification(ch).Settings
-	keys := make([]string, 0, len(set))
-	for k := range set {
-		keys = append(keys, k)
+	return channelDialogJSON(&ChannelDraft{NotificationChannel: *ch}, ch)
+}
+
+// ChannelDraftJSON is ChannelEditJSON for a rejected submission. channels are
+// the stored channels, which decide what secrets the submission may leave out.
+func ChannelDraftJSON(draft *ChannelDraft, channels []*storage.NotificationChannel) string {
+	stored := &storage.NotificationChannel{}
+	for _, ch := range channels {
+		if ch.ID == draft.ID && ch.Type == draft.Type {
+			stored = ch
+		}
 	}
-	return ToJSON(channelEditData{NotificationChannel: &c, SecretsSet: keys})
+	return channelDialogJSON(draft, stored)
+}
+
+func channelDialogJSON(draft *ChannelDraft, stored *storage.NotificationChannel) string {
+	_, set := redact.RedactSettings(stored.Settings, redact.NotificationSecretKeys[stored.Type])
+	keys := slices.AppendSeq([]string{}, maps.Keys(set))
+	return ToJSON(channelEditData{NotificationChannel: redact.Notification(&draft.NotificationChannel), SecretsSet: keys, SettingsJSON: draft.SettingsJSON, ClearSecrets: draft.ClearSecrets})
 }

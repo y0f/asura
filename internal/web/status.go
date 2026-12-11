@@ -7,14 +7,18 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/pageauth"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/pageauth"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
+func statusPageCookie(pageID int64) string {
+	return fmt.Sprintf("sp_auth_%d", pageID)
+}
+
 func (h *Handler) checkStatusPageAuth(r *http.Request, pageID int64, passwordHash string) bool {
-	c, err := r.Cookie(fmt.Sprintf("sp_auth_%d", pageID))
+	c, err := r.Cookie(statusPageCookie(pageID))
 	if err != nil {
 		return false
 	}
@@ -32,164 +36,172 @@ func (h *Handler) requireStatusPageAuth(w http.ResponseWriter, r *http.Request, 
 	return false
 }
 
-func (h *Handler) StatusPageByID(w http.ResponseWriter, r *http.Request, pageID int64) {
-	ctx := r.Context()
-
-	sp, err := h.store.GetStatusPage(ctx, pageID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		h.logger.Error("web: get public status page", "error", err)
-		http.Error(w, "Failed to load status page", http.StatusInternalServerError)
-		return
-	}
-	if err != nil || sp == nil || !sp.Enabled {
-		http.NotFound(w, r)
-		return
-	}
-
-	if !h.requireStatusPageAuth(w, r, sp) {
-		return
-	}
-
-	now := time.Now().UTC()
-	snapshot, err := h.store.GetPublicStatusPageSnapshot(ctx, sp.ID, storage.PublicStatusPageAccess{
-		ExpectedPasswordHash: sp.PasswordHash, Audience: storage.PublicStatusPageWeb,
-	}, now, true)
+// publicStatusPage loads a page visitors may see, or answers for one they
+// may not.
+func (h *Handler) publicStatusPage(w http.ResponseWriter, r *http.Request, pageID int64) (*storage.StatusPage, bool) {
+	page, err := h.store.GetStatusPage(r.Context(), pageID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		h.logger.Error("web: public status snapshot", "error", err)
-		http.Error(w, "Failed to load status page", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load status page")
+		return nil, false
+	}
+	if !page.Enabled {
+		h.notFound(w, r)
+		return nil, false
+	}
+	return page, true
+}
+
+// publicSnapshot loads the current state of a public page that the visitor is
+// authenticated for, or answers the request itself.
+func (h *Handler) publicSnapshot(w http.ResponseWriter, r *http.Request, pageID int64, now time.Time, withUptime bool) (*storage.PublicStatusPageSnapshot, bool) {
+	page, ok := h.publicStatusPage(w, r, pageID)
+	if !ok || !h.requireStatusPageAuth(w, r, page) {
+		return nil, false
+	}
+	snapshot, err := h.store.GetPublicStatusPageSnapshot(r.Context(), page.ID, storage.PublicStatusPageAccess{
+		ExpectedPasswordHash: page.PasswordHash, Audience: storage.PublicStatusPageWeb,
+	}, now, withUptime)
+	if err != nil {
+		h.failRead(w, r, err, "failed to load status page")
+		return nil, false
+	}
+	return snapshot, true
+}
+
+func (h *Handler) StatusPageByID(w http.ResponseWriter, r *http.Request, pageID int64) {
+	h.renderStatusPage(w, r, pageID, nil)
+}
+
+// renderStatusPage shows a public page. A draft is a rejected subscription.
+func (h *Handler) renderStatusPage(w http.ResponseWriter, r *http.Request, pageID int64, draft *views.SubscriptionDraft) {
+	now := time.Now().UTC()
+	snapshot, ok := h.publicSnapshot(w, r, pageID, now, true)
+	if !ok {
 		return
 	}
-	sp, monitors, spms := snapshot.Page, snapshot.Monitors, snapshot.Members
+	page := snapshot.Page
+	monitors := publicMonitors(snapshot, now)
+	groups := groupPublicMonitors(monitors)
 
-	groupNameMap := make(map[int64]string, len(spms))
-	for _, spm := range spms {
-		groupNameMap[spm.MonitorID] = spm.GroupName
+	branding, policy := h.publicStatusBranding(page)
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if page.PasswordHash != "" || draft != nil {
+		w.Header().Set("Cache-Control", "no-store")
 	}
+	h.renderComponentWithCSP(w, r, views.PublicStatusPage(views.PublicStatusPageParams{
+		Title:                page.Title,
+		BasePath:             h.cfg.Server.BasePath,
+		Config:               branding,
+		Monitors:             monitors,
+		Groups:               groups,
+		HasGroups:            len(groups) > 1 || (len(groups) == 1 && groups[0].Name != ""),
+		Overall:              httputil.OverallStatus(snapshot.Monitors),
+		Incidents:            snapshot.Incidents,
+		HasIncidents:         len(snapshot.Incidents) > 0,
+		SubscriptionsEnabled: h.cfg.Subscriptions.Enabled,
+		Message:              subscriptionNotices[r.URL.Query().Get("msg")],
+		Subscription:         draft,
+	}), policy)
+}
 
-	var monitorData []views.MonitorWithUptime
-	for _, m := range monitors {
+func publicMonitors(snapshot *storage.PublicStatusPageSnapshot, now time.Time) []views.MonitorWithUptime {
+	groupNames := make(map[int64]string, len(snapshot.Members))
+	for _, member := range snapshot.Members {
+		groupNames[member.MonitorID] = member.GroupName
+	}
+	monitors := make([]views.MonitorWithUptime, len(snapshot.Monitors))
+	for i, m := range snapshot.Monitors {
 		daily := snapshot.DailyUptime[m.ID]
-		bars := buildDailyBars(daily, now)
 		uptime, total := storage.SummarizeUptime(daily)
 		label := "\u2014"
 		if total > 0 {
 			label = views.UptimeFmt(uptime)
 		}
-
-		monitorData = append(monitorData, views.MonitorWithUptime{
+		monitors[i] = views.MonitorWithUptime{
 			Monitor:     m,
-			DailyBars:   bars,
+			DailyBars:   buildDailyBars(daily, now),
 			Uptime90d:   uptime,
 			UptimeLabel: label,
-			GroupName:   groupNameMap[m.ID],
-		})
-	}
-
-	var groups []views.MonitorGroup
-	groupIdx := make(map[string]int)
-	for _, md := range monitorData {
-		gn := md.GroupName
-		if idx, ok := groupIdx[gn]; ok {
-			groups[idx].Monitors = append(groups[idx].Monitors, md)
-		} else {
-			groupIdx[gn] = len(groups)
-			groups = append(groups, views.MonitorGroup{Name: gn, Monitors: []views.MonitorWithUptime{md}})
+			GroupName:   groupNames[m.ID],
 		}
 	}
+	return monitors
+}
 
-	overall := httputil.OverallStatus(monitors)
-	incidents := snapshot.Incidents
-
-	msg := r.URL.Query().Get("msg")
-
-	branding, policy := h.publicStatusBranding(sp)
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	if sp.PasswordHash != "" {
-		w.Header().Set("Cache-Control", "no-store")
+// groupPublicMonitors keeps the order in which the groups first appear.
+func groupPublicMonitors(monitors []views.MonitorWithUptime) []views.MonitorGroup {
+	var groups []views.MonitorGroup
+	index := make(map[string]int)
+	for _, m := range monitors {
+		i, ok := index[m.GroupName]
+		if !ok {
+			i = len(groups)
+			index[m.GroupName] = i
+			groups = append(groups, views.MonitorGroup{Name: m.GroupName})
+		}
+		groups[i].Monitors = append(groups[i].Monitors, m)
 	}
-	h.renderComponentWithCSP(w, r, views.PublicStatusPage(views.PublicStatusPageParams{
-		Title:                sp.Title,
-		BasePath:             h.cfg.Server.BasePath,
-		Config:               branding,
-		Monitors:             monitorData,
-		Groups:               groups,
-		HasGroups:            len(groups) > 1 || (len(groups) == 1 && groups[0].Name != ""),
-		Overall:              overall,
-		Incidents:            incidents,
-		HasIncidents:         len(incidents) > 0,
-		SubscriptionsEnabled: h.cfg.Subscriptions.Enabled,
-		Message:              msg,
-	}), policy)
+	return groups
+}
+
+// passwordErrors are the texts behind the password form's ?error= codes.
+var passwordErrors = map[string]string{
+	"1":       "Incorrect password. Try again.",
+	"limited": "Too many attempts. Try again later.",
+	"https":   "This page only remembers a password over HTTPS. Open it over HTTPS.",
 }
 
 func (h *Handler) StatusPageAuthGet(w http.ResponseWriter, r *http.Request, pageID int64) {
 	w.Header().Set("Cache-Control", "no-store")
-	ctx := r.Context()
-	sp, err := h.store.GetStatusPage(ctx, pageID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		h.logger.Error("web: get public status page", "error", err)
-		http.Error(w, "Failed to load status page", http.StatusInternalServerError)
+	page, ok := h.publicStatusPage(w, r, pageID)
+	if !ok {
 		return
 	}
-	if err != nil || sp == nil || !sp.Enabled {
-		http.NotFound(w, r)
-		return
-	}
-	if sp.PasswordHash == "" {
-		http.Redirect(w, r, h.cfg.Server.BasePath+"/"+sp.Slug, http.StatusFound)
-		return
-	}
-	if h.checkStatusPageAuth(r, pageID, sp.PasswordHash) {
-		http.Redirect(w, r, h.cfg.Server.BasePath+"/"+sp.Slug, http.StatusFound)
+	if page.PasswordHash == "" || h.checkStatusPageAuth(r, pageID, page.PasswordHash) {
+		http.Redirect(w, r, h.cfg.Server.BasePath+"/"+page.Slug, http.StatusFound)
 		return
 	}
 	h.renderComponent(w, r, views.StatusPageAuthPage(views.StatusPageAuthParams{
 		Title:    "Protected status page",
 		BasePath: h.cfg.Server.BasePath,
-		Slug:     sp.Slug,
-		Error:    r.URL.Query().Get("error"),
+		Slug:     page.Slug,
+		Error:    passwordErrors[r.URL.Query().Get("error")],
 	}))
 }
 
 func (h *Handler) StatusPageAuthPost(w http.ResponseWriter, r *http.Request, pageID int64, slug string) {
 	w.Header().Set("Cache-Control", "no-store")
-	ctx := r.Context()
-	sp, err := h.store.GetStatusPage(ctx, pageID)
+	ctx, pageURL := r.Context(), h.cfg.Server.BasePath+"/"+slug
+	page, err := h.store.GetStatusPage(ctx, pageID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		h.logger.Error("web: get public status page", "error", err)
-		http.Error(w, "Failed to load status page", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load status page")
 		return
 	}
-	if err != nil || sp == nil || !sp.Enabled || sp.PasswordHash == "" {
-		http.Redirect(w, r, h.cfg.Server.BasePath+"/"+slug, http.StatusFound)
+	if err != nil || !page.Enabled || page.PasswordHash == "" {
+		http.Redirect(w, r, pageURL, http.StatusFound)
 		return
 	}
-
-	ip := httputil.ExtractIP(r, h.cfg.TrustedNets())
-	if !h.loginRL.Allow(ip) {
-		http.Redirect(w, r, h.cfg.Server.BasePath+"/"+slug+"/auth?error=1", http.StatusSeeOther)
+	if h.cookieRefused(r) {
+		http.Redirect(w, r, pageURL+"/auth?error=https", http.StatusSeeOther)
 		return
 	}
-
+	if !h.loginRL.Allow(httputil.ExtractIP(r, h.cfg.TrustedNets())) {
+		http.Redirect(w, r, pageURL+"/auth?error=limited", http.StatusSeeOther)
+		return
+	}
 	password := r.FormValue("password")
-	if !pageauth.Verify(sp.PasswordHash, password) {
-		http.Redirect(w, r, h.cfg.Server.BasePath+"/"+slug+"/auth?error=1", http.StatusSeeOther)
+	if !pageauth.Verify(page.PasswordHash, password) {
+		http.Redirect(w, r, pageURL+"/auth?error=1", http.StatusSeeOther)
 		return
 	}
-	sp.PasswordHash = httputil.UpgradeStatusPagePassword(ctx, h.store, h.logger, sp.ID, sp.PasswordHash, password)
-
-	value, err := pageauth.IssueCookie(pageID, sp.PasswordHash, time.Now())
+	passwordHash := httputil.UpgradeStatusPagePassword(ctx, h.store, h.logger, page.ID, page.PasswordHash, password)
+	value, err := pageauth.IssueCookie(pageID, passwordHash, time.Now())
 	if err != nil {
-		h.logger.Error("web: issue status page cookie", "error", err)
-		http.Error(w, "Failed to authenticate status page", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to authenticate status page")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     fmt.Sprintf("sp_auth_%d", pageID),
+		Name:     statusPageCookie(pageID),
 		Value:    value,
 		Path:     h.cfg.Server.BasePath + "/",
 		MaxAge:   int(pageauth.CookieLifetime / time.Second),
@@ -197,34 +209,24 @@ func (h *Handler) StatusPageAuthPost(w http.ResponseWriter, r *http.Request, pag
 		SameSite: http.SameSiteStrictMode,
 		Secure:   h.cfg.Auth.Session.CookieSecure,
 	})
-	http.Redirect(w, r, h.cfg.Server.BasePath+"/"+slug, http.StatusSeeOther)
+	http.Redirect(w, r, pageURL, http.StatusSeeOther)
 }
 
+// buildDailyBars returns one bar for each of the last 90 days.
 func buildDailyBars(daily []*storage.DailyUptime, now time.Time) []views.DailyBar {
-	dayMap := make(map[string]*storage.DailyUptime)
+	const days = 90
+	byDate := make(map[string]*storage.DailyUptime, len(daily))
 	for _, d := range daily {
-		dayMap[d.Date] = d
+		byDate[d.Date] = d
 	}
-
-	bars := make([]views.DailyBar, 0, 90)
-	for i := 89; i >= 0; i-- {
-		day := now.AddDate(0, 0, -i)
-		dateStr := day.Format("2006-01-02")
-		label := day.Format("Jan 2, 2006")
-		if d, ok := dayMap[dateStr]; ok && d.TotalChecks > 0 {
-			bars = append(bars, views.DailyBar{
-				Date:      dateStr,
-				UptimePct: d.UptimePct,
-				HasData:   true,
-				Label:     label,
-			})
-		} else {
-			bars = append(bars, views.DailyBar{
-				Date:    dateStr,
-				HasData: false,
-				Label:   label,
-			})
+	bars := make([]views.DailyBar, days)
+	for i := range bars {
+		day := now.AddDate(0, 0, i-days+1)
+		bar := views.DailyBar{Date: day.Format(time.DateOnly), Label: day.Format("Jan 2, 2006")}
+		if d, ok := byDate[bar.Date]; ok && d.TotalChecks > 0 {
+			bar.UptimePct, bar.HasData = d.UptimePct, true
 		}
+		bars[i] = bar
 	}
 	return bars
 }

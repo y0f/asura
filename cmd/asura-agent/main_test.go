@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,11 +18,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 var testLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+// runOnce polls once and returns when the resulting work is done.
+func runOnce(a *agent, ctx context.Context) {
+	ticks := make(chan time.Time)
+	close(ticks)
+	a.run(ctx, ticks)
+}
 
 // fakeAsura serves jobs and records posted results.
 type fakeAsura struct {
@@ -122,7 +128,7 @@ func TestAuthenticatedMonitorNotOfferedToAgents(t *testing.T) {
 
 	f, srv := newFakeAsura(t, jobs)
 	a := newAgent(srv.Client(), srv.URL, "tok", checker.DefaultRegistry(nil, true), testLogger)
-	a.runCycle(ctx)
+	runOnce(a, ctx)
 	if len(f.results) != 1 {
 		t.Fatalf("expected 1 posted result, got %d", len(f.results))
 	}
@@ -153,14 +159,14 @@ func TestAgentHonoursIntervalAndRunsConcurrently(t *testing.T) {
 	clock := time.Now()
 	a.now = func() time.Time { return clock }
 	for i := 0; i < 4; i++ {
-		a.runCycle(ctx)
+		runOnce(a, ctx)
 		clock = clock.Add(30 * time.Second)
 	}
 	if n := hits.Load(); n != 1 {
 		t.Fatalf("monitor with interval=3600 was checked %d times within 4 polls", n)
 	}
 	clock = clock.Add(time.Hour)
-	a.runCycle(ctx)
+	runOnce(a, ctx)
 	if n := hits.Load(); n != 2 {
 		t.Fatalf("monitor should be checked again after its interval, got %d checks", n)
 	}
@@ -172,7 +178,7 @@ func TestAgentHonoursIntervalAndRunsConcurrently(t *testing.T) {
 	}
 	f5, srv5 := newFakeAsura(t, five)
 	t0 := time.Now()
-	newAgent(srv5.Client(), srv5.URL, "tok", reg, testLogger).runCycle(ctx)
+	runOnce(newAgent(srv5.Client(), srv5.URL, "tok", reg, testLogger), ctx)
 	if cycle := time.Since(t0); cycle >= 5*300*time.Millisecond {
 		t.Fatalf("cycle took %v: jobs ran sequentially", cycle)
 	}
@@ -232,9 +238,6 @@ func TestAgentAllowPrivateFlag(t *testing.T) {
 }
 
 func TestAgentSignalCancelsCycle(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("needs POSIX SIGTERM delivery")
-	}
 	f, srv := newFakeAsura(t, []job{})
 	f.mu.Lock()
 	f.jobWait = 20 * time.Second // the cycle is in flight (fetching jobs) for 20s
@@ -296,7 +299,7 @@ func TestAgentPostsDNSRecordsAndCheckedAt(t *testing.T) {
 			reg := checker.NewRegistry()
 			reg.Register(tc.checker)
 			before := time.Now()
-			newAgent(srv.Client(), srv.URL, "tok", reg, testLogger).runCycle(context.Background())
+			runOnce(newAgent(srv.Client(), srv.URL, "tok", reg, testLogger), context.Background())
 			if len(posted) != 1 {
 				t.Fatalf("expected 1 posted result, got %d", len(posted))
 			}
@@ -337,17 +340,20 @@ func TestAgentRejectsJobsWithoutRevision(t *testing.T) {
 }
 
 func TestAgentReportsRejectedResults(t *testing.T) {
-	for _, acknowledgement := range []string{`{"accepted":0,"rejected":1}`, `{}`, `{"accepted":2}`, `{"accepted":-1}`, `invalid`, `{"accepted":1,"rejected":0}`} {
+	for _, acknowledgement := range []string{`{"accepted":0,"rejected":1}`, `{"accepted":0,"rejected":1,"failed":1,"failed_monitors":[7]}`, `{"accepted":1,"failed_monitors":[7]}`, `{}`, `{"accepted":2}`, `{"accepted":-1}`, `invalid`, `{"accepted":1,"rejected":0}`} {
 		t.Run(acknowledgement, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				io.Copy(io.Discard, r.Body)
 				w.Write([]byte(acknowledgement))
 			}))
 			defer srv.Close()
-			err := postResults(context.Background(), srv.Client(), srv.URL, "token", []result{{MonitorID: 1, ConfigRevision: 7, Status: "up"}})
-			wantOK := acknowledgement == `{"accepted":1,"rejected":0}`
-			if (err == nil) != wantOK {
-				t.Fatalf("acknowledgement %s: %v", acknowledgement, err)
+			rejected, failed, err := postResultBatch(context.Background(), srv.Client(), srv.URL, "token", []byte(`[{}]`), 1)
+			wantRejected, wantOK := map[string]int{`{"accepted":1,"rejected":0}`: 0, `{"accepted":0,"rejected":1}`: 1, `{"accepted":0,"rejected":1,"failed":1,"failed_monitors":[7]}`: 0}[acknowledgement]
+			if (err == nil) != wantOK || rejected != wantRejected {
+				t.Fatalf("acknowledgement %s: %d rejected, %v", acknowledgement, rejected, err)
+			}
+			if (len(failed) > 0) != (wantOK && strings.Contains(acknowledgement, "failed")) {
+				t.Fatalf("acknowledgement %s: failed %v", acknowledgement, failed)
 			}
 		})
 	}

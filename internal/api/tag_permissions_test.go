@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestTagWriteOnlyResponsesAndMutationErrors(t *testing.T) {
@@ -20,10 +20,11 @@ func TestTagWriteOnlyResponsesAndMutationErrors(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || w.Code != 201 || len(created) != 1 || created["id"] <= 0 {
 		t.Fatalf("write-only create disclosed tag: %d %s", w.Code, w.Body)
 	}
-	tag, err := env.store.GetTag(context.Background(), created["id"])
-	if err != nil {
-		t.Fatal(err)
+	tags, err := env.store.ListTags(context.Background())
+	if err != nil || len(tags) != 1 || tags[0].ID != created["id"] {
+		t.Fatalf("created tag not stored: %+v %v", tags, err)
 	}
+	tag := tags[0]
 	path := fmt.Sprintf("/api/v1/tags/%d", tag.ID)
 	body := `{"name":"renamed","color":"#005bbf","created_at":"2000-01-01T00:00:00Z"}`
 	w = env.do("PUT", path, body, writer)

@@ -9,16 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestSubscriptionRejectedQueueDoesNotClaimEmailSentOrBlockRetry(t *testing.T) {
 	env := newTestEnv(t, func(c *config.Config) { headless(c); c.Subscriptions.Enabled = true }, false, func(s storage.Store, c *config.Config) *notifier.SubscriberNotifier {
-		n := notifier.NewSubscriberNotifier(s, config.SMTPConfig{Host: "unused.example", From: "test@example.test"}, "", slog.New(slog.NewTextHandler(io.Discard, nil)), false)
-		n.Shutdown(context.Background())
-		return n
+		return notifier.NewSubscriberNotifier(s, config.SMTPConfig{}, "", slog.New(slog.NewTextHandler(io.Discard, nil)), false)
 	})
 	sp := env.createStatusPage(t, `{"slug":"rejected","title":"Rejected","enabled":true,"api_enabled":true}`)
 	for range 2 {

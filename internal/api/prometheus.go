@@ -11,7 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 const prometheusMaxBytes = 16 << 20
@@ -37,10 +38,10 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, maxBytes int, 
 		render.finish(summary)
 		if h.pipeline != nil {
 			b := &render.families[4]
-			b.header("asura_scheduler_jobs_dropped_total", "Total scheduler jobs dropped due to full channel.", "counter")
+			b.header("asura_scheduler_jobs_dropped_total", "Total scheduled check runs that never happened.", "counter")
 			fmt.Fprintf(b, "asura_scheduler_jobs_dropped_total %d\n", h.pipeline.DroppedJobs())
-			b.header("asura_notifications_dropped_total", "Total notification events dropped due to full channel.", "counter")
-			fmt.Fprintf(b, "asura_notifications_dropped_total %d\n", h.pipeline.DroppedNotifications())
+			b.header("asura_notifications_dropped_total", "Total notification deliveries given up on.", "counter")
+			fmt.Fprintf(b, "asura_notifications_dropped_total %d\n", h.app.Notifications.FailedDeliveries())
 		}
 		err = render.budget.err
 	}
@@ -53,7 +54,7 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, maxBytes int, 
 			status = http.StatusServiceUnavailable
 		}
 		h.logger.Error("metrics snapshot failed", "error", err)
-		writeError(w, status, "metrics unavailable")
+		httputil.WriteError(w, status, "metrics unavailable")
 		return
 	}
 	// All reads and encoding have succeeded. Never publish a partial healthy

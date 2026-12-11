@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 // Monitor and protocol settings are shared with probes without database code.
@@ -97,6 +97,9 @@ type AgentJob struct {
 	Interval       int             `json:"interval"`
 	Timeout        int             `json:"timeout"`
 	Settings       json.RawMessage `json:"settings,omitempty"`
+	// Assertions holds only status_code conditions, which replace the default
+	// rule for what counts as up. The server evaluates all others.
+	Assertions json.RawMessage `json:"assertions,omitempty"`
 }
 
 // Incident tracks a period of downtime or degradation.
@@ -123,7 +126,7 @@ type Incident struct {
 type IncidentEvent struct {
 	ID         int64     `json:"id"`
 	IncidentID int64     `json:"incident_id"`
-	Type       string    `json:"type"` // created, acknowledged, resolved, check_failed, check_recovered
+	Type       string    `json:"type"` // created, acknowledged, resolved, check_failed, check_recovered, severity_changed
 	Message    string    `json:"message"`
 	CreatedAt  time.Time `json:"created_at"`
 }
@@ -132,7 +135,7 @@ type IncidentEvent struct {
 type NotificationChannel struct {
 	ID        int64           `json:"id"`
 	Name      string          `json:"name"`
-	Type      string          `json:"type"` // webhook, email, telegram, discord, slack
+	Type      string          `json:"type"` // of a sender in package notifier
 	Enabled   bool            `json:"enabled"`
 	Settings  json.RawMessage `json:"settings"`
 	Events    []string        `json:"events"` // incident.created, incident.resolved, etc.
@@ -168,19 +171,18 @@ type ContentChange struct {
 
 // MonitorStatus holds the runtime state of a monitor.
 type MonitorStatus struct {
-	ObservationKind     string     `json:"observation_kind"`
-	MonitorID           int64      `json:"monitor_id"`
-	ConfigRevision      int64      `json:"-"`
-	Status              string     `json:"status"` // up, down, degraded, pending
-	LastCheckAt         *time.Time `json:"last_check_at,omitempty"`
-	ConsecFails         int        `json:"consec_fails"`
-	ConsecSuccesses     int        `json:"consec_successes"`
-	LastBodyHash        string     `json:"-"`
-	LastCertFingerprint string     `json:"-"`
-	ResponseTime        int64      `json:"response_time,omitempty"`
-	BaselineAvg         float64    `json:"baseline_avg,omitempty"`
-	BaselineStddev      float64    `json:"baseline_stddev,omitempty"`
-	BaselineUpdatedAt   *time.Time `json:"baseline_updated_at,omitempty"`
+	ObservationKind   string     `json:"observation_kind"`
+	MonitorID         int64      `json:"monitor_id"`
+	ConfigRevision    int64      `json:"-"`
+	Status            string     `json:"status"` // up, down, degraded, pending
+	LastCheckAt       *time.Time `json:"last_check_at,omitempty"`
+	ConsecFails       int        `json:"consec_fails"`
+	ConsecSuccesses   int        `json:"consec_successes"`
+	LastBodyHash      string     `json:"-"`
+	ResponseTime      int64      `json:"response_time,omitempty"`
+	BaselineAvg       float64    `json:"baseline_avg,omitempty"`
+	BaselineStddev    float64    `json:"baseline_stddev,omitempty"`
+	BaselineUpdatedAt *time.Time `json:"baseline_updated_at,omitempty"`
 }
 
 // Pagination contains parameters for list queries.

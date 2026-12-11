@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestMonitorPrivateFieldsReadAndRetainedRoundTrip(t *testing.T) {
@@ -183,6 +183,7 @@ func TestMonitorPrivateStepsReorderAndAmbiguity(t *testing.T) {
 	}
 	old.Settings = json.RawMessage(`{"steps":[{"name":"same","url":"https://example.test/private-one"},{"name":"same","url":"https://example.test/private-two"}]}`)
 	next = Monitor(old)
+	next.Settings = json.RawMessage(`{"steps":[{"name":"same","url":"https://example.test"}]}`)
 	if err := MergeMonitorEdit(next, old, nil, nil, false); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatal("colliding redacted step identities silently reused credentials")
 	}
@@ -265,6 +266,28 @@ func TestMonitorPrivateMergeRejectsMalformedStepIdentityAndHeaders(t *testing.T)
 		next := *old
 		if err := MergeMonitorEdit(&next, old, nil, nil, false); err == nil || strings.Contains(err.Error(), "private-") {
 			t.Fatal("malformed identity/header ambiguity did not fail closed")
+		}
+	}
+}
+
+func TestUnchangedStepsThatLookAlikeKeepTheirPlace(t *testing.T) {
+	const saved = `{"steps":[{"method":"GET","url":"https://example.test/a?key=one","headers":{"X-Key":"private-one"}},{"method":"GET","url":"https://example.test/a?key=two","headers":{"X-Key":"private-two"}}]}`
+	old := &storage.Monitor{Type: "http_multi", Target: "https://example.test", Settings: json.RawMessage(saved)}
+	next := Monitor(old)
+	if err := MergeMonitorEdit(next, old, nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	var got, want storage.MultiStepHTTPSettings
+	if json.Unmarshal(next.Settings, &got) != nil || json.Unmarshal([]byte(saved), &want) != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %s", next.Settings)
+	}
+	for name, settings := range map[string]string{
+		"another address": `{"steps":[{"method":"GET","url":"https://other.test","headers":{"X-Key":""}},{"method":"GET","url":"https://example.test","headers":{"X-Key":""}}]}`,
+		"another method":  `{"steps":[{"method":"POST","url":"https://example.test","headers":{"X-Key":""}},{"method":"GET","url":"https://example.test","headers":{"X-Key":""}}]}`,
+	} {
+		next = &storage.Monitor{Type: old.Type, Target: old.Target, Settings: json.RawMessage(settings)}
+		if err := MergeMonitorEdit(next, old, nil, nil, false); err == nil {
+			t.Errorf("%s reused the saved credentials: %s", name, next.Settings)
 		}
 	}
 }

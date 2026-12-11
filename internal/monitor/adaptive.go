@@ -20,7 +20,7 @@ func computeAdaptiveInterval(baseInterval time.Duration, consecSuccesses int, co
 	switch {
 	case consecSuccesses >= stableThreshold:
 		// Stable: gradually slow down, capped at 2x base
-		multiplier = multiplier * slowdownStep
+		multiplier *= slowdownStep
 		if multiplier > maxSlowdown {
 			multiplier = maxSlowdown
 		}

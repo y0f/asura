@@ -78,9 +78,6 @@ func TestRequestLogPrivacyCleanupPreservesAccounting(t *testing.T) {
 	for range 3 {
 		legacyRequestLog(t, s, "/monitors", "https://example.test/monitors")
 	}
-	if err := s.RollupRequestLogs(ctx, "2026-11-08"); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.FinalizeRequestLogPrivacy(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -90,10 +87,6 @@ func TestRequestLogPrivacyCleanupPreservesAccounting(t *testing.T) {
 	}
 	if stats.TotalRequests != 263 || stats.UniqueVisitors != 1 || stats.AvgLatencyMs != 7 || len(stats.TopPaths) != 2 || stats.TopPaths[0] != (PathCount{Path: "/asura/api/v1/heartbeat/[redacted]", Count: 260}) || len(stats.TopReferers) != 2 || stats.TopReferers[0] != (PathCount{Path: "https://example.test/status/unsubscribe", Count: 260}) {
 		t.Fatalf("cleanup lost or misgrouped request accounting: %+v", stats)
-	}
-	var rollupCount int64
-	if err := s.readDB.QueryRow("SELECT SUM(requests) FROM request_log_rollups").Scan(&rollupCount); err != nil || rollupCount != 263 {
-		t.Fatalf("cleanup changed rollups: count=%d err=%v", rollupCount, err)
 	}
 	if err := s.FinalizeRequestLogPrivacy(ctx); err != nil {
 		t.Fatal(err)

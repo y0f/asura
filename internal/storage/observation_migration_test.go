@@ -13,7 +13,7 @@ import (
 
 // Preserve real table constraints and whichever earlier columns the requested
 // legacy fixture still has, while removing only the v41 provenance additions.
-func downgradeObservationKinds(t *testing.T, s *SQLiteStore) {
+func downgradeObservationKinds(t *testing.T, s *SQLStore) {
 	t.Helper()
 	for _, table := range []string{"check_result_hourly", "check_result_daily"} {
 		var ddl string

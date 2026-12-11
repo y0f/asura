@@ -8,21 +8,7 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) IsMonitorOnStatusPage(ctx context.Context, monitorID int64) (bool, error) {
-	var exists int
-	err := s.readDB.QueryRowContext(ctx,
-		`SELECT EXISTS(
-			SELECT 1 FROM status_page_monitors spm
-			JOIN status_pages sp ON sp.id = spm.page_id
-			WHERE spm.monitor_id = ? AND sp.enabled = 1 AND sp.password_hash = ''
-		)`, monitorID).Scan(&exists)
-	if err != nil {
-		return false, fmt.Errorf("is monitor on status page: %w", err)
-	}
-	return exists == 1, nil
-}
-
-func (s *SQLiteStore) GetDailyUptime(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) ([]*DailyUptime, error) {
+func (s *SQLStore) GetDailyUptime(ctx context.Context, monitorID int64, from, to time.Time, access ...MonitorAccess) ([]*DailyUptime, error) {
 	if !from.Before(to) {
 		return []*DailyUptime{}, nil
 	}
@@ -135,9 +121,7 @@ func dailyUptimeQuery(ctx context.Context, reader monitorReadQuery, monitorID in
 	return results, nil
 }
 
-// --- Status Pages ---
-
-func (s *SQLiteStore) CreateStatusPage(ctx context.Context, sp *StatusPage) error {
+func (s *SQLStore) CreateStatusPage(ctx context.Context, sp *StatusPage) error {
 	return saveStatusPage(ctx, s.writeDB, sp, true)
 }
 
@@ -161,7 +145,7 @@ func scanStatusPage(sp *StatusPage, row interface {
 const statusPageColumns = `id, slug, title, description, custom_css, show_incidents, enabled, api_enabled, sort_order,
 	logo_url, favicon_url, custom_header_html, password_hash, analytics_script, created_at, updated_at`
 
-func (s *SQLiteStore) GetStatusPage(ctx context.Context, id int64) (*StatusPage, error) {
+func (s *SQLStore) GetStatusPage(ctx context.Context, id int64) (*StatusPage, error) {
 	var sp StatusPage
 	row := s.readDB.QueryRowContext(ctx,
 		`SELECT `+statusPageColumns+` FROM status_pages WHERE id=?`, id)
@@ -171,7 +155,7 @@ func (s *SQLiteStore) GetStatusPage(ctx context.Context, id int64) (*StatusPage,
 	return &sp, nil
 }
 
-func (s *SQLiteStore) GetStatusPageBySlug(ctx context.Context, slug string) (*StatusPage, error) {
+func (s *SQLStore) GetStatusPageBySlug(ctx context.Context, slug string) (*StatusPage, error) {
 	var sp StatusPage
 	row := s.readDB.QueryRowContext(ctx,
 		`SELECT `+statusPageColumns+` FROM status_pages WHERE slug=?`, slug)
@@ -181,7 +165,7 @@ func (s *SQLiteStore) GetStatusPageBySlug(ctx context.Context, slug string) (*St
 	return &sp, nil
 }
 
-func (s *SQLiteStore) ListStatusPages(ctx context.Context) ([]*StatusPage, error) {
+func (s *SQLStore) ListStatusPages(ctx context.Context) ([]*StatusPage, error) {
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT sp.id, sp.slug, sp.title, sp.description, sp.custom_css, sp.show_incidents,
 		        sp.enabled, sp.api_enabled, sp.sort_order,
@@ -219,11 +203,11 @@ func (s *SQLiteStore) ListStatusPages(ctx context.Context) ([]*StatusPage, error
 	return pages, nil
 }
 
-func (s *SQLiteStore) UpdateStatusPage(ctx context.Context, sp *StatusPage) error {
+func (s *SQLStore) UpdateStatusPage(ctx context.Context, sp *StatusPage) error {
 	return saveStatusPage(ctx, s.writeDB, sp, false)
 }
 
-func (s *SQLiteStore) DeleteStatusPage(ctx context.Context, id int64) error {
+func (s *SQLStore) DeleteStatusPage(ctx context.Context, id int64) error {
 	result, err := s.writeDB.ExecContext(ctx, "DELETE FROM status_pages WHERE id=?", id)
 	if err != nil {
 		return err
@@ -235,7 +219,7 @@ func (s *SQLiteStore) DeleteStatusPage(ctx context.Context, id int64) error {
 	return err
 }
 
-func (s *SQLiteStore) SetStatusPageMonitors(ctx context.Context, pageID int64, monitors []StatusPageMonitor) error {
+func (s *SQLStore) SetStatusPageMonitors(ctx context.Context, pageID int64, monitors []StatusPageMonitor) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("set status page monitors begin: %w", err)
@@ -246,23 +230,17 @@ func (s *SQLiteStore) SetStatusPageMonitors(ctx context.Context, pageID int64, m
 		return err
 	}
 
-	if len(monitors) > 0 {
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO status_page_monitors (page_id, monitor_id, sort_order, group_name) VALUES (?, ?, ?, ?)`)
-		if err != nil {
+	for _, m := range monitors {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO status_page_monitors (page_id, monitor_id, sort_order, group_name) VALUES (?, ?, ?, ?)`,
+			pageID, m.MonitorID, m.SortOrder, m.GroupName); err != nil {
 			return err
-		}
-		defer stmt.Close()
-		for _, m := range monitors {
-			if _, err := stmt.ExecContext(ctx, pageID, m.MonitorID, m.SortOrder, m.GroupName); err != nil {
-				return err
-			}
 		}
 	}
 
 	return tx.Commit()
 }
 
-func (s *SQLiteStore) ListStatusPageMonitors(ctx context.Context, pageID int64, access ...MonitorAccess) ([]StatusPageMonitor, error) {
+func (s *SQLStore) ListStatusPageMonitors(ctx context.Context, pageID int64, access ...MonitorAccess) ([]StatusPageMonitor, error) {
 	clause, args := monitorAccessSQL("m", access)
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT spm.page_id, spm.monitor_id, spm.sort_order, spm.group_name FROM status_page_monitors spm JOIN monitors m ON m.id=spm.monitor_id WHERE spm.page_id=?`+clause+` ORDER BY spm.sort_order, spm.monitor_id`, append([]any{pageID}, args...)...)
@@ -286,12 +264,6 @@ func (s *SQLiteStore) ListStatusPageMonitors(ctx context.Context, pageID int64, 
 		result = []StatusPageMonitor{}
 	}
 	return result, nil
-}
-
-// ListStatusPageMonitorsWithStatus returns only public display fields. Targets,
-// settings, credentials and assertions are never loaded or decrypted here.
-func (s *SQLiteStore) ListStatusPageMonitorsWithStatus(ctx context.Context, pageID int64) ([]*Monitor, []StatusPageMonitor, error) {
-	return statusPageMonitorsQuery(ctx, s.readDB, s.readDB.dialect, pageID)
 }
 
 func statusPageMonitorsQuery(ctx context.Context, reader monitorReadQuery, dialect sqlDialect, pageID int64) ([]*Monitor, []StatusPageMonitor, error) {
@@ -321,7 +293,7 @@ func statusPageMonitorsQuery(ctx context.Context, reader monitorReadQuery, diale
 	return monitors, members, nil
 }
 
-func (s *SQLiteStore) UpgradeStatusPagePasswordHash(ctx context.Context, id int64, oldHash, newHash string) (bool, error) {
+func (s *SQLStore) UpgradeStatusPagePasswordHash(ctx context.Context, id int64, oldHash, newHash string) (bool, error) {
 	if oldHash == "" || newHash == "" {
 		return false, nil
 	}

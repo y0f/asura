@@ -138,7 +138,7 @@ func TestPostgresUnprivilegedOwnerAndMaintenance(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	s := store.(*SQLStore)
+	s := store
 	var privileged bool
 	if err := s.readDB.QueryRow("SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication FROM pg_roles WHERE rolname=current_user").Scan(&privileged); err != nil || privileged {
 		t.Fatalf("fixture unexpectedly privileged: %v", err)

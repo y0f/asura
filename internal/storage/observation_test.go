@@ -110,7 +110,7 @@ func testObservationTypeTransitionsNeverReclassifyHistory(t *testing.T, s *SQLSt
 		now := time.Now()
 		result := &CheckResult{MonitorID: m.ID, Status: "up", ObservationKind: ObservationManual}
 		status := &MonitorStatus{MonitorID: m.ID, Status: "up", LastCheckAt: &now, ObservationKind: ObservationHeartbeat}
-		if err := s.RecordMonitorCheck(ctx, m, result, status); err != nil {
+		if err := s.RecordMonitorCheck(ctx, m, result, status, nil); err != nil {
 			t.Fatal(err)
 		}
 		if result.ObservationKind != ObservationProbe || status.ObservationKind != ObservationProbe {
@@ -130,14 +130,14 @@ func testObservationTypeTransitionsNeverReclassifyHistory(t *testing.T, s *SQLSt
 		t.Fatalf("history reclassified after type changes: %v", kinds)
 	}
 	from, to := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
-	total, up, down, _, err := s.GetCheckCounts(ctx, m.ID, from, to)
-	if err != nil || total != 2 || up != 2 || down != 0 {
-		t.Fatalf("state transitions became check samples: %d/%d/%d %v", total, up, down, err)
+	metrics, err := s.GetMonitorMetricsSnapshot(ctx, m.ID, from, to)
+	if err != nil || metrics.Total != 2 || metrics.Up != 2 || metrics.Down != 0 {
+		t.Fatalf("state transitions became check samples: %+v %v", metrics, err)
 	}
 	// An out-of-order agent observation can use the history-only writer, but
 	// its submitted kind still cannot classify the evidence or apply state.
 	result := &CheckResult{MonitorID: m.ID, Status: "down", ObservationKind: ObservationHeartbeat}
-	if err := s.RecordMonitorCheck(ctx, m, result, nil); err != nil || result.ObservationKind != ObservationProbe {
+	if err := s.RecordMonitorCheck(ctx, m, result, nil, nil); err != nil || result.ObservationKind != ObservationProbe {
 		t.Fatalf("history-only provenance was caller controlled: %+v %v", result, err)
 	}
 	status, err := s.GetMonitorStatus(ctx, m.ID)

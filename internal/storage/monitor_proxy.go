@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 var ErrInvalidMonitorProxy = errors.New("the proxy protocol is incompatible with the monitor configuration; DNS proxies require an explicit DNS server")
@@ -32,7 +32,7 @@ func checkMonitorProxy(ctx context.Context, tx *sqlTransaction, m *Monitor) erro
 
 // Proxy owners need not be able to read the assigned monitors. Return only a
 // generic compatibility error, without their IDs, names or settings.
-func (s *SQLiteStore) checkProxyMonitors(ctx context.Context, tx *sqlTransaction, id int64, protocol string) error {
+func (s *SQLStore) checkProxyMonitors(ctx context.Context, tx *sqlTransaction, id int64, protocol string) error {
 	rows, err := tx.QueryContext(ctx, "SELECT type, settings FROM monitors WHERE proxy_id=?", id)
 	if err != nil {
 		return err

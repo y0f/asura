@@ -1,0 +1,2064 @@
+openapi: 3.1.0
+info:
+  title: Asura API
+  version: "1.0"
+  summary: Manage monitors, incidents, alerts and status pages over HTTP.
+  description: >-
+    Everything the web interface manages is available over this API: monitors and their history,
+    incidents, notification channels, escalation, maintenance, status pages and reports.
+    Requests and responses are JSON, and every key is limited to the permissions you grant it.
+  license: {name: MIT, identifier: MIT}
+servers:
+  - url: "{origin}"
+    description: Your Asura server, including its base path when one is configured.
+    variables:
+      origin: {default: "https://asura.example.com"}
+security: [{ApiKey: []}]
+
+x-responses:
+  public: &public
+    "429": {$ref: "#/components/responses/RateLimited"}
+    "500": {$ref: "#/components/responses/InternalError"}
+  auth: &auth
+    <<: *public
+    "401": {$ref: "#/components/responses/Unauthorized"}
+    "403": {$ref: "#/components/responses/Forbidden"}
+  query: &query
+    <<: *auth
+    "400": {$ref: "#/components/responses/InvalidRequest"}
+  object: &object
+    <<: *query
+    "404": {$ref: "#/components/responses/NotFound"}
+  conflict: &conflict
+    <<: *object
+    "409": {$ref: "#/components/responses/Conflict"}
+  deleted: &deleted
+    description: The object was deleted.
+    content: {application/json: {schema: {$ref: "#/components/schemas/Action"}, example: {status: deleted}}}
+
+tags:
+  - name: monitors
+    x-displayName: Monitors
+    description: What Asura checks, how often, and what happened. A key sees only the monitors its role bindings cover.
+  - name: incidents
+    x-displayName: Incidents
+    description: Periods of downtime or degradation. Asura opens and resolves them; people acknowledge, reprioritise and close them.
+  - name: notifications
+    x-displayName: Notifications
+    description: Channels that deliver alerts, and the record of what was delivered.
+  - name: escalation-policies
+    x-displayName: Escalation policies
+    description: Timed chains of channels to alert while an incident stays unacknowledged.
+  - name: on-call-rotations
+    x-displayName: On-call rotations
+    description: Rotating contact schedules. They report who is on call; they do not route alerts by themselves.
+  - name: maintenance-windows
+    x-displayName: Maintenance windows
+    description: Planned work. Checks keep running while incident announcements are held back.
+  - name: monitor-groups
+    x-displayName: Monitor groups
+    description: Named sets of monitors. Role bindings can grant access by group.
+  - name: tags
+    x-displayName: Tags
+    description: Coloured labels with an optional value per monitor.
+  - name: proxies
+    x-displayName: Proxies
+    description: HTTP and SOCKS5 proxies that checks can be routed through.
+  - name: status-pages
+    x-displayName: Status pages
+    description: Public pages that publish the health of selected monitors.
+  - name: subscribers
+    x-displayName: Subscribers
+    description: People and webhooks that receive a status page's incident updates.
+  - name: sla-reports
+    x-displayName: SLA reports
+    description: Uptime against target, and how much error budget is left.
+  - name: agents
+    x-displayName: Probe agents
+    description: Enrol remote probes that run checks from other locations.
+  - name: agent-protocol
+    x-displayName: Agent protocol
+    description: Used by the `asura-agent` binary. Authenticated with the agent's own token, not an API key.
+  - name: status-badges
+    x-displayName: Status badges
+    description: SVG badges for READMEs and dashboards. Available for monitors on an enabled status page without a password.
+  - name: heartbeat
+    x-displayName: Heartbeat pings
+    description: The URL your cron job or worker calls to say it is alive.
+  - name: overview
+    x-displayName: Overview and events
+    description: Server health, totals and the live event stream.
+  - name: logs
+    x-displayName: Request and audit logs
+    description: Who called the server, and who changed what.
+  - name: administration
+    x-displayName: Administration
+    description: Configuration transfer, database maintenance and Prometheus metrics.
+
+paths:
+  /api/v1/monitors:
+    get:
+      operationId: listMonitors
+      tags: [monitors]
+      summary: List monitors
+      description: Returns the monitors this key can read, with their current state. Filters combine, and are applied before totals are counted.
+      x-permissions: [monitors.read]
+      parameters:
+        - {name: q, in: query, description: "Start of the monitor name. Targets and settings are never searched.", schema: {type: string, maxLength: 255}, example: api}
+        - {name: type, in: query, description: Monitor type., schema: {$ref: "#/components/schemas/MonitorType"}}
+        - {name: status, in: query, description: Current state., schema: {type: string, enum: [up, down, degraded, paused, pending]}}
+        - {name: group, in: query, description: Monitor group id., schema: {$ref: "#/components/schemas/ID"}}
+        - {name: tag, in: query, description: Tag id., schema: {$ref: "#/components/schemas/ID"}}
+        - {name: sort, in: query, description: Sort order., schema: {type: string, enum: [name, status, last_check, response_time]}}
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        <<: *query
+        "200": {description: One page of monitors., content: {application/json: {schema: {$ref: "#/components/schemas/MonitorList"}}}}
+    post:
+      operationId: createMonitor
+      tags: [monitors]
+      summary: Create a monitor
+      description: |
+        Starts checking right away unless `enabled` is `false`. Omitted `interval`, `timeout` and thresholds come from the server's configuration.
+
+        A `heartbeat` monitor returns its ping token here and never again.
+      x-permissions: [monitors.create]
+      x-notes:
+        - "Assigning a channel, proxy, tag, agent or escalation policy also needs `monitors.assign` and read access to that object. A group needs read access to it and `monitors.create` in it."
+        - "`command` and `docker` monitors run on the server host, so only a super administrator can create them."
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MonitorCreate"}, examples: {
+        HTTP: {value: {name: Checkout API, type: http, target: "https://shop.example.com/health", interval: 60, timeout: 10, settings: {method: GET, expected_status: 200}}},
+        Heartbeat: {value: {name: Nightly backup, type: heartbeat, interval: 86400, settings: {grace: 900}}}}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created monitor., content: {application/json: {schema: {oneOf: [{$ref: "#/components/schemas/Monitor"}, {$ref: "#/components/schemas/HeartbeatMonitor"}]}}}}
+
+  /api/v1/monitors/{id}:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    get:
+      operationId: getMonitor
+      tags: [monitors]
+      summary: Get a monitor
+      description: Returns the configuration, assignments and current state of one monitor. Saved credentials are never included.
+      x-permissions: [monitors.read]
+      responses:
+        <<: *object
+        "200": {description: The monitor. A heartbeat monitor is wrapped together with its ping state., content: {application/json: {schema: {oneOf: [{$ref: "#/components/schemas/Monitor"}, {$ref: "#/components/schemas/HeartbeatMonitor"}]}}}}
+    put:
+      operationId: updateMonitor
+      tags: [monitors]
+      summary: Update a monitor
+      description: Replaces the monitor's configuration. Send the complete configuration; only the fields listed below may be left out.
+      x-permissions: [monitors.update]
+      x-notes:
+        - "Leaving out `group_id`, `proxy_id`, `escalation_policy_id`, `notification_channel_ids`, `monitor_tags`, `agent_ids` or `enabled` keeps the current value. An empty list or `null` clears an assignment."
+        - "Leaving out `target`, `settings` or `assertions` also keeps the current value, unless `type` changes. To remove every assertion, send `\"clear_secrets\": [\"assertions\"]`."
+        - "A blank credential keeps the saved one. Name it in `clear_secrets` to remove it. See [Stored credentials](api-guide.html#stored-credentials)."
+        - "For a heartbeat monitor, send the inner `monitor` object, not the wrapper `GET` returns."
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MonitorUpdate"}, example: {name: Checkout API, type: http, target: "https://shop.example.com/health", interval: 30, timeout: 10, failure_threshold: 3, success_threshold: 1, sla_target: 99.9, settings: {method: GET, expected_status: 200}}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated monitor., content: {application/json: {schema: {$ref: "#/components/schemas/Monitor"}}}}
+    delete:
+      operationId: deleteMonitor
+      tags: [monitors]
+      summary: Delete a monitor
+      description: Deletes the monitor with its check history and incidents, and any maintenance window that covers only this monitor. This cannot be undone.
+      x-permissions: [monitors.delete]
+      responses: {<<: *object, "200": *deleted}
+
+  /api/v1/monitors/{id}/pause:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    post:
+      operationId: pauseMonitor
+      tags: [monitors]
+      summary: Pause a monitor
+      description: Stops checking until the monitor is resumed. History is kept.
+      x-permissions: [monitors.pause]
+      responses:
+        <<: *object
+        "200": {description: The monitor is paused., content: {application/json: {schema: {$ref: "#/components/schemas/Action"}, example: {status: paused}}}}
+  /api/v1/monitors/{id}/resume:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    post:
+      operationId: resumeMonitor
+      tags: [monitors]
+      summary: Resume a monitor
+      description: Starts checking a paused monitor again.
+      x-permissions: [monitors.resume]
+      responses:
+        <<: *object
+        "200": {description: The monitor is running., content: {application/json: {schema: {$ref: "#/components/schemas/Action"}, example: {status: resumed}}}}
+  /api/v1/monitors/{id}/clone:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    post:
+      operationId: cloneMonitor
+      tags: [monitors]
+      summary: Clone a monitor
+      description: Copies the monitor and its assignments under the name `<name> (copy)`. The copy starts paused.
+      x-permissions: [monitors.read, monitors.clone]
+      x-notes: ["Copied assignments need the same permissions as assigning them by hand."]
+      responses:
+        <<: *object
+        "201": {description: The copy., content: {application/json: {schema: {oneOf: [{$ref: "#/components/schemas/Monitor"}, {$ref: "#/components/schemas/HeartbeatMonitor"}]}}}}
+  /api/v1/monitors/{id}/status:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    post:
+      operationId: setMonitorStatus
+      tags: [monitors]
+      summary: Set a manual monitor's status
+      description: Records the status you report. `down` and `degraded` open or update an incident; `up` resolves it. Works on `manual` monitors only.
+      x-permissions: [monitors.status]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ManualStatus"}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The status now in effect., content: {application/json: {schema: {$ref: "#/components/schemas/Action"}, example: {status: down}}}}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /api/v1/monitors/bulk:
+    post:
+      operationId: bulkMonitors
+      tags: [monitors]
+      summary: Change many monitors at once
+      description: Applies one action to up to 500 monitors. If the key may not change one of them, the request fails and none are changed.
+      x-permissions: []
+      x-notes: ["The permission depends on the action: `monitors.pause`, `monitors.resume`, `monitors.delete`, or `monitors.update` with `monitors.assign` and `groups.read` for `set_group`."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/BulkRequest"}, examples: {
+        Pause: {value: {action: pause, ids: [1, 2, 3]}}, Ungroup: {value: {action: set_group, ids: [4, 5], group_id: null}}}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: What was done., content: {application/json: {schema: {$ref: "#/components/schemas/BulkResult"}}}}
+  /api/v1/monitors/{id}/checks:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    get:
+      operationId: listChecks
+      tags: [monitors]
+      summary: List check results
+      description: Newest first. Heartbeat pings change state without adding a row.
+      x-permissions: [monitors.read]
+      x-notes:
+        - "`message`, `headers`, `body`, `body_hash`, `cert_fingerprint` and `dns_records` also need `diagnostics.read` on the monitor."
+        - "`observation_kind` is assigned by the server. Only `probe` rows hold measured latency."
+      parameters: [{$ref: "#/components/parameters/Page"}, {$ref: "#/components/parameters/PerPage"}]
+      responses:
+        <<: *object
+        "200": {description: One page of check results., content: {application/json: {schema: {$ref: "#/components/schemas/CheckResultList"}}}}
+  /api/v1/monitors/{id}/changes:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    get:
+      operationId: listChanges
+      tags: [monitors]
+      summary: List content changes
+      description: Response changes recorded while `track_changes` is on, newest first.
+      x-permissions: [monitors.read]
+      x-notes: ["Hashes and the diff are empty without `diagnostics.read` on the monitor."]
+      parameters: [{$ref: "#/components/parameters/Page"}, {$ref: "#/components/parameters/PerPage"}]
+      responses:
+        <<: *object
+        "200": {description: One page of changes., content: {application/json: {schema: {$ref: "#/components/schemas/ContentChangeList"}}}}
+  /api/v1/monitors/{id}/metrics:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    get:
+      operationId: getMonitorMetrics
+      tags: [monitors]
+      summary: Get uptime and latency
+      description: Uptime, check counts and response-time percentiles over a period. Manual and heartbeat monitors have no samples, so their values are `null`.
+      x-permissions: [monitors.read]
+      parameters:
+        - {name: from, in: query, description: Start of the period. Defaults to 24 hours ago., schema: {type: string, format: date-time}}
+        - {name: to, in: query, description: End of the period. Defaults to now., schema: {type: string, format: date-time}}
+      responses:
+        <<: *object
+        "200": {description: The measurements., content: {application/json: {schema: {$ref: "#/components/schemas/MonitorMetrics"}}}}
+  /api/v1/monitors/{id}/chart:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    get:
+      operationId: getMonitorChart
+      tags: [monitors]
+      summary: Get response-time series
+      description: At most 500 points, ready to plot.
+      x-permissions: [monitors.read]
+      parameters: [{name: range, in: query, description: Period to cover., schema: {type: string, enum: [1h, 6h, 24h, 7d, 30d], default: 24h}}]
+      responses:
+        <<: *object
+        "200": {description: The series., content: {application/json: {schema: {$ref: "#/components/schemas/Chart"}}}}
+  /api/v1/monitors/{id}/sla:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}]
+    get:
+      operationId: getMonitorSLA
+      tags: [sla-reports]
+      summary: Get a monitor's SLA status
+      description: This month's uptime and error budget. The monitor needs an `sla_target`; manual and heartbeat monitors have none.
+      x-permissions: [sla.read]
+      responses:
+        <<: *object
+        "200": {description: The SLA status., content: {application/json: {schema: {$ref: "#/components/schemas/MonitorSLA"}}}}
+  /api/v1/reports/sla:
+    get:
+      operationId: getSLAReport
+      tags: [sla-reports]
+      summary: Get the monthly SLA report
+      description: Every monitor with a target that this key can read. `monitor_name` is empty without `monitors.read`.
+      x-permissions: [sla.read]
+      parameters: [{$ref: "#/components/parameters/Period"}]
+      responses:
+        <<: *query
+        "200": {description: The report., content: {application/json: {schema: {$ref: "#/components/schemas/SLAReport"}}}}
+  /api/v1/reports/sla/export:
+    get:
+      operationId: exportSLAReport
+      tags: [sla-reports]
+      summary: Download the monthly SLA report
+      description: The same entries as a file named `sla-report-YYYY-MM.json`.
+      x-permissions: [sla.read]
+      parameters: [{$ref: "#/components/parameters/Period"}]
+      responses:
+        <<: *query
+        "200": {description: The file., content: {application/json: {schema: {$ref: "#/components/schemas/SLAExport"}}}}
+
+  /api/v1/incidents:
+    get:
+      operationId: listIncidents
+      tags: [incidents]
+      summary: List incidents
+      description: Newest first, limited to monitors the key covers.
+      x-permissions: [incidents.read]
+      x-notes: ["`cause` is a fixed summary without `diagnostics.read` on the monitor."]
+      parameters:
+        - {name: monitor_id, in: query, description: Only this monitor., schema: {$ref: "#/components/schemas/ID"}}
+        - {name: status, in: query, description: Only incidents in this state., schema: {$ref: "#/components/schemas/IncidentStatus"}}
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        <<: *query
+        "200": {description: One page of incidents., content: {application/json: {schema: {$ref: "#/components/schemas/IncidentList"}}}}
+  /api/v1/incidents/{id}:
+    parameters: [{$ref: "#/components/parameters/IncidentID"}]
+    get:
+      operationId: getIncident
+      tags: [incidents]
+      summary: Get an incident
+      description: The incident and its timeline.
+      x-permissions: [incidents.read]
+      responses:
+        <<: *object
+        "200": {description: The incident., content: {application/json: {schema: {$ref: "#/components/schemas/IncidentDetail"}}}}
+    delete:
+      operationId: deleteIncident
+      tags: [incidents]
+      summary: Delete an incident
+      description: Removes the incident and its timeline. This cannot be undone.
+      x-permissions: [incidents.delete]
+      responses:
+        <<: *object
+        "204": {description: Deleted. The body is empty.}
+  /api/v1/incidents/{id}/ack:
+    parameters: [{$ref: "#/components/parameters/IncidentID"}]
+    post:
+      operationId: acknowledgeIncident
+      tags: [incidents]
+      summary: Acknowledge an incident
+      description: Tells the team someone is on it. Reminders and escalation stop.
+      x-permissions: [incidents.acknowledge]
+      responses:
+        <<: *conflict
+        "200": {description: The incident., content: {application/json: {schema: {$ref: "#/components/schemas/Incident"}}}}
+  /api/v1/incidents/{id}/resolve:
+    parameters: [{$ref: "#/components/parameters/IncidentID"}]
+    post:
+      operationId: resolveIncident
+      tags: [incidents]
+      summary: Resolve an incident
+      description: Closes the incident now. If the monitor is still failing, the next failed checks open a new one.
+      x-permissions: [incidents.resolve]
+      responses:
+        <<: *conflict
+        "200": {description: The incident., content: {application/json: {schema: {$ref: "#/components/schemas/Incident"}}}}
+  /api/v1/incidents/{id}/severity:
+    parameters: [{$ref: "#/components/parameters/IncidentID"}]
+    post:
+      operationId: setIncidentSeverity
+      tags: [incidents]
+      summary: Change an incident's severity
+      description: Overrides the severity Asura assigned.
+      x-permissions: [incidents.severity]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SeverityChange"}}}}
+      responses:
+        <<: *conflict
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The incident., content: {application/json: {schema: {$ref: "#/components/schemas/Incident"}}}}
+
+  /api/v1/notifications:
+    get:
+      operationId: listNotificationChannels
+      tags: [notifications]
+      summary: List channels
+      description: Passwords, tokens and webhook URLs are left out.
+      x-permissions: [notifications.read]
+      responses:
+        <<: *auth
+        "200": {description: All channels., content: {application/json: {schema: {$ref: "#/components/schemas/ChannelList"}}}}
+    post:
+      operationId: createNotificationChannel
+      tags: [notifications]
+      summary: Create a channel
+      description: Adds a place to send alerts. Each type's `settings` are listed in the [notification guide](notifications.html).
+      x-permissions: [notifications.create]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ChannelInput"}, examples: {
+        Slack: {value: {name: Ops, type: slack, settings: {webhook_url: "https://hooks.slack.com/services/T000/B000/XXXX"}, events: [incident.created, incident.resolved]}},
+        Webhook: {value: {name: Automation, type: webhook, settings: {url: "https://example.com/hook", secret: hmac-secret}}}}}}}
+      responses:
+        <<: *query
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created channel., content: {application/json: {schema: {$ref: "#/components/schemas/Channel"}}}}
+  /api/v1/notifications/{id}:
+    parameters: [{$ref: "#/components/parameters/ChannelID"}]
+    put:
+      operationId: updateNotificationChannel
+      tags: [notifications]
+      summary: Update a channel
+      description: Changes the fields you send and keeps the rest.
+      x-permissions: [notifications.update]
+      x-notes: ["Pointing a saved credential at a different server, account or recipient requires entering it again, or clearing it."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ChannelInput"}, example: {name: Ops primary, enabled: true}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated channel., content: {application/json: {schema: {$ref: "#/components/schemas/Channel"}}}}
+    delete:
+      operationId: deleteNotificationChannel
+      tags: [notifications]
+      summary: Delete a channel
+      description: Removes the channel, also from escalation steps and rotations. Pending deliveries to it are dropped.
+      x-permissions: [notifications.delete]
+      x-notes: ["The only channel of an escalation step or rotation cannot be deleted. Give that another channel first."]
+      responses: {<<: *conflict, "200": *deleted}
+  /api/v1/notifications/{id}/test:
+    parameters: [{$ref: "#/components/parameters/ChannelID"}]
+    post:
+      operationId: testNotificationChannel
+      tags: [notifications]
+      summary: Send a test alert
+      description: Sends once, right now, and reports whether the provider accepted it.
+      x-permissions: [notifications.test]
+      responses:
+        <<: *object
+        "200": {description: Delivered., content: {application/json: {schema: {$ref: "#/components/schemas/Action"}, example: {status: sent}}}}
+        "502": {$ref: "#/components/responses/DeliveryFailed"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /api/v1/notifications/history:
+    get:
+      operationId: listNotificationHistory
+      tags: [notifications]
+      summary: List deliveries
+      description: The final outcome of each delivery, newest first.
+      x-permissions: [notification_history.read]
+      parameters:
+        - {name: channel_id, in: query, description: Only this channel., schema: {$ref: "#/components/schemas/ID"}}
+        - {name: status, in: query, description: Only this outcome., schema: {type: string, enum: [sent, failed]}}
+        - {name: event_type, in: query, description: Only this event., schema: {$ref: "#/components/schemas/EventType"}}
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        <<: *query
+        "200": {description: One page of deliveries., content: {application/json: {schema: {$ref: "#/components/schemas/DeliveryList"}}}}
+
+  /api/v1/escalation-policies:
+    get:
+      operationId: listEscalationPolicies
+      tags: [escalation-policies]
+      summary: List policies
+      x-permissions: [escalation_policies.read]
+      responses:
+        <<: *auth
+        "200": {description: All policies., content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyList"}}}}
+    post:
+      operationId: createEscalationPolicy
+      tags: [escalation-policies]
+      summary: Create a policy
+      x-permissions: [escalation_policies.create, notifications.read]
+      x-notes: ["A new policy is off unless you send `enabled: true`."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyInput"}, example: {name: Production, enabled: true, repeat: false, steps: [{delay_minutes: 0, notification_channel_ids: [1]}, {delay_minutes: 15, notification_channel_ids: [2, 3]}]}}}}
+      responses:
+        <<: *query
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created policy., content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicy"}}}}
+  /api/v1/escalation-policies/{id}:
+    parameters: [{$ref: "#/components/parameters/PolicyID"}]
+    get:
+      operationId: getEscalationPolicy
+      tags: [escalation-policies]
+      summary: Get a policy
+      x-permissions: [escalation_policies.read]
+      responses:
+        <<: *object
+        "200": {description: The policy., content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicy"}}}}
+    put:
+      operationId: updateEscalationPolicy
+      tags: [escalation-policies]
+      summary: Update a policy
+      description: Changes the fields you send and keeps the rest.
+      x-permissions: [escalation_policies.update]
+      x-notes: ["Changing `steps` also needs `notifications.read`."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyInput"}, example: {name: Production, repeat: true}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated policy., content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicy"}}}}
+    delete:
+      operationId: deleteEscalationPolicy
+      tags: [escalation-policies]
+      summary: Delete a policy
+      x-permissions: [escalation_policies.delete]
+      responses: {<<: *object, "200": *deleted}
+
+  /api/v1/on-call:
+    get:
+      operationId: listRotations
+      tags: [on-call-rotations]
+      summary: List rotations
+      x-permissions: [on_call.read]
+      responses:
+        <<: *auth
+        "200": {description: All rotations., content: {application/json: {schema: {$ref: "#/components/schemas/RotationList"}}}}
+    post:
+      operationId: createRotation
+      tags: [on-call-rotations]
+      summary: Create a rotation
+      x-permissions: [on_call.create]
+      x-notes: ["Also needs `notifications.read` to choose channels, and `on_call.override` when it includes an override."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/RotationCreate"}, example: {name: Platform, channel_ids: [1, 2], period: weekly}}}}
+      responses:
+        <<: *query
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created rotation., content: {application/json: {schema: {$ref: "#/components/schemas/Rotation"}}}}
+  /api/v1/on-call/current:
+    get:
+      operationId: getCurrentOnCall
+      tags: [on-call-rotations]
+      summary: Get who is on call
+      description: The current channel of every rotation. Channel names need `notifications.read`.
+      x-permissions: [on_call.read]
+      responses:
+        <<: *auth
+        "200": {description: Who is on call., content: {application/json: {schema: {$ref: "#/components/schemas/CurrentOnCall"}}}}
+  /api/v1/on-call/{id}:
+    parameters: [{$ref: "#/components/parameters/RotationID"}]
+    put:
+      operationId: updateRotation
+      tags: [on-call-rotations]
+      summary: Update a rotation
+      description: Changes the fields you send and keeps the rest. Changing the period, members or current index starts a new period.
+      x-permissions: [on_call.update]
+      x-notes: ["Changing members also needs `notifications.read`; changing the override also needs `on_call.override`."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/RotationUpdate"}, example: {name: Platform primary}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated rotation., content: {application/json: {schema: {$ref: "#/components/schemas/Rotation"}}}}
+    delete:
+      operationId: deleteRotation
+      tags: [on-call-rotations]
+      summary: Delete a rotation
+      x-permissions: [on_call.delete]
+      responses: {<<: *object, "200": *deleted}
+  /api/v1/on-call/{id}/override:
+    parameters: [{$ref: "#/components/parameters/RotationID"}]
+    post:
+      operationId: overrideRotation
+      tags: [on-call-rotations]
+      summary: Set or clear an override
+      description: Puts a different channel on call until a given time. Send both fields as `null` to clear it.
+      x-permissions: [on_call.override]
+      x-notes: ["Choosing a channel also needs `notifications.read`."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/RotationOverride"}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The rotation., content: {application/json: {schema: {$ref: "#/components/schemas/Rotation"}}}}
+
+  /api/v1/maintenance:
+    get:
+      operationId: listMaintenance
+      tags: [maintenance-windows]
+      summary: List windows
+      x-permissions: [maintenance.read]
+      responses:
+        <<: *auth
+        "200": {description: The windows this key can see., content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceList"}}}}
+    post:
+      operationId: createMaintenance
+      tags: [maintenance-windows]
+      summary: Create a window
+      description: An empty `monitor_ids` covers every monitor, which needs a key with global scope.
+      x-permissions: [maintenance.create]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceInput"}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created window., content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceWindow"}}}}
+  /api/v1/maintenance/{id}:
+    parameters: [{$ref: "#/components/parameters/WindowID"}]
+    put:
+      operationId: updateMaintenance
+      tags: [maintenance-windows]
+      summary: Update a window
+      description: Send the complete window; leaving out `active` or `monitor_ids` keeps them.
+      x-permissions: [maintenance.update]
+      x-notes: ["Changing `active` also needs `maintenance.toggle`."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceInput"}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated window., content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceWindow"}}}}
+    delete:
+      operationId: deleteMaintenance
+      tags: [maintenance-windows]
+      summary: Delete a window
+      x-permissions: [maintenance.delete]
+      responses: {<<: *object, "200": *deleted}
+  /api/v1/maintenance/{id}/toggle:
+    parameters: [{$ref: "#/components/parameters/WindowID"}]
+    post:
+      operationId: toggleMaintenance
+      tags: [maintenance-windows]
+      summary: Start or stop a window
+      description: Flips `active`. Takes no body.
+      x-permissions: [maintenance.toggle]
+      responses:
+        <<: *object
+        "200": {description: The new state., content: {application/json: {schema: {$ref: "#/components/schemas/ActiveState"}}}}
+
+  /api/v1/groups:
+    get:
+      operationId: listGroups
+      tags: [monitor-groups]
+      summary: List groups
+      x-permissions: [groups.read]
+      responses:
+        <<: *auth
+        "200": {description: All groups., content: {application/json: {schema: {$ref: "#/components/schemas/GroupList"}}}}
+    post:
+      operationId: createGroup
+      tags: [monitor-groups]
+      summary: Create a group
+      x-permissions: [groups.create]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/GroupInput"}}}}
+      responses:
+        <<: *query
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created group., content: {application/json: {schema: {$ref: "#/components/schemas/Group"}}}}
+  /api/v1/groups/{id}:
+    parameters: [{$ref: "#/components/parameters/GroupID"}]
+    put:
+      operationId: updateGroup
+      tags: [monitor-groups]
+      summary: Update a group
+      x-permissions: [groups.update]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/GroupInput"}}}}
+      responses:
+        <<: *object
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated group., content: {application/json: {schema: {$ref: "#/components/schemas/Group"}}}}
+    delete:
+      operationId: deleteGroup
+      tags: [monitor-groups]
+      summary: Delete a group
+      description: Only an empty group can be deleted. Move its monitors first.
+      x-permissions: [groups.delete]
+      responses: {<<: *conflict, "200": *deleted}
+
+  /api/v1/tags:
+    get:
+      operationId: listTags
+      tags: [tags]
+      summary: List tags
+      x-permissions: [tags.read]
+      responses:
+        <<: *auth
+        "200": {description: All tags., content: {application/json: {schema: {$ref: "#/components/schemas/TagList"}}}}
+    post:
+      operationId: createTag
+      tags: [tags]
+      summary: Create a tag
+      x-permissions: [tags.create]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/TagInput"}}}}
+      responses:
+        <<: *query
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created tag., content: {application/json: {schema: {$ref: "#/components/schemas/Tag"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/tags/{id}:
+    parameters: [{$ref: "#/components/parameters/TagID"}]
+    put:
+      operationId: updateTag
+      tags: [tags]
+      summary: Update a tag
+      x-permissions: [tags.update]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/TagInput"}}}}
+      responses:
+        <<: *conflict
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated tag., content: {application/json: {schema: {$ref: "#/components/schemas/Tag"}}}}
+    delete:
+      operationId: deleteTag
+      tags: [tags]
+      summary: Delete a tag
+      description: Removes the tag from every monitor.
+      x-permissions: [tags.delete]
+      responses: {<<: *object, "200": *deleted}
+
+  /api/v1/proxies:
+    get:
+      operationId: listProxies
+      tags: [proxies]
+      summary: List proxies
+      x-permissions: [proxies.read]
+      responses:
+        <<: *auth
+        "200": {description: All proxies. Passwords are left out., content: {application/json: {schema: {$ref: "#/components/schemas/ProxyList"}}}}
+    post:
+      operationId: createProxy
+      tags: [proxies]
+      summary: Create a proxy
+      description: Which check types can use which protocol is listed in the [API guide](api-guide.html#proxies).
+      x-permissions: [proxies.create]
+      x-notes: ["`enabled` defaults to `false`, so a new proxy does not carry traffic until you turn it on."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ProxyInput"}, example: {name: Frankfurt, protocol: socks5, host: proxy.example.com, port: 1080, enabled: true}}}}
+      responses:
+        <<: *query
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created proxy., content: {application/json: {schema: {$ref: "#/components/schemas/Proxy"}}}}
+  /api/v1/proxies/{id}:
+    parameters: [{$ref: "#/components/parameters/ProxyID"}]
+    get:
+      operationId: getProxy
+      tags: [proxies]
+      summary: Get a proxy
+      x-permissions: [proxies.read]
+      responses:
+        <<: *object
+        "200": {description: The proxy., content: {application/json: {schema: {$ref: "#/components/schemas/Proxy"}}}}
+    put:
+      operationId: updateProxy
+      tags: [proxies]
+      summary: Update a proxy
+      description: Changes the fields you send and keeps the rest.
+      x-permissions: [proxies.update]
+      x-notes:
+        - "Changing the protocol, address or sign-in also needs `monitors.update` and `monitors.assign` on every monitor that uses the proxy."
+        - "Changing where a saved password is sent requires entering it again, or setting `clear_auth_pass`."
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ProxyInput"}, example: {enabled: false}}}}
+      responses:
+        <<: *conflict
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated proxy., content: {application/json: {schema: {$ref: "#/components/schemas/Proxy"}}}}
+    delete:
+      operationId: deleteProxy
+      tags: [proxies]
+      summary: Delete a proxy
+      description: A proxy that is still assigned to a monitor cannot be deleted.
+      x-permissions: [proxies.delete]
+      responses: {<<: *conflict, "200": *deleted}
+
+  /api/v1/status-pages:
+    get:
+      operationId: listStatusPages
+      tags: [status-pages]
+      summary: List pages
+      x-permissions: [status_pages.read]
+      responses:
+        <<: *auth
+        "200": {description: All pages., content: {application/json: {schema: {$ref: "#/components/schemas/StatusPageList"}}}}
+    post:
+      operationId: createStatusPage
+      tags: [status-pages]
+      summary: Create a page
+      x-permissions: [status_pages.create]
+      x-notes:
+        - "Publishing monitors also needs `monitors.read` on each of them, and `incidents.read` when incidents are shown."
+        - "Only a super administrator can set `analytics_script`."
+        - "A new page is off unless you send `enabled: true`. It shows incidents unless you send `show_incidents: false`."
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/StatusPageInput"}, example: {title: Example status, slug: status, description: Current service health, enabled: true, show_incidents: true, monitors: [{monitor_id: 1, sort_order: 0, group_name: API}]}}}}
+      responses:
+        <<: *query
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The created page., content: {application/json: {schema: {$ref: "#/components/schemas/StatusPage"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/status-pages/{id}:
+    parameters: [{$ref: "#/components/parameters/PageID"}]
+    get:
+      operationId: getStatusPage
+      tags: [status-pages]
+      summary: Get a page
+      description: The page and the monitors on it that this key can read.
+      x-permissions: [status_pages.read]
+      responses:
+        <<: *object
+        "200": {description: The page., content: {application/json: {schema: {$ref: "#/components/schemas/StatusPageDetail"}}}}
+    put:
+      operationId: updateStatusPage
+      tags: [status-pages]
+      summary: Update a page
+      description: Changes the fields you send and keeps the rest. `monitors` replaces the whole list.
+      x-permissions: [status_pages.update]
+      x-notes: ["An empty `password` removes password protection. A new one signs everybody out."]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/StatusPageInput"}, example: {title: Example status, show_incidents: true}}}}
+      responses:
+        <<: *conflict
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "200": {description: The updated page., content: {application/json: {schema: {$ref: "#/components/schemas/StatusPage"}}}}
+    delete:
+      operationId: deleteStatusPage
+      tags: [status-pages]
+      summary: Delete a page
+      description: Removes the page and its subscribers. Monitors are not affected.
+      x-permissions: [status_pages.delete]
+      responses: {<<: *object, "200": *deleted}
+  /api/v1/status-pages/{id}/public:
+    parameters: [{$ref: "#/components/parameters/PageID"}]
+    get:
+      operationId: getPublicStatusPage
+      tags: [status-pages]
+      summary: Get a page's public data
+      description: What visitors see, as JSON. The page must be enabled, or have its public API enabled. A protected page needs its password.
+      security: [{}, {PagePassword: []}]
+      responses:
+        <<: *public
+        "200": {description: The published data., content: {application/json: {schema: {$ref: "#/components/schemas/PublicStatusPage"}}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/PagePasswordRequired"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/status-pages/{id}/subscribe:
+    parameters: [{$ref: "#/components/parameters/PageID"}]
+    post:
+      operationId: subscribe
+      tags: [subscribers]
+      summary: Subscribe to a page
+      description: Email addresses receive a confirmation link first. Webhooks are active immediately. The page needs both `enabled` and `api_enabled`.
+      security: [{}, {PagePassword: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SubscriptionInput"}, examples: {
+        Email: {value: {type: email, email: alerts@example.com}}, Webhook: {value: {type: webhook, webhook_url: "https://example.com/hook"}}}}}}
+      responses:
+        <<: *public
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: Accepted., content: {application/json: {schema: {$ref: "#/components/schemas/Action"}, example: {status: confirmation email queued}}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/PagePasswordRequired"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /api/v1/status-pages/{id}/subscribers:
+    parameters: [{$ref: "#/components/parameters/PageID"}]
+    get:
+      operationId: listSubscribers
+      tags: [subscribers]
+      summary: List subscribers
+      description: Confirmed subscribers only. Webhook URLs are left out because they can contain tokens.
+      x-permissions: [subscribers.read]
+      responses:
+        <<: *object
+        "200": {description: The subscribers., content: {application/json: {schema: {$ref: "#/components/schemas/SubscriberList"}}}}
+  /api/v1/status-pages/{id}/subscribers/{subId}:
+    parameters: [{$ref: "#/components/parameters/PageID"}, {name: subId, in: path, required: true, description: Subscriber id., schema: {$ref: "#/components/schemas/ID"}, example: 9}]
+    delete:
+      operationId: deleteSubscriber
+      tags: [subscribers]
+      summary: Remove a subscriber
+      x-permissions: [subscribers.delete]
+      responses: {<<: *object, "200": *deleted}
+
+  /api/v1/agents:
+    get:
+      operationId: listAgents
+      tags: [agents]
+      summary: List agents
+      x-permissions: [agents.read]
+      responses:
+        <<: *auth
+        "200": {description: All agents., content: {application/json: {schema: {$ref: "#/components/schemas/AgentList"}}}}
+    post:
+      operationId: createAgent
+      tags: [agents]
+      summary: Enrol an agent
+      description: Returns the agent's token once. Store it now; it cannot be read again.
+      x-permissions: [agents.create]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/AgentInput"}}}}
+      responses:
+        <<: *query
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "201": {description: The agent and its token., content: {application/json: {schema: {$ref: "#/components/schemas/AgentCreated"}}}}
+  /api/v1/agents/{id}:
+    parameters: [{$ref: "#/components/parameters/AgentID"}]
+    delete:
+      operationId: deleteAgent
+      tags: [agents]
+      summary: Delete an agent
+      description: Monitors that only this agent checked stop using agents, and are listed in the response.
+      x-permissions: [agents.delete]
+      responses:
+        <<: *object
+        "200": {description: The agent was deleted., content: {application/json: {schema: {$ref: "#/components/schemas/AgentDeleted"}}}}
+  /api/v1/agents/status:
+    get:
+      operationId: getAgentStatus
+      tags: [agents]
+      summary: Get agent connectivity
+      description: An agent counts as online when it called the server in the last two minutes.
+      x-permissions: [agents.read]
+      responses:
+        <<: *auth
+        "200": {description: Every agent's state., content: {application/json: {schema: {$ref: "#/components/schemas/AgentStatusList"}}}}
+  /api/v1/agent/jobs:
+    get:
+      operationId: getAgentJobs
+      tags: [agent-protocol]
+      summary: Fetch jobs
+      description: The monitors assigned to this agent. Calling it also marks the agent online.
+      security: [{AgentToken: []}]
+      responses:
+        <<: *auth
+        "200": {description: The jobs., content: {application/json: {schema: {$ref: "#/components/schemas/AgentJobs"}}}}
+  /api/v1/agent/results:
+    post:
+      operationId: postAgentResults
+      tags: [agent-protocol]
+      summary: Report results
+      description: Accepts a batch of up to 10 MiB. Each result carries the `config_revision` of its job, so results for an edited or reassigned monitor are rejected as stale.
+      security: [{AgentToken: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/AgentResult"}}}}}
+      responses:
+        <<: *query
+        "200": {description: How many results were stored., content: {application/json: {schema: {$ref: "#/components/schemas/AgentReceipt"}}}}
+        "413": {$ref: "#/components/responses/TooLarge"}
+
+  /api/v1/badge/{id}/status:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}, {$ref: "#/components/parameters/BadgeLabel"}]
+    get:
+      operationId: getStatusBadge
+      tags: [status-badges]
+      summary: Status badge
+      description: The current state.
+      security: []
+      responses: &badge
+        <<: *public
+        "200": {description: The badge. Cacheable for five minutes., content: {image/svg+xml: {schema: {type: string}}}}
+        "400": {description: The id is not valid. The body is an error badge., content: {image/svg+xml: {schema: {type: string}}}}
+        "404": {description: The monitor is not published. The body is an error badge., content: {image/svg+xml: {schema: {type: string}}}}
+        "500": {description: The data could not be read. The body is an error badge., content: {image/svg+xml: {schema: {type: string}}}}
+  /api/v1/badge/{id}/uptime:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}, {$ref: "#/components/parameters/BadgeLabel"}]
+    get: {operationId: getUptimeBadge, tags: [status-badges], summary: Uptime badge, description: Uptime over 30 days., security: [], responses: *badge}
+  /api/v1/badge/{id}/response:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}, {$ref: "#/components/parameters/BadgeLabel"}]
+    get: {operationId: getResponseBadge, tags: [status-badges], summary: Response-time badge, description: Median response time of successful checks over 24 hours., security: [], responses: *badge}
+  /api/v1/badge/{id}/cert:
+    parameters: [{$ref: "#/components/parameters/MonitorID"}, {$ref: "#/components/parameters/BadgeLabel"}]
+    get: {operationId: getCertificateBadge, tags: [status-badges], summary: Certificate badge, description: Days until the TLS certificate expires., security: [], responses: *badge}
+
+  /api/v1/heartbeat/{token}:
+    parameters: [{name: token, in: path, required: true, description: The ping token shown when the monitor was created. Keep the URL private., schema: {type: string}, example: a1b2c3d4e5f6}]
+    post:
+      operationId: sendHeartbeat
+      tags: [heartbeat]
+      summary: Send a ping
+      description: Call this when the job runs. After the first ping, missing one for longer than `interval + grace` opens an incident.
+      security: []
+      responses: &heartbeat
+        <<: *public
+        "200": {description: The ping was recorded., content: {application/json: {schema: {$ref: "#/components/schemas/Action"}, example: {status: ok}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+    get:
+      operationId: sendHeartbeatGet
+      tags: [heartbeat]
+      summary: Send a ping with GET
+      description: The same, for tools that can only open a URL.
+      security: []
+      responses: *heartbeat
+
+  /api/v1/health:
+    get:
+      operationId: getHealth
+      tags: [overview]
+      summary: Check the server
+      description: Answers when the server is running. Use it for load-balancer and container health checks.
+      security: []
+      responses:
+        <<: *public
+        "200": {description: The server is running., content: {application/json: {schema: {$ref: "#/components/schemas/Health"}}}}
+  /api/v1/openapi.json:
+    get:
+      operationId: getOpenAPI
+      tags: [overview]
+      summary: Get this specification
+      description: The OpenAPI 3.1 document of the running version, for client generators and API tools.
+      security: []
+      responses:
+        <<: *public
+        "200": {description: The OpenAPI document., content: {application/json: {schema: {type: object}}}}
+  /api/v1/overview:
+    get:
+      operationId: getOverview
+      tags: [overview]
+      summary: Count monitors by state
+      x-permissions: [monitors.read]
+      responses:
+        <<: *auth
+        "200": {description: The totals., content: {application/json: {schema: {$ref: "#/components/schemas/Overview"}}}}
+  /api/v1/events:
+    get:
+      operationId: streamEvents
+      tags: [overview]
+      summary: Stream events
+      description: |
+        A server-sent event stream. Each event names a monitor, and an incident where there is one; fetch the object for its details.
+
+        Each event is checked against the key's current permissions before it is sent.
+      x-permissions: []
+      x-notes: ["Needs `monitors.read`, `incidents.read` or `sla.read`. At most 10 streams per key and 100 per server."]
+      responses:
+        <<: *auth
+        "200": {description: The stream., content: {text/event-stream: {schema: {type: string}, example: "event: incident.created\ndata: {\"monitor_id\":1,\"incident_id\":42,\"status\":\"open\"}\n\n"}}}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+  /api/v1/request-logs:
+    get:
+      operationId: listRequestLogs
+      tags: [logs]
+      summary: List requests
+      description: Requests the server handled, newest first.
+      x-permissions: [request_logs.read]
+      parameters:
+        - {name: group, in: query, description: Route group., schema: {type: string}, example: api}
+        - {name: method, in: query, description: HTTP method., schema: {type: string}, example: GET}
+        - {name: status_code, in: query, description: HTTP status., schema: {type: integer}, example: 404}
+        - {name: monitor_id, in: query, description: Only requests about this monitor., schema: {$ref: "#/components/schemas/ID"}}
+        - {$ref: "#/components/parameters/From"}
+        - {$ref: "#/components/parameters/To"}
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        <<: *query
+        "200": {description: One page of requests., content: {application/json: {schema: {$ref: "#/components/schemas/RequestLogList"}}}}
+  /api/v1/request-logs/stats:
+    get:
+      operationId: getRequestLogStats
+      tags: [logs]
+      summary: Get request totals
+      description: Covers the last 24 hours unless you give a period.
+      x-permissions: [request_logs.read]
+      parameters: [{$ref: "#/components/parameters/From"}, {$ref: "#/components/parameters/To"}]
+      responses:
+        <<: *query
+        "200": {description: The totals., content: {application/json: {schema: {$ref: "#/components/schemas/RequestLogStats"}}}}
+  /api/v1/audit:
+    get:
+      operationId: listAuditLog
+      tags: [logs]
+      summary: List changes
+      description: Who changed what, newest first. Changes made in the web interface and over the API both appear.
+      x-permissions: [audit.read]
+      parameters:
+        - {name: action, in: query, description: What was done., schema: {type: string}, example: delete}
+        - {name: entity, in: query, description: Kind of object., schema: {type: string}, example: monitor}
+        - {name: api_key, in: query, description: Name of the key that did it., schema: {type: string}, example: deploy-bot}
+        - {$ref: "#/components/parameters/From"}
+        - {$ref: "#/components/parameters/To"}
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        <<: *query
+        "200": {description: One page of changes., content: {application/json: {schema: {$ref: "#/components/schemas/AuditList"}}}}
+
+  /api/v1/export:
+    get:
+      operationId: exportConfiguration
+      tags: [administration]
+      summary: Export the configuration
+      description: Monitors, channels, policies, status pages and everything else you configured, as one file. It contains credentials unless you redact it.
+      x-permissions: [super_admin]
+      x-notes: ["History, subscribers, sessions and `config.yaml` are not included. Use a [database backup](backup.html) for those."]
+      parameters: [{name: redact_secrets, in: query, description: Leave out targets and credentials. A redacted file is for sharing and cannot be restored., schema: {type: boolean, default: false}}]
+      responses:
+        <<: *query
+        "200": {description: The configuration file., content: {application/json: {schema: {$ref: "#/components/schemas/ConfigurationFile"}}}}
+        "422": {$ref: "#/components/responses/ExportTooLarge"}
+  /api/v1/import:
+    post:
+      operationId: importConfiguration
+      tags: [administration]
+      summary: Import a configuration
+      description: Loads a file made by the export, up to 32 MiB. Either everything is applied or nothing is.
+      x-permissions: [super_admin]
+      x-notes:
+        - "`merge` adds what is missing."
+        - "`replace` deletes every monitor, channel and status page first, with their history, incidents and subscribers, then creates what is in the file with new ids. This cannot be undone. Make a [database backup](backup.html) first."
+        - "Imported heartbeat monitors get new ping tokens, returned once in `heartbeats`."
+      parameters:
+        - {name: mode, in: query, description: How to apply the file., schema: {type: string, enum: [merge, replace], default: merge}}
+        - {name: agent_mapping, in: query, description: "Pairs of agent ids, in the file and on this server.", schema: {type: string}, example: "7:2,8:5"}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ConfigurationFile"}}}}
+      responses:
+        <<: *query
+        "200": {description: What was created., content: {application/json: {schema: {$ref: "#/components/schemas/ImportResult"}}}}
+        "413": {$ref: "#/components/responses/TooLarge"}
+  /api/v1/db/size:
+    get:
+      operationId: getDatabaseSize
+      tags: [administration]
+      summary: Get the database size
+      x-permissions: [database.read]
+      responses:
+        <<: *auth
+        "200": {description: The size., content: {application/json: {schema: {$ref: "#/components/schemas/DatabaseSize"}}}}
+  /api/v1/db/vacuum:
+    post:
+      operationId: vacuumDatabase
+      tags: [administration]
+      summary: Reclaim database space
+      description: Runs `VACUUM`. SQLite shrinks its file; PostgreSQL frees the space for reuse.
+      x-permissions: [database.maintain]
+      responses:
+        <<: *auth
+        "200": {description: Done., content: {application/json: {schema: {$ref: "#/components/schemas/Action"}, example: {status: ok}}}}
+  /metrics:
+    get:
+      operationId: getMetrics
+      tags: [administration]
+      summary: Scrape Prometheus metrics
+      description: Monitor state, response times, incident counts and server counters, in the Prometheus text format.
+      x-permissions: [metrics.read]
+      x-notes: ["Covers every monitor: this permission cannot be limited to a group. A failed scrape never returns partial data."]
+      responses:
+        <<: *auth
+        "200": {description: The metrics., content: {text/plain: {schema: {type: string}, example: "asura_monitor_up{id=\"1\",name=\"Checkout API\",type=\"http\"} 1\n"}}}
+        "503": {$ref: "#/components/responses/Unavailable"}
+
+components:
+  securitySchemes:
+    ApiKey: {type: apiKey, in: header, name: X-API-Key, description: A key from `auth.api_keys` in `config.yaml`.}
+    AgentToken: {type: apiKey, in: header, name: X-Agent-Token, description: The token returned when the agent was enrolled.}
+    PagePassword: {type: apiKey, in: header, name: X-Status-Page-Password, description: The password of a protected status page.}
+
+  parameters:
+    Page: {name: page, in: query, description: Page number., schema: {type: integer, minimum: 1, default: 1}}
+    PerPage: {name: per_page, in: query, description: Results per page., schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+    From: {name: from, in: query, description: Start of the period., schema: {type: string, format: date-time}}
+    To: {name: to, in: query, description: End of the period., schema: {type: string, format: date-time}}
+    Period: {name: period, in: query, description: The month. Defaults to the current one., schema: {type: string, pattern: "^\\d{4}-\\d{2}$"}, example: "2026-11"}
+    BadgeLabel: {name: label, in: query, description: Text on the left side., schema: {type: string}, example: API}
+    MonitorID: {name: id, in: path, required: true, description: Monitor id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    IncidentID: {name: id, in: path, required: true, description: Incident id., schema: {$ref: "#/components/schemas/ID"}, example: 42}
+    ChannelID: {name: id, in: path, required: true, description: Channel id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    PolicyID: {name: id, in: path, required: true, description: Policy id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    RotationID: {name: id, in: path, required: true, description: Rotation id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    WindowID: {name: id, in: path, required: true, description: Maintenance window id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    GroupID: {name: id, in: path, required: true, description: Group id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    TagID: {name: id, in: path, required: true, description: Tag id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    ProxyID: {name: id, in: path, required: true, description: Proxy id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    PageID: {name: id, in: path, required: true, description: Status page id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+    AgentID: {name: id, in: path, required: true, description: Agent id., schema: {$ref: "#/components/schemas/ID"}, example: 1}
+
+  responses:
+    InvalidRequest: {description: "A field, a parameter or the JSON itself is not valid. Unknown fields are not accepted; the error names the first one.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: interval must be at least 5 seconds, code: invalid_request}}}}
+    Unauthorized: {description: The key or token is missing or not valid., content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: invalid API key, code: unauthorized}}}}
+    PagePasswordRequired: {description: The page is protected and the password is missing or wrong., content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: status page is password protected, code: unauthorized}}}}
+    Forbidden: {description: The key is valid but lacks a permission., content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: forbidden, code: forbidden}}}}
+    NotFound: {description: "It does not exist, or this key cannot see it.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: monitor not found, code: not_found}}}}
+    Conflict: {description: The object's current state does not allow this., content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: group is not empty, code: conflict}}}}
+    TooLarge: {description: The body is larger than the limit., content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: request body too large, code: payload_too_large}}}}
+    ExportTooLarge: {description: "The configuration is larger than the 32 MiB that can be imported. Use a [database backup](backup.html).", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "invalid configuration: portable configuration exceeds 32 MiB; use a full database backup", code: invalid_request}}}}
+    RateLimited: {description: Too many requests from this address. Wait for the number of seconds in `Retry-After`., headers: {Retry-After: {description: Seconds to wait., schema: {type: integer}}}, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: rate limit exceeded, code: rate_limited}}}}
+    InternalError: {description: Something failed on the server. The server's log has the details., content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: failed to list monitors, code: internal}}}}
+    DeliveryFailed: {description: The provider did not accept the alert., content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: "test notification failed: HTTP 500", code: upstream_failed}}}}
+    Unavailable: {description: The feature is turned off or temporarily unavailable., content: {application/json: {schema: {$ref: "#/components/schemas/Error"}, example: {error: monitoring is unavailable, code: unavailable}}}}
+
+  schemas:
+    Error:
+      type: object
+      description: Every error has this shape. Match on `code`; `error` is for people and may be reworded.
+      required: [error, code]
+      properties:
+        error: {type: string, description: What went wrong., examples: [monitor not found]}
+        code: {type: string, description: Stable identifier of the kind of error., enum: [invalid_request, unauthorized, forbidden, not_found, method_not_allowed, conflict, payload_too_large, rate_limited, internal, upstream_failed, unavailable], examples: [not_found]}
+    Action:
+      type: object
+      description: Confirms an action.
+      required: [status]
+      properties:
+        status: {type: string, description: What happened., examples: [ok]}
+    ID: {type: integer, format: int64, minimum: 1, examples: [1], x-scalar: true}
+    Timestamp: {type: string, format: date-time, examples: ["2026-12-11T09:30:00Z"], x-scalar: true}
+    MonitorType: {type: string, enum: [http, http_multi, tcp, dns, icmp, tls, websocket, command, heartbeat, docker, domain, grpc, mqtt, smtp, ssh, redis, postgresql, udp, manual], examples: [http], x-scalar: true}
+    IncidentStatus: {type: string, enum: [open, acknowledged, resolved], examples: [open], x-scalar: true}
+    Severity: {type: string, enum: [critical, major, minor, warning], examples: [critical], x-scalar: true}
+    EventType: {type: string, enum: [incident.created, incident.acknowledged, incident.resolved, incident.reminder, incident.escalated, content.changed, cert.changed, sla.breach, maintenance.started, maintenance.ended], examples: [incident.created], x-scalar: true}
+
+    MonitorCreate:
+      type: object
+      description: A new monitor.
+      required: [name, type]
+      properties: &monitorWrite
+        name: {type: string, maxLength: 255, description: Display name., examples: [Checkout API]}
+        type: {$ref: "#/components/schemas/MonitorType", description: What to check.}
+        target: {type: string, maxLength: 2048, description: "URL, `host:port`, domain or address. Not needed for `heartbeat` and `manual`.", examples: ["https://shop.example.com/health"]}
+        description: {type: string, maxLength: 5000, description: Notes in Markdown., examples: [Payment path]}
+        interval: {type: integer, minimum: 5, maximum: 86400, description: Seconds between checks., examples: [60]}
+        timeout: {type: integer, minimum: 1, maximum: 300, description: Seconds before a check fails., examples: [10]}
+        enabled: {type: boolean, description: Whether it is checked., examples: [true]}
+        settings: {type: object, description: "Options of the monitor type. See [Monitor settings](monitors.html#protocol-settings).", x-settings: true, examples: [{method: GET, expected_status: 200}]}
+        assertions: {$ref: "#/components/schemas/Assertions", description: Conditions the result must meet.}
+        track_changes: {type: boolean, description: Record when the response changes., examples: [false]}
+        failure_threshold: {type: integer, minimum: 1, description: Failed checks in a row before an incident opens., examples: [3]}
+        success_threshold: {type: integer, minimum: 1, description: Good checks in a row before it resolves., examples: [1]}
+        upside_down: {type: boolean, description: Swap up and down., examples: [false]}
+        resend_interval: {type: integer, minimum: 0, maximum: 86400, description: Seconds between reminders while an incident is open. `0` sends none., examples: [0]}
+        sla_target: {type: number, minimum: 0, maximum: 100, description: Uptime goal in percent. `0` turns it off., examples: [99.9]}
+        anomaly_sensitivity: {type: string, enum: ["", "off", low, medium, high], description: How readily a slow response counts as degraded., examples: [medium]}
+        tags: {type: [array, "null"], items: {type: string}, description: "Plain-text labels that nothing uses. Use `monitor_tags`.", deprecated: true, examples: [[]]}
+        group_id: {type: [integer, "null"], format: int64, description: Monitor group., examples: [2]}
+        proxy_id: {type: [integer, "null"], format: int64, description: Proxy to check through., examples: [null]}
+        escalation_policy_id: {type: [integer, "null"], format: int64, description: Escalation policy., examples: [null]}
+        notification_channel_ids: {type: array, items: {type: integer, format: int64}, description: Channels to alert. Empty alerts every channel whose event filter matches., examples: [[1, 3]]}
+        monitor_tags: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/MonitorTag"}, description: "Tags from `/tags`, each with a value of its own. Up to 20."}
+        agent_enabled: {type: boolean, description: Also check from the agents in `agent_ids`., examples: [false]}
+        agent_ids: {type: array, items: {type: integer, format: int64}, description: Agents that may check it., examples: [[]]}
+    MonitorUpdate:
+      type: object
+      description: A complete replacement configuration. Fields left out are cleared, except the ones the operation lists.
+      required: [name, type, interval, timeout, failure_threshold, success_threshold]
+      properties:
+        <<: *monitorWrite
+        clear_secrets: {type: array, items: {type: string}, description: "Saved credentials to remove, such as `bearer_token` or `headers.X-Token`.", examples: [[]]}
+    Monitor:
+      type: object
+      description: A monitor and its current state.
+      required: [id, name, type, target, interval, timeout, enabled, tags, track_changes, failure_threshold, success_threshold, upside_down, agent_enabled, resend_interval, sla_target, created_at, updated_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Monitor id.}
+        <<: *monitorWrite
+        assertions: {oneOf: [{$ref: "#/components/schemas/Assertions"}, {type: array, maxItems: 0}], description: Conditions the result must meet. An empty array when there are none.}
+        status: {type: string, enum: [up, down, degraded, pending, paused], description: Current state., examples: [up]}
+        last_check_at: {$ref: "#/components/schemas/Timestamp", description: When it was last checked.}
+        consec_fails: {type: integer, description: Failed checks in a row., examples: [0]}
+        consec_successes: {type: integer, description: Good checks in a row., examples: [128]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+        updated_at: {$ref: "#/components/schemas/Timestamp", description: When its configuration last changed.}
+    HeartbeatMonitor:
+      type: object
+      description: A heartbeat monitor with its ping state.
+      required: [monitor, heartbeat]
+      properties:
+        monitor: {$ref: "#/components/schemas/Monitor"}
+        heartbeat: {$ref: "#/components/schemas/Heartbeat"}
+    Heartbeat:
+      type: object
+      description: Ping state of a heartbeat monitor.
+      required: [id, monitor_id, token, grace, status]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Heartbeat id.}
+        monitor_id: {$ref: "#/components/schemas/ID", description: Its monitor.}
+        token: {type: string, description: The ping token. Empty except right after creation., examples: [a1b2c3d4e5f6]}
+        grace: {type: integer, description: Extra seconds allowed after the interval., examples: [900]}
+        last_ping_at: {$ref: "#/components/schemas/Timestamp", description: Last ping.}
+        status: {type: string, enum: [up, down, pending], description: Ping state., examples: [pending]}
+    MonitorTag:
+      type: object
+      description: A tag on a monitor. Without `tags.read` the name, colour and value are left blank, and a blank value you send back keeps the saved one.
+      required: [tag_id]
+      properties:
+        tag_id: {$ref: "#/components/schemas/ID", description: Tag id.}
+        name: {type: string, description: Tag name., examples: [environment]}
+        color: {type: string, description: Tag colour., examples: ["#2563eb"]}
+        value: {type: string, maxLength: 50, description: Value for this monitor., examples: [production]}
+    Assertions:
+      type: object
+      description: Groups of conditions. See [Assertions](monitors.html#assertions).
+      properties:
+        operator: {type: string, enum: [and, or], description: How groups combine., examples: [and]}
+        groups: {type: array, items: {$ref: "#/components/schemas/AssertionGroup"}, maxItems: 100, description: "The groups, up to 100."}
+    AssertionGroup:
+      type: object
+      description: Conditions combined with one operator.
+      properties:
+        operator: {type: string, enum: [and, or], description: How conditions combine., examples: [and]}
+        conditions: {type: array, items: {$ref: "#/components/schemas/Assertion"}, maxItems: 100, description: "The conditions, up to 100."}
+    Assertion:
+      type: object
+      description: One condition.
+      required: [type, operator]
+      properties:
+        type: {type: string, enum: [status_code, body_contains, body_regex, json_path, header, response_time, cert_expiry, dns_record], description: What to look at., examples: [response_time]}
+        operator: {type: string, enum: [eq, neq, gt, lt, gte, lte, contains, not_contains, matches, not_matches, exists], description: How to compare., examples: [lt]}
+        target: {type: string, description: JSON path or header name., examples: [""]}
+        value: {type: string, description: What to compare with., examples: ["2000"]}
+        degraded: {type: boolean, description: Failing it means degraded instead of down., examples: [true]}
+    ManualStatus:
+      type: object
+      description: A status to report.
+      required: [status]
+      properties:
+        status: {type: string, enum: [up, down, degraded], description: The status., examples: [down]}
+        message: {type: string, description: Why., examples: [Vendor reported an outage]}
+    BulkRequest:
+      type: object
+      description: An action on several monitors.
+      required: [action, ids]
+      properties:
+        action: {type: string, enum: [pause, resume, delete, set_group], description: What to do., examples: [pause]}
+        ids: {type: array, minItems: 1, maxItems: 500, items: {type: integer, format: int64}, description: Monitor ids without repeats., examples: [[1, 2, 3]]}
+        group_id: {type: [integer, "null"], format: int64, description: "For `set_group`: the group, or `null` to ungroup.", examples: [null]}
+    BulkResult:
+      type: object
+      description: Result of a bulk action.
+      required: [status, affected]
+      properties:
+        status: {type: string, description: The action., examples: [pause]}
+        affected: {type: integer, description: Monitors changed., examples: [3]}
+    CheckResult:
+      type: object
+      description: One check.
+      required: [id, monitor_id, observation_kind, status, response_time, created_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Check id.}
+        monitor_id: {$ref: "#/components/schemas/ID", description: Its monitor.}
+        observation_kind: {type: string, enum: [probe, manual, unknown], description: "`probe` was measured, `manual` was reported by a person.", examples: [probe]}
+        status: {type: string, enum: [up, down, degraded], description: The outcome., examples: [up]}
+        response_time: {type: integer, description: Milliseconds., examples: [182]}
+        status_code: {type: integer, description: HTTP status., examples: [200]}
+        cert_expiry: {$ref: "#/components/schemas/Timestamp", description: When the TLS certificate expires.}
+        agent_id: {$ref: "#/components/schemas/ID", description: Agent that ran it. Absent when the server did.}
+        agent_name: {type: string, description: Agent name. Needs `agents.read`., examples: [frankfurt]}
+        message: {type: string, description: Error or detail. Needs `diagnostics.read`., examples: [""]}
+        headers: {type: string, description: Response headers as JSON. Needs `diagnostics.read`., examples: ['{"Content-Type":"application/json"}']}
+        body: {type: string, description: Response body. Needs `diagnostics.read`., examples: [""]}
+        body_hash: {type: string, description: Body hash. Needs `diagnostics.read`., examples: [9f86d081884c]}
+        cert_fingerprint: {type: string, description: Certificate hash. Needs `diagnostics.read`., examples: [""]}
+        dns_records: {type: string, description: DNS answers as JSON. Needs `diagnostics.read`., examples: [""]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it ran.}
+    ContentChange:
+      type: object
+      description: A change in a monitored response.
+      required: [id, monitor_id, old_hash, new_hash, diff, created_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Change id.}
+        monitor_id: {$ref: "#/components/schemas/ID", description: Its monitor.}
+        old_hash: {type: string, description: Hash before., examples: [9f86d081884c]}
+        new_hash: {type: string, description: Hash after., examples: [60303ae22b99]}
+        diff: {type: string, description: Line diff., examples: ["-old\n+new"]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was seen.}
+    MonitorMetrics:
+      type: object
+      description: Measurements over a period.
+      required: [monitor_id, from, to, sampled_metrics, uptime_pct, response_time, response_samples, checks]
+      properties:
+        monitor_id: {$ref: "#/components/schemas/ID", description: The monitor.}
+        from: {$ref: "#/components/schemas/Timestamp", description: Start.}
+        to: {$ref: "#/components/schemas/Timestamp", description: End.}
+        sampled_metrics: {type: boolean, description: "`false` for manual and heartbeat monitors.", examples: [true]}
+        uptime_pct: {type: [number, "null"], description: "`null` when there were no checks.", examples: [99.93]}
+        response_time:
+          type: [object, "null"]
+          description: Percentiles in milliseconds. `null` when nothing was measured.
+          examples: [{p50: 120, p95: 310, p99: 480}]
+          required: [p50, p95, p99]
+          properties: {p50: {type: number}, p95: {type: number}, p99: {type: number}}
+        response_samples: {type: integer, description: Measurements behind the percentiles., examples: [1440]}
+        checks:
+          type: [object, "null"]
+          description: Check counts.
+          examples: [{total: 1440, up: 1439, down: 1, degraded: 0}]
+          required: [total, up, down, degraded]
+          properties: {total: {type: integer}, up: {type: integer}, down: {type: integer}, degraded: {type: integer}}
+    Chart:
+      type: object
+      description: A response-time series.
+      required: [points]
+      properties:
+        points: {type: array, items: {$ref: "#/components/schemas/ChartPoint"}, description: Oldest first.}
+    ChartPoint:
+      type: object
+      description: One point of a series.
+      required: [ts, rt, s]
+      properties:
+        ts: {type: integer, description: Unix time in seconds., examples: [1796981400]}
+        rt: {type: integer, description: Milliseconds., examples: [182]}
+        s: {type: string, enum: [up, down, degraded], description: State., examples: [up]}
+
+    MonitorSLA:
+      type: object
+      description: A monitor's SLA status.
+      required: [monitor_id, monitor_name, sla]
+      properties:
+        monitor_id: {$ref: "#/components/schemas/ID", description: The monitor.}
+        monitor_name: {type: string, description: Its name. Empty without `monitors.read`., examples: [Checkout API]}
+        sla: {$ref: "#/components/schemas/SLAStatus"}
+    SLAStatus:
+      type: object
+      description: Uptime against target this month. Measured values are `null` until there are checks.
+      required: [has_data, target, total_checks, total_checks_30d, uptime_pct_month, uptime_pct_30d, month_start, month_end, total_secs_month, budget_total_secs, budget_used_secs, budget_remain_secs, budget_remain_pct, budget_at_risk, budget_remain_human, breached]
+      properties:
+        has_data: {type: boolean, description: Whether anything was measured., examples: [true]}
+        target: {type: number, description: Goal in percent., examples: [99.9]}
+        total_checks: {type: integer, description: Checks this month., examples: [15840]}
+        total_checks_30d: {type: integer, description: Checks in 30 days., examples: [43200]}
+        uptime_pct_month: {type: [number, "null"], description: Uptime this month., examples: [99.95]}
+        uptime_pct_30d: {type: [number, "null"], description: Uptime in 30 days., examples: [99.97]}
+        month_start: {type: string, description: First day., examples: ["2026-12-01"]}
+        month_end: {type: string, description: First day of the next month., examples: ["2027-01-01"]}
+        total_secs_month: {type: integer, description: Seconds in the month., examples: [2678400]}
+        budget_total_secs: {type: integer, description: Downtime the target allows., examples: [2678]}
+        budget_used_secs: {type: [integer, "null"], description: Downtime so far., examples: [480]}
+        budget_remain_secs: {type: [integer, "null"], description: Downtime left., examples: [2198]}
+        budget_remain_pct: {type: [number, "null"], description: Share of the budget left., examples: [82.1]}
+        budget_at_risk: {type: [boolean, "null"], description: Little budget is left., examples: [false]}
+        budget_remain_human: {type: [string, "null"], description: Downtime left as text., examples: [36m 38s]}
+        breached: {type: [boolean, "null"], description: The target was missed., examples: [false]}
+    SLAEntry:
+      type: object
+      description: One monitor in a report. Measured values are `null` without checks.
+      required: [monitor_id, monitor_name, has_data, target, uptime_pct, total_checks, up_checks, down_checks, budget_secs, used_secs, remain_secs, budget_remain_pct, budget_at_risk, breached]
+      properties:
+        monitor_id: {$ref: "#/components/schemas/ID", description: The monitor.}
+        monitor_name: {type: string, description: Its name., examples: [Checkout API]}
+        has_data: {type: boolean, description: Whether anything was measured., examples: [true]}
+        target: {type: number, description: Goal in percent., examples: [99.9]}
+        uptime_pct: {type: [number, "null"], description: Uptime., examples: [99.95]}
+        total_checks: {type: integer, description: Checks., examples: [43200]}
+        up_checks: {type: integer, description: Good checks., examples: [43178]}
+        down_checks: {type: integer, description: Failed checks., examples: [22]}
+        budget_secs: {type: integer, description: Downtime the target allows., examples: [2592]}
+        used_secs: {type: [integer, "null"], description: Downtime., examples: [1320]}
+        remain_secs: {type: [integer, "null"], description: Downtime left., examples: [1272]}
+        budget_remain_pct: {type: [number, "null"], description: Share of the budget left., examples: [49.1]}
+        budget_at_risk: {type: [boolean, "null"], description: Little budget is left., examples: [false]}
+        breached: {type: [boolean, "null"], description: The target was missed., examples: [false]}
+    SLAReport:
+      type: object
+      description: A monthly report.
+      required: [period, monitors, breached, entries]
+      properties:
+        period: {type: string, description: The month., examples: ["2026-11"]}
+        monitors: {type: integer, description: Monitors in the report., examples: [1]}
+        breached: {type: integer, description: Monitors that missed their target., examples: [0]}
+        entries: {type: array, items: {$ref: "#/components/schemas/SLAEntry"}, description: One per monitor.}
+    SLAExport:
+      type: object
+      description: A report as a file.
+      required: [period, entries]
+      properties:
+        period: {type: string, description: The month., examples: ["2026-11"]}
+        entries: {type: array, items: {$ref: "#/components/schemas/SLAEntry"}, description: One per monitor.}
+
+    Incident:
+      type: object
+      description: A period of downtime or degradation.
+      required: [id, monitor_id, status, severity, cause, started_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Incident id.}
+        monitor_id: {$ref: "#/components/schemas/ID", description: Its monitor.}
+        monitor_name: {type: string, description: Monitor name. Needs `monitors.read`., examples: [Checkout API]}
+        status: {$ref: "#/components/schemas/IncidentStatus", description: Its state.}
+        severity: {$ref: "#/components/schemas/Severity", description: How bad it is.}
+        cause: {type: string, description: Why it opened., examples: [Monitor check failed]}
+        started_at: {$ref: "#/components/schemas/Timestamp", description: When it opened.}
+        acknowledged_at: {$ref: "#/components/schemas/Timestamp", description: When someone took it.}
+        acknowledged_by: {type: string, description: Who took it., examples: [sam]}
+        resolved_at: {$ref: "#/components/schemas/Timestamp", description: When it closed.}
+        resolved_by: {type: string, description: Who closed it., examples: [system]}
+    IncidentEvent:
+      type: object
+      description: A timeline entry.
+      required: [id, incident_id, type, message, created_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Entry id.}
+        incident_id: {$ref: "#/components/schemas/ID", description: Its incident.}
+        type: {type: string, description: What happened., examples: [created]}
+        message: {type: string, description: Detail., examples: [Monitor check failed]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When.}
+    IncidentDetail:
+      type: object
+      description: An incident with its timeline.
+      required: [incident, timeline]
+      properties:
+        incident: {$ref: "#/components/schemas/Incident"}
+        timeline: {type: array, items: {$ref: "#/components/schemas/IncidentEvent"}, description: What happened.}
+    SeverityChange:
+      type: object
+      description: A severity to set.
+      required: [severity]
+      properties: {severity: {$ref: "#/components/schemas/Severity", description: The severity.}}
+
+    ChannelInput:
+      type: object
+      description: A notification channel to save. `name`, `type` and `settings` are required when creating.
+      properties:
+        name: {type: string, maxLength: 255, description: Display name., examples: [Ops]}
+        type: {type: string, enum: [webhook, email, telegram, discord, slack, ntfy, teams, pagerduty, opsgenie, pushover, googlechat, matrix, gotify], description: The service., examples: [slack]}
+        enabled: {type: boolean, description: Whether it receives alerts. Defaults to `true`., examples: [true]}
+        settings: {type: object, description: "Options of the service. See [Notifications](notifications.html).", examples: [{webhook_url: "https://hooks.slack.com/services/T000/B000/XXXX"}]}
+        events: {type: array, items: {$ref: "#/components/schemas/EventType"}, description: Events to send. Empty sends all.}
+        clear_secrets: {type: array, items: {type: string}, description: Saved credentials to remove., examples: [[]]}
+    Channel:
+      type: object
+      description: A notification channel.
+      required: [id, name, type, enabled, settings, events, created_at, updated_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Channel id.}
+        name: {type: string, description: Display name., examples: [Ops]}
+        type: {type: string, description: The service., examples: [slack]}
+        enabled: {type: boolean, description: Whether it receives alerts., examples: [true]}
+        settings: {type: object, description: Options without credentials., examples: [{channel: "#alerts"}]}
+        events: {type: [array, "null"], items: {$ref: "#/components/schemas/EventType"}, description: Events it receives. Empty means all.}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+        updated_at: {$ref: "#/components/schemas/Timestamp", description: When it last changed.}
+    Delivery:
+      type: object
+      description: The outcome of one alert to one channel.
+      required: [id, channel_id, channel_name, channel_type, event_type, status, sent_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Delivery id.}
+        channel_id: {$ref: "#/components/schemas/ID", description: The channel.}
+        channel_name: {type: string, description: Channel name., examples: [Ops]}
+        channel_type: {type: string, description: The service., examples: [slack]}
+        monitor_id: {$ref: "#/components/schemas/ID", description: The monitor.}
+        monitor_name: {type: string, description: Monitor name., examples: [Checkout API]}
+        incident_id: {$ref: "#/components/schemas/ID", description: The incident.}
+        event_type: {type: string, description: The event., examples: [incident.created]}
+        status: {type: string, enum: [sent, failed], description: The outcome., examples: [sent]}
+        error: {type: string, description: Generic failure text., examples: [""]}
+        sent_at: {$ref: "#/components/schemas/Timestamp", description: When it was decided.}
+
+    EscalationStepInput:
+      type: object
+      description: A step to save.
+      required: [notification_channel_ids]
+      properties: &stepFields
+        step_order: {type: integer, description: Position. Assigned from the list order., examples: [0]}
+        delay_minutes: {type: integer, minimum: 0, description: Minutes to wait after the previous step., examples: [15]}
+        notification_channel_ids: {type: array, minItems: 1, items: {type: integer, format: int64}, description: Channels to alert., examples: [[2, 3]]}
+    EscalationStep:
+      type: object
+      description: A step of a policy.
+      required: [step_order, delay_minutes, notification_channel_ids]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Step id.}
+        policy_id: {$ref: "#/components/schemas/ID", description: Its policy.}
+        <<: *stepFields
+    EscalationPolicyInput:
+      type: object
+      description: A policy to save. `name` and `steps` are required when creating.
+      properties:
+        name: {type: string, maxLength: 255, description: Display name., examples: [Production]}
+        description: {type: string, maxLength: 5000, description: Notes., examples: [""]}
+        enabled: {type: boolean, description: Whether it runs., examples: [true]}
+        repeat: {type: boolean, description: Start over after the last step., examples: [false]}
+        steps: {type: array, minItems: 1, maxItems: 1000, items: {$ref: "#/components/schemas/EscalationStepInput"}, description: "The steps in order, up to 1,000."}
+    EscalationPolicy:
+      type: object
+      description: An escalation policy.
+      required: [id, name, description, enabled, repeat, created_at, updated_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Policy id.}
+        name: {type: string, description: Display name., examples: [Production]}
+        description: {type: string, description: Notes., examples: [""]}
+        enabled: {type: boolean, description: Whether it runs., examples: [true]}
+        repeat: {type: boolean, description: Start over after the last step., examples: [false]}
+        steps: {type: array, items: {$ref: "#/components/schemas/EscalationStep"}, description: The steps in order.}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+        updated_at: {$ref: "#/components/schemas/Timestamp", description: When it last changed.}
+
+    RotationCreate:
+      type: object
+      description: A new rotation.
+      required: [name, channel_ids, period]
+      properties: &rotationWrite
+        name: {type: string, maxLength: 255, description: Display name., examples: [Platform]}
+        channel_ids: {type: array, minItems: 1, items: {type: integer, format: int64}, description: Channels in order., examples: [[1, 2]]}
+        period: {type: string, enum: [daily, weekly], description: How long each channel is on call., examples: [weekly]}
+        current_index: {type: integer, description: Position of the channel on call., examples: [0]}
+        override_channel_id: {type: [integer, "null"], format: int64, description: Channel standing in., examples: [null]}
+        override_until: {type: [string, "null"], format: date-time, description: When the stand-in ends., examples: [null]}
+    RotationUpdate:
+      type: object
+      description: Changes to a rotation.
+      properties: {<<: *rotationWrite}
+    Rotation:
+      type: object
+      description: An on-call rotation.
+      required: [id, name, channel_ids, period, current_index, period_started_at, created_at, updated_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Rotation id.}
+        <<: *rotationWrite
+        period_started_at: {$ref: "#/components/schemas/Timestamp", description: When the current period began.}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+        updated_at: {$ref: "#/components/schemas/Timestamp", description: When it last changed.}
+    RotationOverride:
+      type: object
+      description: An override. Both `null` clears it.
+      properties:
+        override_channel_id: {type: [integer, "null"], format: int64, description: Channel standing in., examples: [2]}
+        override_until: {type: [string, "null"], format: date-time, description: When it ends., examples: ["2026-12-14T08:00:00Z"]}
+    OnCall:
+      type: object
+      description: Who is on call in one rotation.
+      required: [rotation_id, rotation_name, channel_id, override]
+      properties:
+        rotation_id: {$ref: "#/components/schemas/ID", description: The rotation.}
+        rotation_name: {type: string, description: Its name., examples: [Platform]}
+        channel_id: {$ref: "#/components/schemas/ID", description: The channel on call.}
+        channel_name: {type: string, description: Its name., examples: [Sam]}
+        override: {type: boolean, description: Whether this is a stand-in., examples: [false]}
+    CurrentOnCall:
+      type: object
+      description: Who is on call.
+      required: [on_call]
+      properties: {on_call: {type: array, items: {$ref: "#/components/schemas/OnCall"}, description: One per rotation.}}
+
+    MaintenanceInput:
+      type: object
+      description: A maintenance window to save.
+      required: [name]
+      properties: &windowWrite
+        name: {type: string, maxLength: 255, description: Display name., examples: [Database upgrade]}
+        monitor_ids: {type: array, items: {type: integer, format: int64}, description: Monitors covered. Empty covers all., examples: [[1, 2]]}
+        start_time: {$ref: "#/components/schemas/Timestamp", description: Start. Not needed for `manual`.}
+        end_time: {type: string, format: date-time, description: End. Not needed for `manual`., examples: ["2026-12-11T11:30:00Z"]}
+        recurring: {type: string, enum: ["", daily, weekly, monthly, cron, manual], description: How it repeats. Empty runs once., examples: [""]}
+        cron_expr: {type: string, maxLength: 255, description: Cron expression for `cron`., examples: [""]}
+        active: {type: boolean, description: Whether a manual window is on., examples: [false]}
+    MaintenanceWindow:
+      type: object
+      description: A maintenance window.
+      required: [id, name, monitor_ids, start_time, end_time, active, created_at, updated_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Window id.}
+        <<: *windowWrite
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+        updated_at: {$ref: "#/components/schemas/Timestamp", description: When it last changed.}
+    ActiveState:
+      type: object
+      description: Whether a window is on.
+      required: [active]
+      properties: {active: {type: boolean, description: The new state., examples: [true]}}
+
+    GroupInput:
+      type: object
+      description: A group to save.
+      required: [name]
+      properties: &groupWrite
+        name: {type: string, maxLength: 255, description: Display name., examples: [Production]}
+        sort_order: {type: integer, minimum: 0, description: Position in lists., examples: [0]}
+    Group:
+      type: object
+      description: A monitor group.
+      required: [id, name, sort_order, created_at, updated_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Group id.}
+        <<: *groupWrite
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+        updated_at: {$ref: "#/components/schemas/Timestamp", description: When it last changed.}
+    TagInput:
+      type: object
+      description: A tag to save.
+      required: [name]
+      properties: &tagWrite
+        name: {type: string, maxLength: 50, description: Tag name., examples: [environment]}
+        color: {type: string, description: Hex colour., examples: ["#2563eb"]}
+    Tag:
+      type: object
+      description: A tag.
+      required: [id, name, color, created_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Tag id.}
+        <<: *tagWrite
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+    ProxyInput:
+      type: object
+      description: A proxy to save. `name`, `protocol`, `host` and `port` are required when creating.
+      properties:
+        name: {type: string, maxLength: 255, description: Display name., examples: [Frankfurt]}
+        protocol: {type: string, enum: [http, socks5], description: Proxy protocol., examples: [socks5]}
+        host: {type: string, maxLength: 255, description: Host name or address., examples: [proxy.example.com]}
+        port: {type: integer, minimum: 1, maximum: 65535, description: Port., examples: [1080]}
+        auth_user: {type: string, description: User name., examples: [""]}
+        auth_pass: {type: string, description: Password. Blank keeps the saved one., examples: [""]}
+        clear_auth_pass: {type: boolean, description: Remove the saved password., examples: [false]}
+        enabled: {type: boolean, default: false, description: "Whether it carries traffic. A new proxy is off unless this is `true`.", examples: [true]}
+    Proxy:
+      type: object
+      description: A proxy.
+      required: [id, name, protocol, host, port, enabled, created_at, updated_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Proxy id.}
+        name: {type: string, description: Display name., examples: [Frankfurt]}
+        protocol: {type: string, description: Proxy protocol., examples: [socks5]}
+        host: {type: string, description: Host name or address., examples: [proxy.example.com]}
+        port: {type: integer, description: Port., examples: [1080]}
+        auth_user: {type: string, description: User name., examples: [probe]}
+        enabled: {type: boolean, description: Whether it carries traffic., examples: [true]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+        updated_at: {$ref: "#/components/schemas/Timestamp", description: When it last changed.}
+
+    StatusPageInput:
+      type: object
+      description: A status page to save. `title` and `slug` are required when creating.
+      properties: &pageWrite
+        title: {type: string, maxLength: 200, description: Heading., examples: [Example status]}
+        slug: {type: string, maxLength: 50, description: Path the page is served at., examples: [status]}
+        description: {type: string, maxLength: 1000, description: Text under the heading., examples: [Current service health]}
+        enabled: {type: boolean, description: Publish the page., examples: [true]}
+        api_enabled: {type: boolean, description: Publish its data even when the page is not., examples: [false]}
+        show_incidents: {type: boolean, description: Show incidents., examples: [true]}
+        sort_order: {type: integer, minimum: 0, description: Position in lists., examples: [0]}
+        logo_url: {type: string, maxLength: 2048, description: Logo image., examples: [""]}
+        favicon_url: {type: string, maxLength: 2048, description: Favicon., examples: [""]}
+        custom_css: {type: string, maxLength: 10000, description: Extra CSS. Unsafe rules are removed., examples: [""]}
+        custom_header_html: {type: string, maxLength: 5000, description: Extra HTML. Unsafe markup is removed., examples: [""]}
+        analytics_script: {type: string, maxLength: 5000, description: Analytics snippet. Super administrators only., examples: [""]}
+        password: {type: string, description: Password for visitors. Empty removes it., writeOnly: true, examples: [""]}
+        monitors: {type: array, items: {$ref: "#/components/schemas/PageMonitor"}, description: What the page shows.}
+        status_page: {$ref: "#/components/schemas/StatusPage", description: "The page as `GET` returns it, in place of the fields above. `monitors` stays beside it. Values that cannot be set are ignored."}
+    StatusPage:
+      type: object
+      description: A status page.
+      required: [id, slug, title, description, custom_css, show_incidents, enabled, api_enabled, sort_order, logo_url, favicon_url, custom_header_html, password_enabled, analytics_script, created_at, updated_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Page id.}
+        title: {type: string, description: Heading., examples: [Example status]}
+        slug: {type: string, description: Path the page is served at., examples: [status]}
+        description: {type: string, description: Text under the heading., examples: [Current service health]}
+        enabled: {type: boolean, description: The page is published., examples: [true]}
+        api_enabled: {type: boolean, description: Its data is published., examples: [false]}
+        show_incidents: {type: boolean, description: Incidents are shown., examples: [true]}
+        password_enabled: {type: boolean, description: Visitors need a password., examples: [false]}
+        sort_order: {type: integer, minimum: 0, description: Position in lists., examples: [0]}
+        logo_url: {type: string, description: Logo image., examples: [""]}
+        favicon_url: {type: string, description: Favicon., examples: [""]}
+        custom_css: {type: string, description: Extra CSS., examples: [""]}
+        custom_header_html: {type: string, description: Extra HTML., examples: [""]}
+        analytics_script: {type: string, description: Analytics snippet., examples: [""]}
+        monitor_count: {type: integer, description: Monitors on the page., examples: [4]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
+        updated_at: {$ref: "#/components/schemas/Timestamp", description: When it last changed.}
+    PageMonitor:
+      type: object
+      description: A monitor on a page.
+      required: [monitor_id]
+      properties:
+        page_id: {type: integer, format: int64, readOnly: true, description: The page., examples: [1]}
+        monitor_id: {$ref: "#/components/schemas/ID", description: The monitor.}
+        sort_order: {type: integer, description: Position., examples: [0]}
+        group_name: {type: string, maxLength: 255, description: Heading it appears under., examples: [API]}
+    StatusPageDetail:
+      type: object
+      description: A page with its monitors.
+      required: [status_page, monitors]
+      properties:
+        status_page: {$ref: "#/components/schemas/StatusPage"}
+        monitors: {type: array, items: {$ref: "#/components/schemas/PageMonitor"}, description: What the page shows.}
+    PublicStatusPage:
+      type: object
+      description: What visitors of a page see.
+      required: [page, overall_status, monitors, incidents]
+      properties:
+        page:
+          type: object
+          description: Heading and text.
+          examples: [{title: Example status, description: Current service health}]
+          required: [title, description]
+          properties: {title: {type: string}, description: {type: string}}
+        overall_status: {type: string, enum: [operational, degraded, major_outage, unknown], description: The worst current state., examples: [operational]}
+        monitors: {type: array, items: {$ref: "#/components/schemas/PublicMonitor"}, description: The services.}
+        incidents: {type: array, items: {$ref: "#/components/schemas/PublicIncident"}, description: Recent incidents.}
+    PublicMonitor:
+      type: object
+      description: A published service.
+      required: [id, name, type, status, uptime_90d, total_checks, daily_uptime]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Monitor id.}
+        name: {type: string, description: Its name., examples: [Checkout API]}
+        type: {$ref: "#/components/schemas/MonitorType", description: What it checks.}
+        status: {type: string, description: Current state., examples: [up]}
+        uptime_90d: {type: [number, "null"], description: Uptime over 90 days. `null` without checks., examples: [99.98]}
+        total_checks: {type: integer, description: Checks over 90 days., examples: [129600]}
+        daily_uptime: {type: array, items: {$ref: "#/components/schemas/DailyUptime"}, description: One per day.}
+    PublicIncident:
+      type: object
+      description: A published incident.
+      required: [id, monitor_id, status, severity, cause, started_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Incident id.}
+        monitor_id: {$ref: "#/components/schemas/ID", description: Its monitor.}
+        monitor_name: {type: string, description: Monitor name., examples: [Checkout API]}
+        status: {$ref: "#/components/schemas/IncidentStatus", description: Its state.}
+        severity: {$ref: "#/components/schemas/Severity", description: How bad it is.}
+        cause: {type: string, description: Summary., examples: [Monitor check failed]}
+        started_at: {$ref: "#/components/schemas/Timestamp", description: When it opened.}
+        acknowledged_at: {$ref: "#/components/schemas/Timestamp", description: When someone took it.}
+        resolved_at: {$ref: "#/components/schemas/Timestamp", description: When it closed.}
+    DailyUptime:
+      type: object
+      description: One day's checks.
+      required: [date, total_checks, up_checks, down_checks, uptime_pct]
+      properties:
+        date: {type: string, format: date, description: The day., examples: ["2026-12-11"]}
+        total_checks: {type: integer, description: Checks., examples: [1440]}
+        up_checks: {type: integer, description: Good checks., examples: [1440]}
+        down_checks: {type: integer, description: Failed checks., examples: [0]}
+        uptime_pct: {type: number, description: Uptime., examples: [100]}
+    SubscriptionInput:
+      type: object
+      description: Where to send updates.
+      required: [type]
+      properties:
+        type: {type: string, enum: [email, webhook], description: Kind of subscription., examples: [email]}
+        email: {type: string, maxLength: 254, description: Address for `email`., examples: [alerts@example.com]}
+        webhook_url: {type: string, description: HTTPS URL for `webhook`., examples: [""]}
+    Subscriber:
+      type: object
+      description: A subscriber.
+      required: [id, status_page_id, type, confirmed, created_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Subscriber id.}
+        status_page_id: {$ref: "#/components/schemas/ID", description: The page.}
+        type: {type: string, enum: [email, webhook], description: Kind., examples: [email]}
+        email: {type: string, description: Address., examples: [alerts@example.com]}
+        confirmed: {type: boolean, description: Whether it receives updates., examples: [true]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it signed up.}
+    SubscriberList:
+      type: object
+      description: A page's subscribers.
+      required: [count, data]
+      properties:
+        count: {type: integer, description: Confirmed subscribers., examples: [1]}
+        data: {type: array, items: {$ref: "#/components/schemas/Subscriber"}, description: The subscribers.}
+
+    AgentInput:
+      type: object
+      description: An agent to enrol.
+      required: [name]
+      properties:
+        name: {type: string, maxLength: 255, description: Display name., examples: [frankfurt]}
+        location: {type: string, description: Where it runs., examples: ["Frankfurt, DE"]}
+    AgentCreated:
+      type: object
+      description: A new agent and its token.
+      required: [id, name, token]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Agent id.}
+        name: {type: string, maxLength: 255, description: Display name., examples: [frankfurt]}
+        token: {type: string, description: Its token. Shown once., examples: [5d41402abc4b2a76b9719d911017c592ae1f9b1d4e6c8f02a7b3c5d9e0f14826]}
+    AgentDeleted:
+      type: object
+      description: Confirms a deletion.
+      required: [status, agent_disabled_monitor_ids]
+      properties:
+        status: {type: string, description: What happened., examples: [deleted]}
+        agent_disabled_monitor_ids: {type: array, items: {type: integer, format: int64}, description: Monitors no longer checked by any agent., examples: [[]]}
+    Agent:
+      type: object
+      description: A probe agent.
+      required: [id, name, location, enabled, created_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Agent id.}
+        name: {type: string, maxLength: 255, description: Display name., examples: [frankfurt]}
+        location: {type: string, description: Where it runs., examples: ["Frankfurt, DE"]}
+        last_heartbeat: {$ref: "#/components/schemas/Timestamp", description: When it last called the server.}
+        enabled: {type: boolean, description: Whether it may run checks., examples: [true]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When it was enrolled.}
+    AgentStatus:
+      type: object
+      description: An agent's connectivity.
+      required: [id, name, location, online]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Agent id.}
+        name: {type: string, maxLength: 255, description: Display name., examples: [frankfurt]}
+        location: {type: string, description: Where it runs., examples: ["Frankfurt, DE"]}
+        online: {type: boolean, description: Called in the last two minutes., examples: [true]}
+        last_seen: {type: string, description: How long ago it called., examples: [12s ago]}
+    AgentStatusList:
+      type: object
+      description: Connectivity of every agent.
+      required: [agents]
+      properties: {agents: {type: array, items: {$ref: "#/components/schemas/AgentStatus"}, description: The agents.}}
+    AgentJob:
+      type: object
+      description: A check to run.
+      required: [config_revision, id, name, type, target, interval, timeout]
+      properties:
+        config_revision: {type: integer, format: int64, description: Send it back with the result., examples: [7]}
+        id: {$ref: "#/components/schemas/ID", description: Monitor id.}
+        name: {type: string, description: Monitor name., examples: [Checkout API]}
+        type: {$ref: "#/components/schemas/MonitorType", description: What to check.}
+        target: {type: string, description: Where., examples: ["https://shop.example.com/health"]}
+        interval: {type: integer, description: Seconds between checks., examples: [60]}
+        timeout: {type: integer, description: Seconds before it fails., examples: [10]}
+        settings: {type: object, description: Options of the type., examples: [{method: GET}]}
+        assertions: {$ref: "#/components/schemas/Assertions", description: Conditions the agent applies itself. Only those on the status code.}
+    AgentJobs:
+      type: object
+      description: An agent's jobs.
+      required: [agent_id, jobs]
+      properties:
+        agent_id: {$ref: "#/components/schemas/ID", description: The agent.}
+        jobs: {type: array, items: {$ref: "#/components/schemas/AgentJob"}, description: The checks.}
+    AgentResult:
+      type: object
+      description: The outcome of a job.
+      required: [monitor_id, config_revision, status, response_time]
+      properties:
+        monitor_id: {$ref: "#/components/schemas/ID", description: The monitor.}
+        config_revision: {type: integer, format: int64, description: The job's revision., examples: [7]}
+        status: {type: string, enum: [up, down, degraded], description: The outcome., examples: [up]}
+        response_time: {type: integer, description: Milliseconds., examples: [182]}
+        status_code: {type: integer, description: HTTP status., examples: [200]}
+        message: {type: string, description: Error or detail., examples: [""]}
+        body_hash: {type: string, description: Body hash., examples: [""]}
+        cert_fingerprint: {type: string, description: Certificate hash., examples: [""]}
+        dns_records: {type: string, description: DNS answers as a JSON array., examples: [""]}
+        checked_at: {$ref: "#/components/schemas/Timestamp", description: When it ran. Defaults to now.}
+    AgentReceipt:
+      type: object
+      description: What became of a batch.
+      required: [accepted, rejected, stale, failed, agent, time]
+      properties:
+        accepted: {type: integer, description: Stored., examples: [12]}
+        rejected: {type: integer, description: "Not stored, for any reason.", examples: [0]}
+        stale: {type: integer, description: Rejected because the monitor changed., examples: [0]}
+        failed: {type: integer, description: Rejected by a server error., examples: [0]}
+        failed_monitors: {type: array, items: {$ref: "#/components/schemas/ID"}, description: Monitors whose results met a server error. Check them again., examples: [[]]}
+        agent: {type: string, description: Agent name., examples: [frankfurt]}
+        time: {$ref: "#/components/schemas/Timestamp", description: Server time.}
+
+    Health:
+      type: object
+      description: Server state.
+      required: [status, uptime]
+      properties:
+        status: {type: string, description: Always `ok`., examples: [ok]}
+        uptime: {type: string, description: Time since it started., examples: [72h3m0.5s]}
+    Overview:
+      type: object
+      description: Monitor totals.
+      required: [monitors]
+      properties:
+        monitors:
+          type: object
+          description: Monitors by state.
+          examples: [{up: 41, down: 1, degraded: 0, paused: 2, pending: 0, total: 44}]
+          required: [up, down, degraded, paused, pending, total]
+          properties: {up: {type: integer}, down: {type: integer}, degraded: {type: integer}, paused: {type: integer}, pending: {type: integer}, total: {type: integer}}
+    RequestLog:
+      type: object
+      description: A request the server handled.
+      required: [id, method, path, status_code, latency_ms, client_ip, user_agent, referer, route_group, created_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Entry id.}
+        method: {type: string, description: HTTP method., examples: [GET]}
+        path: {type: string, description: Path without secrets., examples: [/api/v1/monitors]}
+        status_code: {type: integer, description: HTTP status., examples: [200]}
+        latency_ms: {type: integer, description: Milliseconds., examples: [4]}
+        client_ip: {type: string, description: Caller's address., examples: [203.0.113.7]}
+        user_agent: {type: string, description: Caller's program., examples: [curl/8.9.1]}
+        referer: {type: string, description: Referring page., examples: [""]}
+        monitor_id: {$ref: "#/components/schemas/ID", description: The monitor it was about.}
+        route_group: {type: string, description: Route group., examples: [api]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When.}
+    RequestLogStats:
+      type: object
+      description: Request totals.
+      required: [total_requests, unique_visitors, avg_latency_ms, top_paths, top_referers]
+      properties:
+        total_requests: {type: integer, description: Requests., examples: [5210]}
+        unique_visitors: {type: integer, description: Different addresses., examples: [37]}
+        avg_latency_ms: {type: integer, description: Mean milliseconds., examples: [6]}
+        top_paths: {type: array, items: {$ref: "#/components/schemas/PathCount"}, description: Busiest paths.}
+        top_referers: {type: array, items: {$ref: "#/components/schemas/PathCount"}, description: Busiest referrers.}
+    PathCount:
+      type: object
+      description: A path or referrer and its requests.
+      required: [path, count]
+      properties:
+        path: {type: string, description: The path or referrer., examples: [/status]}
+        count: {type: integer, description: Requests., examples: [1204]}
+    AuditEntry:
+      type: object
+      description: A recorded change.
+      required: [id, action, entity, entity_id, api_key_name, created_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID", description: Entry id.}
+        action: {type: string, description: What was done., examples: [update]}
+        entity: {type: string, description: Kind of object., examples: [monitor]}
+        entity_id: {type: integer, format: int64, description: Its id. `0` for bulk and global actions., examples: [1]}
+        api_key_name: {type: string, description: Key that did it., examples: [deploy-bot]}
+        detail: {type: string, description: More detail., examples: [""]}
+        created_at: {$ref: "#/components/schemas/Timestamp", description: When.}
+    ConfigurationFile:
+      type: object
+      description: A portable configuration. Ids refer to objects inside the file. See [Backup](backup.html).
+      required: [version]
+      properties:
+        version: {type: integer, description: Format version., examples: [2]}
+        exported_at: {$ref: "#/components/schemas/Timestamp", description: When it was made.}
+        redacted: {type: boolean, description: Credentials were left out., examples: [false]}
+        monitors: {type: [array, "null"], items: {type: object}, description: Monitors., examples: [[]]}
+        monitor_groups: {type: [array, "null"], items: {type: object}, description: Groups., examples: [[]]}
+        tags: {type: [array, "null"], items: {type: object}, description: Tags., examples: [[]]}
+        proxies: {type: [array, "null"], items: {type: object}, description: Proxies., examples: [[]]}
+        notification_channels: {type: [array, "null"], items: {type: object}, description: Channels., examples: [[]]}
+        escalation_policies: {type: [array, "null"], items: {type: object}, description: Policies., examples: [[]]}
+        on_call_rotations: {type: [array, "null"], items: {type: object}, description: Rotations., examples: [[]]}
+        maintenance_windows: {type: [array, "null"], items: {type: object}, description: Windows., examples: [[]]}
+        status_pages: {type: [array, "null"], items: {type: object}, description: Pages., examples: [[]]}
+        agents: {type: [array, "null"], items: {type: object}, description: Agent names., examples: [[]]}
+    ImportResult:
+      type: object
+      description: What an import created.
+      required: [groups_created, tags_created, proxies_created, channels_created, monitors_created, maintenance_created, status_pages_created, escalations_created, rotations_created, skipped, errors]
+      properties:
+        groups_created: {type: integer, description: Groups., examples: [2]}
+        tags_created: {type: integer, description: Tags., examples: [3]}
+        proxies_created: {type: integer, description: Proxies., examples: [0]}
+        channels_created: {type: integer, description: Channels., examples: [1]}
+        monitors_created: {type: integer, description: Monitors., examples: [12]}
+        maintenance_created: {type: integer, description: Windows., examples: [0]}
+        status_pages_created: {type: integer, description: Pages., examples: [1]}
+        escalations_created: {type: integer, description: Policies., examples: [1]}
+        rotations_created: {type: integer, description: Rotations., examples: [0]}
+        skipped: {type: integer, description: Already present., examples: [0]}
+        errors: {type: integer, description: "Always 0, because a failure rolls back.", examples: [0]}
+        heartbeats: {type: array, items: {$ref: "#/components/schemas/ImportedHeartbeat"}, description: New ping tokens. Shown once.}
+    ImportedHeartbeat:
+      type: object
+      description: The new token of an imported heartbeat monitor.
+      required: [monitor_id, monitor_name, token]
+      properties:
+        monitor_id: {$ref: "#/components/schemas/ID", description: The monitor.}
+        monitor_name: {type: string, description: Its name., examples: [Nightly backup]}
+        token: {type: string, description: Its ping token., examples: [a1b2c3d4e5f6]}
+    DatabaseSize:
+      type: object
+      description: Size of the database.
+      required: [size_bytes]
+      properties: {size_bytes: {type: integer, format: int64, description: Bytes., examples: [73400320]}}
+
+    MonitorList: {type: object, description: A page of monitors., required: [data, total, page, per_page, total_pages], properties: {data: {type: array, items: {$ref: "#/components/schemas/Monitor"}, description: The monitors.}, <<: &paging {total: {type: integer, description: Results on all pages., examples: [1]}, page: {type: integer, description: This page., examples: [1]}, per_page: {type: integer, description: Results per page., examples: [20]}, total_pages: {type: integer, description: Pages., examples: [1]}}}}
+    CheckResultList: {type: object, description: A page of checks., required: [data, total, page, per_page, total_pages], properties: {data: {type: array, items: {$ref: "#/components/schemas/CheckResult"}, description: The checks.}, <<: *paging}}
+    ContentChangeList: {type: object, description: A page of changes., required: [data, total, page, per_page, total_pages], properties: {data: {type: array, items: {$ref: "#/components/schemas/ContentChange"}, description: The changes.}, <<: *paging}}
+    IncidentList: {type: object, description: A page of incidents., required: [data, total, page, per_page, total_pages], properties: {data: {type: array, items: {$ref: "#/components/schemas/Incident"}, description: The incidents.}, <<: *paging}}
+    DeliveryList: {type: object, description: A page of deliveries., required: [data, total, page, per_page, total_pages], properties: {data: {type: array, items: {$ref: "#/components/schemas/Delivery"}, description: The deliveries.}, <<: *paging}}
+    RequestLogList: {type: object, description: A page of requests., required: [data, total, page, per_page, total_pages], properties: {data: {type: array, items: {$ref: "#/components/schemas/RequestLog"}, description: The requests.}, <<: *paging}}
+    AuditList: {type: object, description: A page of changes., required: [data, total, page, per_page, total_pages], properties: {data: {type: array, items: {$ref: "#/components/schemas/AuditEntry"}, description: The changes.}, <<: *paging}}
+    ChannelList: {type: object, description: All channels., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/Channel"}, description: The channels.}}}
+    EscalationPolicyList: {type: object, description: All policies., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/EscalationPolicy"}, description: The policies.}}}
+    RotationList: {type: object, description: All rotations., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/Rotation"}, description: The rotations.}}}
+    MaintenanceList: {type: object, description: All windows., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/MaintenanceWindow"}, description: The windows.}}}
+    GroupList: {type: object, description: All groups., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/Group"}, description: The groups.}}}
+    TagList: {type: object, description: All tags., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/Tag"}, description: The tags.}}}
+    ProxyList: {type: object, description: All proxies., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/Proxy"}, description: The proxies.}}}
+    StatusPageList: {type: object, description: All pages., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/StatusPage"}, description: The pages.}}}
+    AgentList: {type: object, description: All agents., required: [data], properties: {data: {type: array, items: {$ref: "#/components/schemas/Agent"}, description: The agents.}}}

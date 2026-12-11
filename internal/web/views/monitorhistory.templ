@@ -1,0 +1,132 @@
+package views
+
+import (
+	"fmt"
+
+	"github.com/y0f/asura/v4/internal/storage"
+)
+
+templ monitorChecks(p MonitorDetailParams) {
+	<section class="panel" aria-labelledby="checks-title">
+		<div class="panel-heading">
+			<h2 id="checks-title">
+				if p.Monitor.HasSampledMetrics() {
+					Recent checks
+				} else {
+					Recorded state history
+				}
+			</h2>
+			if p.Checks != nil && p.Checks.Total > 0 {
+				<span>{ fmt.Sprintf("%d total", p.Checks.Total) }</span>
+			}
+		</div>
+		if !p.showsDiagnostics() {
+			<p class="panel-note">Detailed check output requires diagnostic access. Status and measured probe timings remain visible.</p>
+		}
+		if checks := p.checks(); len(checks) > 0 {
+			@monitorCheckTable(p, checks)
+			if p.Checks.TotalPages > 1 {
+				@Pager(p.Checks.Page, p.Checks.TotalPages, fmt.Sprintf("Page %d of %d", p.Checks.Page, p.Checks.TotalPages), p.checksPageHref(p.Checks.Page-1), p.checksPageHref(p.Checks.Page+1))
+			}
+		} else if p.Monitor.HasSampledMetrics() {
+			@EmptyMessage("No checks yet.")
+		} else if p.Monitor.Type == "heartbeat" {
+			@EmptyMessage("Heartbeat pings update the current state; individual pings are not stored as checks.")
+		} else {
+			@EmptyMessage("No state changes recorded.")
+		}
+	</section>
+}
+
+templ monitorCheckTable(p MonitorDetailParams, checks []*storage.CheckResult) {
+	{{ columns := p.historyColumns() }}
+	<table class="data-table table-stacked">
+		<thead>
+			<tr>
+				<th scope="col">Status</th>
+				<th scope="col">Source</th>
+				if columns.Response {
+					<th scope="col">Response</th>
+				}
+				if columns.Code {
+					<th scope="col">Code</th>
+				}
+				if columns.Certificate {
+					<th scope="col">Cert</th>
+				}
+				if p.showsDiagnostics() {
+					<th scope="col">Message</th>
+				}
+				<th scope="col">Time</th>
+			</tr>
+		</thead>
+		<tbody>
+			for _, ck := range checks {
+				{{ probe := ck.ObservationKind == storage.ObservationProbe }}
+				<tr>
+					<td>@StatusPill(ck.Status)</td>
+					<td class="whitespace-nowrap text-muted">{ checkSource(ck) }</td>
+					if columns.Response {
+						<td class="num">
+							if probe {
+								{ responseTime(ck.ResponseTime, ck.Status) }
+							} else {
+								—
+							}
+						</td>
+					}
+					if columns.Code {
+						if probe && ck.StatusCode != 0 {
+							<td class={ "num", HttpStatusColor(ck.StatusCode) }>{ fmt.Sprint(ck.StatusCode) }</td>
+						} else {
+							<td class="text-muted">—</td>
+						}
+					}
+					if columns.Certificate {
+						if probe && ck.CertExpiry != nil {
+							<td class={ "num", CertColor(ck.CertExpiry) }>{ fmt.Sprintf("%dd", CertDays(ck.CertExpiry)) }</td>
+						} else {
+							<td class="text-muted">—</td>
+						}
+					}
+					if p.showsDiagnostics() {
+						<td class="max-w-65 truncate text-muted" title={ ck.Message }>
+							if ck.Message != "" {
+								{ ck.Message }
+							} else {
+								—
+							}
+						</td>
+					}
+					<td class="whitespace-nowrap text-muted">@RelTime(ck.CreatedAt)</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+templ monitorChanges(p MonitorDetailParams, changes []*storage.ContentChange) {
+	<section class="panel" aria-labelledby="changes-title">
+		<div class="panel-heading">
+			<h2 id="changes-title">Content changes</h2>
+			<span>{ fmt.Sprintf("%d total", p.Changes.Total) }</span>
+		</div>
+		<ul class="rows">
+			for _, change := range changes {
+				<li class="list-row">
+					<span class="text-muted">@RelTime(change.CreatedAt)</span>
+					if !p.showsDiagnostics() {
+						<span class="text-muted">Change recorded; details require diagnostic access.</span>
+					} else if change.Diff != "" {
+						<code class="truncate font-mono text-xs" title={ change.Diff }>{ change.Diff }</code>
+					} else {
+						<span class="text-muted">—</span>
+					}
+				</li>
+			}
+		</ul>
+		if p.Changes.TotalPages > 1 {
+			@Pager(p.Changes.Page, p.Changes.TotalPages, fmt.Sprintf("Page %d of %d", p.Changes.Page, p.Changes.TotalPages), p.changesPageHref(p.Changes.Page-1), p.changesPageHref(p.Changes.Page+1))
+		}
+	</section>
+}

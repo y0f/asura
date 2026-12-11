@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 type PostgreSQLChecker struct {
@@ -22,23 +19,18 @@ type PostgreSQLChecker struct {
 func (c *PostgreSQLChecker) Type() string { return "postgresql" }
 
 func (c *PostgreSQLChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.PostgreSQLSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.PostgreSQLSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
-	target := monitor.Target
-	if !strings.Contains(target, ":") {
-		target += ":5432"
-	}
+	target := withDefaultPort(monitor.Target, "5432")
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
-	dialer := &net.Dialer{Timeout: timeout, Control: safenet.MaybeDialControl(c.AllowPrivate)}
+	dialFn := monitorDialer(monitor, c.AllowPrivate)
 
 	start := time.Now()
-	conn, err := dialer.DialContext(ctx, "tcp", target)
+	conn, err := dialFn(ctx, "tcp", target)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
 		return &Result{Status: "down", ResponseTime: elapsed, Message: fmt.Sprintf("connection failed: %v", err)}, nil
@@ -79,12 +71,25 @@ func (c *PostgreSQLChecker) Check(ctx context.Context, monitor *model.Monitor) (
 		return &Result{Status: "up", ResponseTime: elapsed, Message: "PostgreSQL accepting connections"}, nil
 	}
 	if header[0] == 'E' {
-		if msg, ok := parsePGError(payload); ok {
-			return &Result{Status: "up", ResponseTime: elapsed, Message: "PostgreSQL up: " + msg}, nil
+		if code, msg, ok := parsePGError(payload); ok {
+			return pgErrorResult(code, msg, elapsed), nil
 		}
 	}
 
 	return &Result{Status: "down", ResponseTime: elapsed, Message: "unexpected PostgreSQL response"}, nil
+}
+
+// pgErrorResult classifies a refused connection. A server that rejects the
+// monitor's credentials or privileges is serving clients; one that is starting
+// up, shutting down, out of connections or missing the database is not.
+func pgErrorResult(code, message string, elapsed int64) *Result {
+	const insufficientPrivilege = "42501"
+	authorizationFailure := strings.HasPrefix(code, "28") || code == insufficientPrivilege
+	if authorizationFailure {
+		return &Result{Status: "up", ResponseTime: elapsed, Message: "PostgreSQL up: " + message}
+	}
+	return &Result{Status: "down", ResponseTime: elapsed,
+		Message: fmt.Sprintf("PostgreSQL refused the connection: %s (SQLSTATE %s)", message, code)}
 }
 
 func buildStartupMessage(user, database string) []byte {
@@ -136,34 +141,34 @@ func validPGAuthentication(payload []byte) bool {
 	return false
 }
 
-func parsePGError(payload []byte) (string, bool) {
+func parsePGError(payload []byte) (code, message string, ok bool) {
 	var seen [256]bool
-	var message string
 	for len(payload) > 0 {
 		kind := payload[0]
 		payload = payload[1:]
 		if kind == 0 {
-			return message, len(payload) == 0 && seen['S'] && seen['C'] && seen['M']
+			return code, message, len(payload) == 0 && seen['S'] && seen['C'] && seen['M']
 		}
 		end := bytes.IndexByte(payload, 0)
 		if end < 0 || seen[kind] || (end == 0 && (kind == 'S' || kind == 'C' || kind == 'M')) {
-			return "", false
+			return "", "", false
 		}
 		seen[kind] = true
 		if kind == 'C' {
 			if end != 5 {
-				return "", false
+				return "", "", false
 			}
 			for _, b := range payload[:end] {
 				if (b < '0' || b > '9') && (b < 'A' || b > 'Z') {
-					return "", false
+					return "", "", false
 				}
 			}
+			code = string(payload[:end])
 		}
 		if kind == 'M' {
 			message = string(payload[:end])
 		}
 		payload = payload[end+1:]
 	}
-	return "", false
+	return "", "", false
 }

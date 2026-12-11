@@ -1,6 +1,6 @@
 package views
 
-import "github.com/y0f/asura/v3/internal/storage"
+import "github.com/y0f/asura/v4/internal/storage"
 
 type checkHistoryColumns struct {
 	Response, Code, Certificate bool
@@ -19,10 +19,18 @@ func (p MonitorDetailParams) historyColumns() checkHistoryColumns {
 	return columns
 }
 
-func observationLabel(kind string) string {
-	switch kind {
+// checkSource says where a check ran. An agent's name needs agents.read.
+func checkSource(check *storage.CheckResult) string {
+	switch check.ObservationKind {
 	case storage.ObservationProbe:
-		return "Probe"
+		switch {
+		case check.AgentName != "":
+			return check.AgentName
+		case check.AgentID != nil:
+			return "Agent"
+		default:
+			return "Server"
+		}
 	case storage.ObservationManual:
 		return "Manual state"
 	case storage.ObservationHeartbeat:

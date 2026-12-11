@@ -16,14 +16,14 @@ type ProxyUpdate func(current *Proxy) (*Proxy, error)
 var ErrProxyPasswordStorage = errors.New("passwords starting with the reserved storage prefix require database encryption")
 var ErrProxyRoutingForbidden = errors.New("changing proxy routing requires update and assignment authority for every monitor using it")
 
-func (s *SQLiteStore) encryptProxyPassword(value string) (string, error) {
+func (s *SQLStore) encryptProxyPassword(value string) (string, error) {
 	if s.enc == nil && strings.HasPrefix(value, encPrefix) {
 		return "", ErrProxyPasswordStorage
 	}
 	return s.encryptSettings(value)
 }
 
-func (s *SQLiteStore) scanProxy(scan func(...any) error) (*Proxy, error) {
+func (s *SQLStore) scanProxy(scan func(...any) error) (*Proxy, error) {
 	var p Proxy
 	var createdAt, updatedAt, authPass string
 	if err := scan(&p.ID, &p.Name, &p.Protocol, &p.Host, &p.Port, &p.AuthUser, &authPass, &p.Enabled, &createdAt, &updatedAt); err != nil {
@@ -38,7 +38,7 @@ func (s *SQLiteStore) scanProxy(scan func(...any) error) (*Proxy, error) {
 	return &p, nil
 }
 
-func (s *SQLiteStore) UpdateProxyWith(ctx context.Context, id int64, prepare ProxyUpdate, access ...MonitorAccess) (*Proxy, error) {
+func (s *SQLStore) UpdateProxyWith(ctx context.Context, id int64, prepare ProxyUpdate, access ...MonitorAccess) (*Proxy, error) {
 	if prepare == nil {
 		return nil, fmt.Errorf("missing proxy update")
 	}

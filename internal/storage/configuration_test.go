@@ -489,7 +489,7 @@ func TestConfigurationAgentJobEligibilitySurvivesFullRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pair := range []struct {
-		store *SQLiteStore
+		store *SQLStore
 		agent *Agent
 	}{{source, sourceAgent}, {destination, destinationAgent}} {
 		jobs, err := pair.store.ListAgentJobs(ctx, pair.agent.ID)
@@ -501,10 +501,6 @@ func TestConfigurationAgentJobEligibilitySurvivesFullRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, m := range state.Monitors {
-			eligible, err := pair.store.AgentMayCheckMonitor(ctx, pair.agent.ID, m.ID)
-			if err != nil || eligible != (m.Name == "eligible request data") {
-				t.Fatalf("agent result admission changed for %s: %v %v", m.Name, eligible, err)
-			}
 			if m.Name == "unassigned" {
 				if !m.AgentEnabled || len(m.AgentIDs) != 0 {
 					t.Fatal("inert flag or empty assignments changed")

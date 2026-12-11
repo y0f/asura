@@ -11,7 +11,7 @@ var ErrGroupNotEmpty = errors.New("move the group's monitors before deleting it"
 // DeleteEmptyMonitorGroup is the request-facing deletion policy. Deleting a
 // group must not silently move monitors around their independently scoped
 // update/assignment permissions. Admission and deletion share the writer lock.
-func (s *SQLiteStore) DeleteEmptyMonitorGroup(ctx context.Context, id int64) error {
+func (s *SQLStore) DeleteEmptyMonitorGroup(ctx context.Context, id int64) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

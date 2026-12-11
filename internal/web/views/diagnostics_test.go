@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 	"golang.org/x/net/html"
 )
 
@@ -66,7 +66,7 @@ func TestSavedAssertionControlsDistinguishHiddenAndEmpty(t *testing.T) {
 				LayoutParams: LayoutParams{Perms: map[string]bool{"monitors.read": true, "diagnostics.read": diagnostics}},
 				Monitor:      &storage.Monitor{ID: 1, Type: "http"}, SecretsStored: map[string]bool{"assertions": stored},
 			}
-			doc := render(t, monitorAssertions(p))
+			doc := render(t, monitorConditions(p))
 			text := textOf(doc)
 			if got := strings.Contains(text, "Remove saved conditions"); got != stored {
 				t.Errorf("stored=%v removal control=%v", stored, got)

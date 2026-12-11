@@ -1,126 +1,73 @@
 package web
 
 import (
-	"database/sql"
-	"errors"
 	"net/http"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/validate"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
 func (h *Handler) Tags(w http.ResponseWriter, r *http.Request) {
+	h.renderTags(w, r, nil, views.Rejection{})
+}
+
+// renderTags lists the tags. A draft is a rejected submission, shown again in
+// the form with the reason.
+func (h *Handler) renderTags(w http.ResponseWriter, r *http.Request, draft *storage.Tag, rejected views.Rejection) {
 	tags, err := h.store.ListTags(r.Context())
 	if err != nil {
-		h.logger.Error("web: list tags", "error", err)
-		http.Error(w, "Failed to load tags", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load tags")
 		return
 	}
-
-	lp := h.newLayoutParams(r, "Tags", "tags")
 	h.renderComponent(w, r, views.TagListPage(views.TagListParams{
-		LayoutParams: lp,
+		LayoutParams: h.newLayoutParams(w, r, "Tags", "tags"),
 		Tags:         tags,
+		Draft:        draft,
+		Rejection:    rejected,
 	}))
 }
 
 func (h *Handler) TagCreate(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid tag form", http.StatusBadRequest)
+	if !h.parseForm(w, r) {
 		return
 	}
-	t := &storage.Tag{
-		Name:  r.FormValue("name"),
-		Color: r.FormValue("color"),
-	}
-
-	if err := validate.ValidateTag(t); err != nil {
-		h.setError(w, err.Error())
-		h.tagRedirect(w, r)
+	tag := tagForm(r, 0)
+	if err := h.app.Tags.Create(r.Context(), actor(r), tag); err != nil {
+		h.rejectTag(w, r, tag, err)
 		return
 	}
-
-	if err := h.store.CreateTag(r.Context(), t); err != nil {
-		h.tagWriteError(w, r, "create", err)
-		return
-	}
-
-	h.audit(r, "create", "tag", t.ID, "")
-	h.setFlash(w, "Tag created")
-	h.tagRedirect(w, r)
+	h.done(w, r, "Tag created", "/tags")
 }
 
 func (h *Handler) TagUpdate(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid tag form", http.StatusBadRequest)
+	if !h.parseForm(w, r) {
 		return
 	}
-	t := &storage.Tag{
-		ID:    id,
-		Name:  r.FormValue("name"),
-		Color: r.FormValue("color"),
-	}
-	if t.Color == "" {
-		t.Color = "#005bbf"
-	}
-
-	if err := validate.ValidateTag(t); err != nil {
-		h.setError(w, err.Error())
-		h.tagRedirect(w, r)
+	tag := tagForm(r, id)
+	if err := h.app.Tags.Update(r.Context(), actor(r), tag); err != nil {
+		h.rejectTag(w, r, tag, err)
 		return
 	}
-
-	if err := h.store.UpdateTag(r.Context(), t); err != nil {
-		h.tagWriteError(w, r, "update", err)
-		return
-	}
-
-	h.audit(r, "update", "tag", t.ID, "")
-	h.setFlash(w, "Tag updated")
-	h.tagRedirect(w, r)
+	h.done(w, r, "Tag updated", "/tags")
 }
 
 func (h *Handler) TagDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if err := h.store.DeleteTag(r.Context(), id); err != nil {
-		h.tagWriteError(w, r, "delete", err)
-		return
-	}
-	h.audit(r, "delete", "tag", id, "")
-	h.setFlash(w, "Tag deleted")
-	h.tagRedirect(w, r)
+	h.remove(w, r, h.app.Tags.Delete, "Tag deleted", "/tags")
 }
 
-func (h *Handler) tagWriteError(w http.ResponseWriter, r *http.Request, action string, err error) {
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		http.NotFound(w, r)
-	case errors.Is(err, storage.ErrTagNameConflict):
-		h.setError(w, storage.ErrTagNameConflict.Error())
-		h.tagRedirect(w, r)
-	default:
-		h.logger.Error("web: "+action+" tag", "error", err)
-		http.Error(w, "Failed to "+action+" tag", http.StatusInternalServerError)
-	}
+func tagForm(r *http.Request, id int64) *storage.Tag {
+	return &storage.Tag{ID: id, Name: r.FormValue("name"), Color: r.FormValue("color")}
 }
 
-func (h *Handler) tagRedirect(w http.ResponseWriter, r *http.Request) {
-	lp := h.newLayoutParams(r, "", "")
-	if lp.Can("tags.read") {
-		h.redirect(w, r, "/tags")
+// rejectTag shows an invalid submission again, so that it can be corrected.
+func (h *Handler) rejectTag(w http.ResponseWriter, r *http.Request, tag *storage.Tag, err error) {
+	if !h.correctable(r, "/tags", err) {
+		h.failOn(w, r, "/tags", err)
 		return
 	}
-	lp.BasePath = ""
-	h.redirect(w, r, lp.HomePath())
+	h.renderTags(w, r, tag, rejection(err))
 }

@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -9,22 +10,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // countingStore wraps the real SQLite store so individual calls can be counted,
 // captured or overridden.
 type countingStore struct {
-	*storage.SQLiteStore
+	*storage.SQLStore
 
-	maintCalls      atomic.Int64
-	openIncCalls    atomic.Int64
-	latestCRCalls   atomic.Int64
-	latestCRBytes   atomic.Int64
-	getStatusCalls  atomic.Int64
-	maintenanceFunc func(n int64) bool
+	maintCalls     atomic.Int64
+	openIncCalls   atomic.Int64
+	latestCRCalls  atomic.Int64
+	latestCRBytes  atomic.Int64
+	getStatusCalls atomic.Int64
 
 	baselineAvg, baselineStddev float64
 
@@ -35,31 +35,28 @@ type countingStore struct {
 }
 
 func (s *countingStore) IsMonitorInMaintenance(ctx context.Context, id int64, at time.Time) (bool, error) {
-	n := s.maintCalls.Add(1)
-	if s.maintenanceFunc != nil {
-		return s.maintenanceFunc(n), nil
-	}
-	return s.SQLiteStore.IsMonitorInMaintenance(ctx, id, at)
+	s.maintCalls.Add(1)
+	return s.SQLStore.IsMonitorInMaintenance(ctx, id, at)
 }
 
 func (s *countingStore) GetOpenIncident(ctx context.Context, id int64, access ...storage.MonitorAccess) (*storage.Incident, error) {
 	s.openIncCalls.Add(1)
-	return s.SQLiteStore.GetOpenIncident(ctx, id, access...)
+	return s.SQLStore.GetOpenIncident(ctx, id, access...)
 }
 
 func (s *countingStore) RecordIncidentFailure(ctx context.Context, id int64, severity, cause string) (*storage.Incident, bool, error) {
 	s.openIncCalls.Add(1)
-	return s.SQLiteStore.RecordIncidentFailure(ctx, id, severity, cause)
+	return s.SQLStore.RecordIncidentFailure(ctx, id, severity, cause)
 }
 
 func (s *countingStore) RecordIncidentRecovery(ctx context.Context, id int64) (*storage.Incident, bool, error) {
 	s.openIncCalls.Add(1)
-	return s.SQLiteStore.RecordIncidentRecovery(ctx, id)
+	return s.SQLStore.RecordIncidentRecovery(ctx, id)
 }
 
 func (s *countingStore) GetLatestCheckResult(ctx context.Context, id int64, access ...storage.MonitorAccess) (*storage.CheckResult, error) {
 	s.latestCRCalls.Add(1)
-	cr, err := s.SQLiteStore.GetLatestCheckResult(ctx, id, access...)
+	cr, err := s.SQLStore.GetLatestCheckResult(ctx, id, access...)
 	if cr != nil {
 		s.latestCRBytes.Add(int64(len(cr.Body)))
 	}
@@ -68,7 +65,7 @@ func (s *countingStore) GetLatestCheckResult(ctx context.Context, id int64, acce
 
 func (s *countingStore) GetMonitorStatus(ctx context.Context, id int64) (*storage.MonitorStatus, error) {
 	s.getStatusCalls.Add(1)
-	ms, err := s.SQLiteStore.GetMonitorStatus(ctx, id)
+	ms, err := s.SQLStore.GetMonitorStatus(ctx, id)
 	if err == nil && ms != nil && s.baselineAvg > 0 {
 		ms.BaselineAvg = s.baselineAvg
 		ms.BaselineStddev = s.baselineStddev
@@ -76,8 +73,8 @@ func (s *countingStore) GetMonitorStatus(ctx context.Context, id int64) (*storag
 	return ms, err
 }
 
-func (s *countingStore) RecordMonitorCheck(ctx context.Context, mon *storage.Monitor, cr *storage.CheckResult, status *storage.MonitorStatus) error {
-	if err := s.SQLiteStore.RecordMonitorCheck(ctx, mon, cr, status); err != nil {
+func (s *countingStore) RecordMonitorCheck(ctx context.Context, mon *storage.Monitor, cr *storage.CheckResult, status *storage.MonitorStatus, effects *storage.CheckEffects) error {
+	if err := s.SQLStore.RecordMonitorCheck(ctx, mon, cr, status, effects); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -91,7 +88,7 @@ func (s *countingStore) ListExpiredHeartbeats(ctx context.Context) ([]*storage.H
 	if s.expired != nil {
 		return s.expired, nil
 	}
-	return s.SQLiteStore.ListExpiredHeartbeats(ctx)
+	return s.SQLStore.ListExpiredHeartbeats(ctx)
 }
 
 func (s *countingStore) GetHeartbeatByMonitorID(ctx context.Context, id int64, access ...storage.MonitorAccess) (*storage.Heartbeat, error) {
@@ -101,7 +98,7 @@ func (s *countingStore) GetHeartbeatByMonitorID(ctx context.Context, id int64, a
 			return &cp, nil
 		}
 	}
-	return s.SQLiteStore.GetHeartbeatByMonitorID(ctx, id, access...)
+	return s.SQLStore.GetHeartbeatByMonitorID(ctx, id, access...)
 }
 
 func (s *countingStore) ExpireHeartbeat(ctx context.Context, id int64) (bool, error) {
@@ -109,22 +106,33 @@ func (s *countingStore) ExpireHeartbeat(ctx context.Context, id int64) (bool, er
 	// deadline checks and atomic status writes have separate SQLite tests.
 	for _, hb := range s.expired {
 		if hb.MonitorID == id {
-			err := s.SQLiteStore.UpdateHeartbeatStatus(ctx, id, "down")
-			return err == nil, err
+			hb.Status = "down"
+			return true, nil
 		}
 	}
-	return s.SQLiteStore.ExpireHeartbeat(ctx, id)
+	return s.SQLStore.ExpireHeartbeat(ctx, id)
 }
 
 func newCountingPipeline(t *testing.T) (*countingStore, *Pipeline) {
 	t.Helper()
-	ps := &countingStore{SQLiteStore: testStore(t)}
+	ps := &countingStore{SQLStore: testStore(t)}
 	logger := discardLogger()
 	p := NewPipeline(ps, checker.NewRegistry(), incident.NewManager(ps, logger), 1, false, logger)
 	return ps, p
 }
 
 func createTestMonitor(t *testing.T, s storage.Store, m *storage.Monitor) *storage.Monitor {
+	t.Helper()
+	return createTestMonitorWith(t, s, m, storage.MonitorCreateOptions{})
+}
+
+func createTestHeartbeat(t *testing.T, s storage.Store, m *storage.Monitor, hb *storage.Heartbeat) *storage.Monitor {
+	t.Helper()
+	m.Type = "heartbeat"
+	return createTestMonitorWith(t, s, m, storage.MonitorCreateOptions{Heartbeat: hb})
+}
+
+func createTestMonitorWith(t *testing.T, s storage.Store, m *storage.Monitor, options storage.MonitorCreateOptions) *storage.Monitor {
 	t.Helper()
 	if m.Name == "" {
 		m.Name = "proof"
@@ -148,10 +156,32 @@ func createTestMonitor(t *testing.T, s storage.Store, m *storage.Monitor) *stora
 		m.SuccessThreshold = 1
 	}
 	m.Enabled = true
-	if err := s.CreateMonitor(context.Background(), m); err != nil {
+	if err := s.CreateMonitorWithRelations(context.Background(), m, options); err != nil {
 		t.Fatal(err)
 	}
 	return m
+}
+
+// setMaintenance switches a window covering every monitor on or off.
+func setMaintenance(t *testing.T, s storage.Store, active bool) {
+	t.Helper()
+	ctx := context.Background()
+	windows, err := s.ListMaintenanceWindows(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(windows) == 0 {
+		windows = []*storage.MaintenanceWindow{{Name: "window", Recurring: "manual"}}
+		if err := s.CreateMaintenanceWindow(ctx, windows[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if windows[0].Active == active {
+		return
+	}
+	if _, err := s.FlipMaintenanceWindow(ctx, windows[0].ID, []storage.MonitorAccess{{All: true}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func drainEvents(p *Pipeline) []string {
@@ -177,10 +207,10 @@ func assignTestAgents(t *testing.T, s storage.Store, mon *storage.Monitor, count
 		}
 		ids[i] = a.ID
 	}
-	if err := s.SetMonitorAgentIDs(ctx, mon.ID, ids); err != nil {
-		t.Fatal(err)
-	}
-	current, err := s.GetMonitor(ctx, mon.ID)
+	current, err := s.UpdateMonitorWithRelations(ctx, mon.ID, func(m *storage.Monitor) (*storage.Monitor, storage.MonitorRelationChanges, error) {
+		m.AgentEnabled, m.AgentIDs = mon.AgentEnabled, ids
+		return m, storage.MonitorRelationChanges{Agents: true}, nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,16 +235,30 @@ func countEvents(evs []string, typ string) int {
 	return n
 }
 
+func escalationState(ctx context.Context, s storage.Store, incidentID int64) (*storage.EscalationState, error) {
+	states, err := s.ListPendingEscalationStates(ctx, time.Now().AddDate(1, 0, 0))
+	for _, state := range states {
+		if state.IncidentID == incidentID {
+			return state, nil
+		}
+	}
+	if err == nil {
+		err = sql.ErrNoRows
+	}
+	return nil, err
+}
+
 func createTestPolicy(t *testing.T, s storage.Store) int64 {
 	t.Helper()
 	ctx := context.Background()
-	ep := &storage.EscalationPolicy{Name: "p", Enabled: true}
-	if err := s.CreateEscalationPolicy(ctx, ep); err != nil {
+	ch := &storage.NotificationChannel{Name: "escalation", Type: "webhook", Settings: []byte(`{"url":"https://hooks.example"}`), Events: []string{storage.EventIncidentEscalated}}
+	if err := s.CreateNotificationChannel(ctx, ch); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReplaceEscalationPolicySteps(ctx, ep.ID, []*storage.EscalationPolicyStep{
-		{StepOrder: 0, DelayMinutes: 0, NotificationChannelIDs: []int64{}},
-	}); err != nil {
+	ep, err := s.SaveEscalationPolicy(ctx, 0, func(*storage.EscalationPolicy) (*storage.EscalationPolicy, error) {
+		return &storage.EscalationPolicy{Name: "p", Enabled: true, Steps: []*storage.EscalationPolicyStep{{NotificationChannelIDs: []int64{ch.ID}}}}, nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	return ep.ID
@@ -231,7 +275,7 @@ func TestAgentResultAppliesUpsideDownAndAssertions(t *testing.T) {
 
 		// Local path: target unreachable -> upside-down monitor is up.
 		p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "down", Message: "refused"}})
-		st, _ := ps.SQLiteStore.GetMonitorStatus(ctx, mon.ID)
+		st, _ := ps.SQLStore.GetMonitorStatus(ctx, mon.ID)
 		if st.Status != "up" {
 			t.Fatalf("precondition: local path should be up, got %s", st.Status)
 		}
@@ -239,8 +283,8 @@ func TestAgentResultAppliesUpsideDownAndAssertions(t *testing.T) {
 
 		// Agent sees the same unreachable target and posts "down".
 		processTestAgentResult(t, p, ctx, mon, &storage.CheckResult{MonitorID: mon.ID, AgentID: &agentID, Status: "down", Message: "refused"})
-		st, _ = ps.SQLiteStore.GetMonitorStatus(ctx, mon.ID)
-		inc, _ := ps.SQLiteStore.GetOpenIncident(ctx, mon.ID)
+		st, _ = ps.SQLStore.GetMonitorStatus(ctx, mon.ID)
+		inc, _ := ps.SQLStore.GetOpenIncident(ctx, mon.ID)
 		if st.Status != "up" || inc != nil {
 			t.Fatalf("agent result ignored upside_down: status=%s openIncident=%v", st.Status, inc != nil)
 		}
@@ -253,12 +297,12 @@ func TestAgentResultAppliesUpsideDownAndAssertions(t *testing.T) {
 		agentID := assignTestAgents(t, ps, mon, 1)[0]
 
 		p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", StatusCode: 500}})
-		if inc, _ := ps.SQLiteStore.GetOpenIncident(ctx, mon.ID); inc == nil {
+		if inc, _ := ps.SQLStore.GetOpenIncident(ctx, mon.ID); inc == nil {
 			t.Fatal("precondition: local assertion failure should open incident")
 		}
 		processTestAgentResult(t, p, ctx, mon, &storage.CheckResult{MonitorID: mon.ID, AgentID: &agentID, Status: "up", StatusCode: 500})
-		st, _ := ps.SQLiteStore.GetMonitorStatus(ctx, mon.ID)
-		inc, _ := ps.SQLiteStore.GetOpenIncident(ctx, mon.ID)
+		st, _ := ps.SQLStore.GetMonitorStatus(ctx, mon.ID)
+		inc, _ := ps.SQLStore.GetOpenIncident(ctx, mon.ID)
 		if st.Status != "down" || inc == nil {
 			t.Fatalf("agent 500 bypassed status_code assertion: status=%s openIncident=%v", st.Status, inc != nil)
 		}
@@ -335,7 +379,7 @@ func TestAnomalyDegradedPersistedAndOpensIncident(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", StatusCode: 200, ResponseTime: 500}})
 	}
-	st, _ := ps.SQLiteStore.GetMonitorStatus(ctx, mon.ID)
+	st, _ := ps.SQLStore.GetMonitorStatus(ctx, mon.ID)
 	if st.Status != "degraded" {
 		t.Fatalf("precondition: monitor_status should be degraded, got %s", st.Status)
 	}
@@ -345,7 +389,7 @@ func TestAnomalyDegradedPersistedAndOpensIncident(t *testing.T) {
 	if last.Status != st.Status {
 		t.Errorf("check_results row stored status %q (msg %q) while monitor_status is %q", last.Status, last.Message, st.Status)
 	}
-	if inc, _ := ps.SQLiteStore.GetOpenIncident(ctx, mon.ID); inc == nil {
+	if inc, _ := ps.SQLStore.GetOpenIncident(ctx, mon.ID); inc == nil {
 		t.Errorf("3 consecutive anomalous (degraded) checks with failure_threshold=2 opened no incident (consec_fails=%d consec_successes=%d)", st.ConsecFails, st.ConsecSuccesses)
 	}
 }
@@ -356,7 +400,7 @@ func TestHealthyCheckAvoidsExtraQueries(t *testing.T) {
 	ps, p := newCountingPipeline(t)
 	mon := createTestMonitor(t, ps, &storage.Monitor{TrackChanges: true, AnomalySensitivity: "low"})
 	body := strings.Repeat("x", 1<<20)
-	hash := HashBody(body)
+	const hash = "hash"
 
 	const n = 200
 	for i := 0; i < n; i++ {
@@ -384,7 +428,7 @@ func BenchmarkHandleResultSteadyUp(b *testing.B) {
 		b.Fatal(err)
 	}
 	body := strings.Repeat("x", 1<<20)
-	hash := HashBody(body)
+	const hash = "hash"
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", StatusCode: 200, Body: body, BodyHash: hash}})
@@ -395,7 +439,7 @@ func BenchmarkHandleResultSteadyUp(b *testing.B) {
 func TestIncidentOpenedInMaintenanceAnnouncedAfterwards(t *testing.T) {
 	ctx := context.Background()
 	ps, p := newCountingPipeline(t)
-	ps.maintenanceFunc = func(n int64) bool { return n == 1 }
+	setMaintenance(t, ps, true)
 	pid := createTestPolicy(t, ps)
 	mon := createTestMonitor(t, ps, &storage.Monitor{FailureThreshold: 1, ResendInterval: 0, EscalationPolicyID: &pid})
 
@@ -403,12 +447,15 @@ func TestIncidentOpenedInMaintenanceAnnouncedAfterwards(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "down", Message: "refused"}})
 		evs = append(evs, drainEvents(p)...)
+		if i == 0 {
+			setMaintenance(t, ps, false)
+		}
 	}
-	inc, _ := ps.SQLiteStore.GetOpenIncident(ctx, mon.ID)
+	inc, _ := ps.SQLStore.GetOpenIncident(ctx, mon.ID)
 	if inc == nil {
 		t.Fatal("precondition: incident should be open")
 	}
-	_, escErr := ps.SQLiteStore.GetEscalationStateByIncident(ctx, inc.ID)
+	_, escErr := escalationState(ctx, ps, inc.ID)
 
 	p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", StatusCode: 200}})
 	evs = append(evs, drainEvents(p)...)
@@ -424,26 +471,24 @@ func TestHeartbeatStartsEscalation(t *testing.T) {
 	ctx := context.Background()
 	ps, p := newCountingPipeline(t)
 	pid := createTestPolicy(t, ps)
-	mon := createTestMonitor(t, ps, &storage.Monitor{Type: "heartbeat", Target: "heartbeat", EscalationPolicyID: &pid})
-	if err := ps.CreateHeartbeat(ctx, &storage.Heartbeat{MonitorID: mon.ID, Token: "tok", Grace: 0, Status: "up"}); err != nil {
-		t.Fatal(err)
-	}
+	mon := createTestHeartbeat(t, ps, &storage.Monitor{Target: "heartbeat", EscalationPolicyID: &pid}, &storage.Heartbeat{Token: "tok", Status: "up"})
 	last := time.Now().Add(-time.Hour)
 	ps.expired = []*storage.Heartbeat{{MonitorID: mon.ID, Status: "up", LastPingAt: &last}}
 
-	w := NewHeartbeatWatcher(ps, incident.NewManager(ps, discardLogger()), p, time.Second, discardLogger())
+	w := NewHeartbeatWatcher(ps, p, time.Second, discardLogger())
+	w.started = time.Now().Add(-time.Hour)
 	w.check(ctx)
 
 	evs := drainEvents(p)
 	if countEvents(evs, "incident.created") != 1 {
 		t.Fatalf("precondition: expected incident.created, got %v", evs)
 	}
-	inc, _ := ps.SQLiteStore.GetOpenIncident(ctx, mon.ID)
+	inc, _ := ps.SQLStore.GetOpenIncident(ctx, mon.ID)
 	if inc == nil {
 		t.Fatal("precondition: incident should be open")
 	}
-	if _, err := ps.SQLiteStore.GetEscalationStateByIncident(ctx, inc.ID); err != nil {
-		pending, _ := ps.SQLiteStore.ListPendingEscalationStates(ctx, time.Now().Add(time.Hour))
+	if _, err := escalationState(ctx, ps, inc.ID); err != nil {
+		pending, _ := ps.SQLStore.ListPendingEscalationStates(ctx, time.Now().Add(time.Hour))
 		t.Fatalf("heartbeat incident with escalation policy has no escalation state (err=%v, pending states=%d)", err, len(pending))
 	}
 }

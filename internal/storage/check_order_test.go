@@ -13,13 +13,9 @@ func TestCheckResultsWithSameTimestamp(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	var ids []int64
 	for _, rt := range []int64{100, 200} {
-		res, err := s.writeDB.ExecContext(ctx,
+		id, err := insertID(ctx, s.writeDB,
 			`INSERT INTO check_results (monitor_id, status, response_time, created_at, observation_kind) VALUES (?, 'up', ?, ?, 'probe')`,
 			m.ID, rt, formatTime(at))
-		if err != nil {
-			t.Fatal(err)
-		}
-		id, err := res.LastInsertId()
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -4,14 +4,14 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
 func (h *Handler) AuditLog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	p := httputil.ParsePagination(r)
+	p := httputil.ParsePagination(r, 20)
 
 	f := storage.AuditLogFilter{
 		Action:     q.Get("action"),
@@ -32,12 +32,15 @@ func (h *Handler) AuditLog(w http.ResponseWriter, r *http.Request) {
 	}
 	f.To = now
 
-	result, err := h.store.ListAuditLog(r.Context(), f, p)
+	result, err := lastPage(p, func(page storage.Pagination) (*storage.PaginatedResult, error) {
+		return h.store.ListAuditLog(r.Context(), f, page)
+	})
 	if err != nil {
-		h.logger.Error("web: list audit log", "error", err)
+		h.failRead(w, r, err, "failed to load audit log")
+		return
 	}
 
-	lp := h.newLayoutParams(r, "Audit Log", "audit")
+	lp := h.newLayoutParams(w, r, "Audit log", "audit")
 	h.renderComponent(w, r, views.AuditLogPage(views.AuditLogParams{
 		LayoutParams: lp,
 		Result:       result,

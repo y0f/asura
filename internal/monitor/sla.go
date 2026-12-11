@@ -4,20 +4,19 @@ import (
 	"context"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/sla"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/sla"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 type slaAlertState struct {
-	Period     string
-	Target     float64
-	CheckedAt  time.Time
-	NotifiedAt time.Time
-	Level      int
+	Period    string
+	Target    float64
+	CheckedAt time.Time
+	Level     int
 }
 
-// Callers hold the monitor status lock. Evaluate at most once a minute during
-// an ongoing outage; higher severity and a new month bypass hourly alert dedupe.
+// checkSLABreach alerts once a month for each level that the error budget
+// reaches, and looks at most once a minute. Callers hold the status lock.
 func (p *Pipeline) checkSLABreach(ctx context.Context, mon *storage.Monitor) {
 	p.checkSLABreachAt(ctx, mon, time.Now().UTC())
 }
@@ -57,17 +56,19 @@ func (p *Pipeline) checkSLABreachAt(ctx context.Context, mon *storage.Monitor, n
 	}
 	level := 0
 	if status.Breached {
-		level = 2
+		level = storage.SLABudgetSpent
 	} else if status.BudgetAtRisk {
-		level = 1
+		level = storage.SLABudgetLow
 	}
-	sinceNotification := now.Sub(state.NotifiedAt)
-	if level == 0 || (level <= state.Level && sinceNotification >= 0 && sinceNotification < time.Hour) {
+	if level <= state.Level {
 		return
 	}
-	if p.emitNotification(ctx, "sla.breach", nil, mon, nil) {
-		state.Level, state.NotifiedAt = level, now
+	if err := p.store.EnqueueNotification(ctx, storage.SLABreachEvent(mon, period, level)); err != nil {
+		p.logger.Error("queue SLA alert", "monitor_id", mon.ID, "error", err)
+		return
 	}
+	state.Level = level
+	p.publish(NotificationEvent{EventType: storage.EventSLABreach, MonitorID: mon.ID, Monitor: mon})
 }
 
 // A prolonged active-check outage may have no fresh result. Scan

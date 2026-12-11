@@ -78,14 +78,9 @@ func TestNotificationInvalidNumbersNeverMutate(t *testing.T) {
 					} else {
 						h.NotificationCreate(w, r)
 					}
-					var message string
-					for _, cookie := range w.Result().Cookies() {
-						if cookie.Name == "toast" {
-							message, _ = url.QueryUnescape(cookie.Value)
-						}
-					}
-					if w.Code != http.StatusSeeOther || !strings.HasPrefix(message, "error:") || !strings.Contains(message, "whole number") || strings.Contains(message, invalid) {
-						t.Fatalf("invalid numeric input lacked a safe error: status%d %q", w.Code, message)
+					body := w.Body.String()
+					if w.Code != http.StatusOK || !strings.Contains(body, "must be a whole number") || !strings.Contains(body, "data-draft=\"{") || strings.Contains(body, "fixture-token") || strings.Contains(body, `value="`+invalid) {
+						t.Fatalf("invalid numeric input lacked a safe error: status%d", w.Code)
 					}
 					got, err := store.ListNotificationChannels(context.Background())
 					if err != nil || len(got) != 1 || got[0].Name != original.Name || string(got[0].Settings) != string(original.Settings) {

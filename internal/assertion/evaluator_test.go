@@ -136,7 +136,7 @@ func TestWalkJSONPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val.(float64) != 2 {
+	if val != json.Number("2") {
 		t.Fatalf("expected 2, got %v", val)
 	}
 }
@@ -191,7 +191,7 @@ func TestWalkJSONPathNested(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val.(float64) != 30 {
+	if val != json.Number("30") {
 		t.Fatalf("expected 30, got %v", val)
 	}
 
@@ -270,5 +270,43 @@ func TestConditionSetDegradedPropagation(t *testing.T) {
 	}
 	if !result.Degraded {
 		t.Fatal("expected degraded=true")
+	}
+}
+
+func TestJSONPathNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		body, operator, value string
+		pass                  bool
+	}{
+		{"1234567", "eq", "1234567", true},
+		{"1234567.5", "eq", "1234567.5", true},
+		{"0.00001", "eq", "0.00001", true},
+		{"1.0", "eq", "1", true},
+		{"1e3", "eq", "1000", true},
+		{"9007199254740993", "eq", "9007199254740993", true},
+		{"9007199254740993", "eq", "9007199254740992", false},
+		{"9007199254740993", "gt", "9007199254740992", true},
+		{"1234567", "gt", "1234566.5", true},
+		{`{"id":1234567}`, "eq", "map[id:1.234567e+06]", true},
+		{`[1.0]`, "eq", "[1]", true},
+		{`1 2`, "contains", "1", false},
+	} {
+		body := `{"v":` + tc.body + `}`
+		raw := cs("and", group("and", Assertion{Type: "json_path", Target: "v", Operator: tc.operator, Value: tc.value}))
+		if got := Evaluate(raw, 200, body, nil, 100, nil, nil); got.Pass != tc.pass {
+			t.Errorf("%s %s %s: pass = %v (%s)", body, tc.operator, tc.value, got.Pass, got.Message)
+		}
+	}
+	raw := cs("and", group("and", Assertion{Type: "json_path", Target: "v", Operator: "eq", Value: "1"}))
+	if got := Evaluate(raw, 200, `{"v":1} {"v":2}`, nil, 100, nil, nil); got.Pass {
+		t.Error("a body of two documents passed")
+	}
+}
+
+func TestTruncateKeepsCharactersWhole(t *testing.T) {
+	for text, want := range map[string]string{"caf\u00e9!": "caf...", "cafe": "cafe", "cafes": "cafe..."} {
+		if got := truncate(text, 4); got != want {
+			t.Errorf("truncate(%q) = %q, want %q", text, got, want)
+		}
 	}
 }

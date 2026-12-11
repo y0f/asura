@@ -11,17 +11,18 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/escalation"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/monitor"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/server"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/escalation"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/monitor"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/server"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 var version = "dev"
@@ -90,22 +91,32 @@ func main() {
 
 	logger := setupLogger(cfg.Logging)
 	logger.Info("starting asura", "version", version, "listen", cfg.Server.Listen)
+	os.Exit(serve(cfg, logger))
+}
 
+// serve runs the server until a signal and returns the exit status, which is
+// not zero when something else ended it.
+func serve(cfg *config.Config, logger *slog.Logger) int {
+	var failed atomic.Bool
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	store, err := storage.Open(ctx, storage.Options{
 		Driver: cfg.Database.Driver, Path: cfg.Database.Path, DSN: cfg.Database.DSN,
 		MaxReadConns: cfg.Database.MaxReadConns, EncryptionKey: cfg.Database.EncryptionKey,
-		RuntimeOwner: true,
+		NotifySubscribers: cfg.Subscriptions.Enabled,
+		RuntimeOwner:      true,
+		Logger:            logger,
 		OnOwnershipLoss: func() {
 			logger.Error("database ownership lost; stopping server")
+			failed.Store(true)
 			cancel()
 		},
 	})
 	if err != nil {
 		logger.Error("failed to open database", "error", err)
-		os.Exit(1)
+		cancel()
+		return 1
 	}
+	defer cancel()
 	defer store.Close()
 	logger.Info("database opened", "driver", cfg.Database.Driver)
 
@@ -124,8 +135,7 @@ func main() {
 	registry.Register(&checker.DockerChecker{Sockets: cfg.Monitor.DockerSockets})
 	incMgr := incident.NewManager(store, logger)
 	pipeline := monitor.NewPipeline(store, registry, incMgr, cfg.Monitor.Workers, cfg.Monitor.AdaptiveIntervals, logger)
-	dispatcher := notifier.NewDispatcher(store, logger, cfg.Monitor.AllowPrivateTargets)
-	dispatcher.RegisterSender(&notifier.EmailSender{AllowPrivate: cfg.Monitor.AllowPrivateTargets, PrivateHosts: cfg.Monitor.PrivateSMTPHosts})
+	dispatcher := notifier.NewDispatcher(store, logger, cfg.Monitor.AllowPrivateTargets, cfg.Monitor.PrivateSMTPHosts...)
 
 	var subNotifier *notifier.SubscriberNotifier
 	if cfg.Subscriptions.Enabled {
@@ -135,41 +145,30 @@ func main() {
 
 	srv := server.NewServer(cfg, store, pipeline, dispatcher, subNotifier, logger, version)
 
-	escalationRunner := escalation.NewRunner(store, dispatcher, logger)
-	heartbeatWatcher := monitor.NewHeartbeatWatcher(store, incMgr, pipeline, cfg.Monitor.HeartbeatCheckInterval, logger)
+	escalationRunner := escalation.NewRunner(store, logger)
+	heartbeatWatcher := monitor.NewHeartbeatWatcher(store, pipeline, cfg.Monitor.HeartbeatCheckInterval, logger)
 	retentionWorker := storage.NewRetentionWorker(store, cfg.Database.RetentionDays, cfg.Database.RequestLogRetentionDays, cfg.Database.RetentionPeriod, logger)
 
 	var wg sync.WaitGroup
-	worker := func(fn func()) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			fn()
-		}()
+	wg.Go(func() { escalationRunner.Start(ctx) })
+	wg.Go(func() { pipeline.Run(ctx) })
+	wg.Go(func() { heartbeatWatcher.Run(ctx) })
+	wg.Go(func() { retentionWorker.Run(ctx) })
+	wg.Go(func() { dispatcher.Run(ctx) })
+	if subNotifier != nil {
+		wg.Go(func() { subNotifier.Run(ctx) })
 	}
-
-	worker(func() { escalationRunner.Start(ctx) })
-	worker(func() { pipeline.Run(ctx) })
-	worker(func() { heartbeatWatcher.Run(ctx) })
-	worker(func() { retentionWorker.Run(ctx) })
-	// The forwarder outlives producers so events already accepted by the
-	// pipeline are drained before the delivery queues stop admission.
-	producersDone := make(chan struct{})
-	forwardDone := make(chan struct{})
-	forwardCtx, cancelForward := context.WithCancel(context.Background())
-	defer cancelForward()
-	go func() {
-		defer close(forwardDone)
-		forwardNotifications(forwardCtx, producersDone, pipeline.NotifyChan(), dispatcher, subNotifier, srv.EventBroker(), logger)
-	}()
-	worker(func() { srv.RequestLogWriter().Run(ctx) })
-	worker(func() { runRollupWorker(ctx, store, logger) })
-	worker(func() { runBaselineWorker(ctx, store, logger) })
-	worker(func() { runRotationAdvancer(ctx, store, logger) })
-	worker(func() { runVacuumWorker(ctx, store, logger) })
+	wg.Go(func() { forwardLiveUpdates(ctx, pipeline.NotifyChan(), srv.EventBroker()) })
+	wg.Go(func() { srv.RequestLogWriter().Run(ctx) })
+	wg.Go(func() { runBaselineWorker(ctx, store, logger) })
+	wg.Go(func() { runRotationAdvancer(ctx, store, logger) })
+	wg.Go(func() { runVacuumWorker(ctx, store, logger) })
 
 	requests := &requestTracker{handler: srv}
-	httpServer := startHTTPServer(cfg, requests, logger, cancel)
+	httpServer := startHTTPServer(cfg, requests, logger, func() {
+		failed.Store(true)
+		cancel()
+	})
 	// Shutdown does not cancel request contexts, so long-lived SSE streams
 	// must be closed explicitly or they hold up graceful shutdown.
 	httpServer.RegisterOnShutdown(srv.EventBroker().Close)
@@ -198,88 +197,34 @@ func main() {
 
 	cancel()
 
-	// Never close SQLite under a still-running producer or delivery worker.
+	// Never close the database under a worker. Alerts still undelivered stay
+	// in the outbox for the next start.
 	wg.Wait()
-	close(producersDone)
-	forwardGrace := time.AfterFunc(15*time.Second, cancelForward)
-	<-forwardDone
-	forwardGrace.Stop()
-	cancelForward()
-
-	deliveryCtx, deliveryCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer deliveryCancel()
-	if err := dispatcher.Shutdown(deliveryCtx); err != nil {
-		logger.Warn("notification drain interrupted", "error", err)
-	}
-	logger.Info("notification delivery stopped", "counts", dispatcher.Stats())
-	if subNotifier != nil {
-		if err := subNotifier.Shutdown(deliveryCtx); err != nil {
-			logger.Warn("subscriber drain interrupted", "error", err)
-		}
-		logger.Info("subscriber delivery stopped", "counts", subNotifier.Stats())
-	}
 	logger.Info("shutdown complete")
+	if failed.Load() {
+		return 1
+	}
+	return 0
 }
 
-func forwardNotifications(ctx context.Context, producersDone <-chan struct{}, events <-chan monitor.NotificationEvent, dispatcher *notifier.Dispatcher, subNotifier *notifier.SubscriberNotifier, broker *server.EventBroker, logger *slog.Logger) {
-	forward := func(event monitor.NotificationEvent) {
-		// Bound lookups and fan-out even when there are many configured
-		// recipients; accepted sends have their own delivery lifetime.
-		admissionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		payload := &notifier.Payload{EventType: event.EventType, Incident: event.Incident, Monitor: event.Monitor, Change: event.Change}
-		var err error
-		if event.MonitorID > 0 {
-			err = dispatcher.NotifyForMonitor(admissionCtx, event.MonitorID, payload)
-		} else {
-			err = dispatcher.NotifyWithPayload(admissionCtx, payload)
-		}
-		if err != nil {
-			logger.Error("forward notification", "monitor_id", event.MonitorID, "event", event.EventType, "error", err)
-		}
-		if subNotifier != nil && event.MonitorID > 0 {
-			switch event.EventType {
-			case "incident.created", "incident.resolved":
-				if err := subNotifier.NotifyForMonitor(admissionCtx, event.MonitorID, event.EventType, event.Incident, event.Monitor); err != nil {
-					logger.Error("forward subscriber notification", "monitor_id", event.MonitorID, "event", event.EventType, "error", err)
-				}
-			}
-		}
-		if broker != nil {
+// forwardLiveUpdates refreshes open dashboards.
+func forwardLiveUpdates(ctx context.Context, events <-chan monitor.NotificationEvent, broker *server.EventBroker) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case event := <-events:
 			update := server.SSEEvent{Type: event.EventType, MonitorID: event.MonitorID}
 			if event.Incident != nil {
-				update.MonitorID = event.Incident.MonitorID
 				update.IncidentID = event.Incident.ID
 				update.Status = event.Incident.Status
 			}
 			broker.Broadcast(update)
 		}
 	}
-	for {
-		select {
-		case event, ok := <-events:
-			if !ok {
-				return
-			}
-			forward(event)
-		case <-producersDone:
-			// All producers have joined, so an empty buffer is now final.
-			for {
-				select {
-				case event, ok := <-events:
-					if !ok {
-						return
-					}
-					forward(event)
-				default:
-					return
-				}
-			}
-		}
-	}
 }
 
-func startHTTPServer(cfg *config.Config, handler http.Handler, logger *slog.Logger, cancel context.CancelFunc) *http.Server {
+func startHTTPServer(cfg *config.Config, handler http.Handler, logger *slog.Logger, fail func()) *http.Server {
 	httpServer := &http.Server{
 		Addr:         cfg.Server.Listen,
 		Handler:      handler,
@@ -296,7 +241,7 @@ func startHTTPServer(cfg *config.Config, handler http.Handler, logger *slog.Logg
 			logger.Info("starting HTTPS server", "listen", cfg.Server.Listen)
 			if err := httpServer.ListenAndServeTLS(cfg.Server.TLSCert, cfg.Server.TLSKey); err != nil && err != http.ErrServerClosed {
 				logger.Error("HTTPS server error", "error", err)
-				cancel()
+				fail()
 			}
 		}()
 	} else {
@@ -304,7 +249,7 @@ func startHTTPServer(cfg *config.Config, handler http.Handler, logger *slog.Logg
 			logger.Info("starting HTTP server", "listen", cfg.Server.Listen)
 			if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 				logger.Error("HTTP server error", "error", err)
-				cancel()
+				fail()
 			}
 		}()
 	}
@@ -335,23 +280,6 @@ func setupLogger(cfg config.LoggingConfig) *slog.Logger {
 	return slog.New(handler)
 }
 
-func runRollupWorker(ctx context.Context, store storage.Store, logger *slog.Logger) {
-	ticker := time.NewTicker(1 * time.Hour)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
-			if err := store.RollupRequestLogs(ctx, yesterday); err != nil {
-				logger.Error("request log rollup failed", "date", yesterday, "error", err)
-			}
-		}
-	}
-}
-
 func runBaselineWorker(ctx context.Context, store storage.Store, logger *slog.Logger) {
 	recalculate := func() {
 		monitors, err := store.GetAllEnabledMonitors(ctx)
@@ -365,7 +293,11 @@ func runBaselineWorker(ctx context.Context, store storage.Store, logger *slog.Lo
 				continue
 			}
 			avg, stddev, count, err := store.GetResponseTimeStats(ctx, mon.ID, from)
-			if err != nil || count < 30 {
+			if err != nil {
+				logger.Error("baseline: response times", "monitor_id", mon.ID, "error", err)
+				continue
+			}
+			if count < 30 {
 				continue
 			}
 			if err := store.UpdateBaseline(ctx, mon.ID, avg, stddev); err != nil {

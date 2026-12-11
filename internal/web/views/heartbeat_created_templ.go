@@ -12,7 +12,7 @@ import templruntime "github.com/a-h/templ/runtime"
 import (
 	"fmt"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // HeartbeatCreatedParams is used only for the successful creation response.
@@ -56,7 +56,7 @@ func HeartbeatCreatedPage(p HeartbeatCreatedParams) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section class=\"card card-pad max-w-2xl\" aria-labelledby=\"heartbeat-save\"><h2 id=\"heartbeat-save\" class=\"text-lg font-semibold\">Save the ping URL</h2><p class=\"subtitle mt-1 mb-4\">This URL is shown once. Anyone with it can report a heartbeat, so keep it private.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section class=\"card\" aria-labelledby=\"heartbeat-save\"><h2 id=\"heartbeat-save\">Save the ping URL</h2><p class=\"card-intro\">This URL is shown once. Anyone with it can report a heartbeat, so keep it private.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -64,7 +64,7 @@ func HeartbeatCreatedPage(p HeartbeatCreatedParams) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<div class=\"mt-5\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

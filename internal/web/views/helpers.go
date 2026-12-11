@@ -3,13 +3,13 @@ package views
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/a-h/templ"
 	"html"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // Passive types use their type name as a form placeholder, not a destination.
@@ -74,17 +74,6 @@ func StatusDot(status string) string {
 	return "bg-muted"
 }
 
-// TagTone keeps tag markers within the interface palette. Existing custom
-// values remain stored and editable, but do not introduce arbitrary UI hues.
-func TagTone(color string) string {
-	switch strings.ToLower(color) {
-	case "#005bbf", "#0070f3", "#1484ff":
-		return "bg-brand"
-	default:
-		return "bg-muted"
-	}
-}
-
 func TimeAgo(t any) string {
 	var tm time.Time
 	switch v := t.(type) {
@@ -103,23 +92,11 @@ func TimeAgo(t any) string {
 	case d < time.Minute:
 		return "just now"
 	case d < time.Hour:
-		m := int(d.Minutes())
-		if m == 1 {
-			return "1m ago"
-		}
-		return fmt.Sprintf("%dm ago", m)
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
 	case d < 24*time.Hour:
-		h := int(d.Hours())
-		if h == 1 {
-			return "1h ago"
-		}
-		return fmt.Sprintf("%dh ago", h)
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
 	default:
-		days := int(d.Hours() / 24)
-		if days == 1 {
-			return "1d ago"
-		}
-		return fmt.Sprintf("%dd ago", days)
+		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 	}
 }
 
@@ -128,6 +105,14 @@ func FormatMs(ms int64) string {
 		return fmt.Sprintf("%dms", ms)
 	}
 	return fmt.Sprintf("%.1fs", float64(ms)/1000)
+}
+
+// responseTime is a dash for a check that got no response to time.
+func responseTime(ms int64, status string) string {
+	if ms == 0 && status == "down" {
+		return "—"
+	}
+	return FormatMs(ms)
 }
 
 func IncidentDuration(started time.Time, resolved *time.Time) string {
@@ -178,7 +163,7 @@ func UptimeBarFill(pct float64, hasData bool) string {
 	if !hasData {
 		return "var(--color-chart-empty)"
 	}
-	return "var(--color-" + UptimeTone(pct) + ")"
+	return "var(--fill-" + UptimeTone(pct) + ")"
 }
 
 func UptimeBarsSVG(bars []DailyBar) string {
@@ -195,7 +180,7 @@ func UptimeBarsSVG(bars []DailyBar) string {
 		x := i * (barW + gap)
 		fill := UptimeBarFill(bar.UptimePct, bar.HasData)
 		tooltip := UptimeBarTooltip(bar.UptimePct, bar.HasData, bar.Label)
-		fmt.Fprintf(&b, `<rect x="%d" y="0" width="%d" height="%d" rx="1" fill="%s" opacity="0.85" style="cursor:default" data-tooltip="%s" @mouseenter="tooltip=$el.dataset.tooltip;show=true;mx=$event.clientX;my=$event.clientY" @mousemove="mx=$event.clientX;my=$event.clientY" @mouseleave="show=false"/>`, x, barW, h, fill, html.EscapeString(tooltip))
+		fmt.Fprintf(&b, `<rect x="%d" y="0" width="%d" height="%d" rx="1" fill="%s" opacity="0.85" data-label="%s"/>`, x, barW, h, fill, html.EscapeString(tooltip))
 	}
 	b.WriteString(`</svg>`)
 	return b.String()
@@ -203,16 +188,12 @@ func UptimeBarsSVG(bars []DailyBar) string {
 
 func UptimeBarTooltip(pct float64, hasData bool, label string) string {
 	if !hasData {
-		return label + " — No data"
+		return label + ": no data"
 	}
 	if pct >= 99.995 {
-		return label + " — 100% uptime"
+		return label + ": 100% uptime"
 	}
-	return fmt.Sprintf("%s — %.2f%% uptime", label, pct)
-}
-
-func JSEscapeString(s string) string {
-	return jsSingleQuoteEscaper.Replace(s)
+	return fmt.Sprintf("%s: %.2f%% uptime", label, pct)
 }
 
 func HttpStatusColor(code int) string {
@@ -306,22 +287,10 @@ func FormatFloat(f float64) string {
 	return fmt.Sprintf("%.1fs", f/1000)
 }
 
-var jsEscaper = strings.NewReplacer(
-	"</", `<\/`,
-	"<!--", `<\!--`,
-)
-
-var jsSingleQuoteEscaper = strings.NewReplacer(
-	`\`, `\\`,
-	`'`, `\'`,
-	"\n", `\n`,
-	"\r", `\r`,
-	"</", `<\/`,
-)
-
+// ToJSON encodes v for a data attribute or a form field.
 func ToJSON(v any) string {
 	b, _ := json.Marshal(v)
-	return jsEscaper.Replace(string(b))
+	return string(b)
 }
 
 func InSlice(needle int64, haystack []int64) bool {
@@ -333,241 +302,8 @@ func ParseDNS(s string) []string {
 		return nil
 	}
 	var records []string
-	json.Unmarshal([]byte(s), &records)
+	_ = json.Unmarshal([]byte(s), &records)
 	return records
-}
-
-func statusPageMonitorSort(data map[int64]storage.StatusPageMonitor, monID int64) string {
-	if spm, ok := data[monID]; ok && spm.SortOrder != 0 {
-		return strconv.Itoa(spm.SortOrder)
-	}
-	return ""
-}
-
-func statusPageMonitorGroup(data map[int64]storage.StatusPageMonitor, monID int64) string {
-	if spm, ok := data[monID]; ok {
-		return spm.GroupName
-	}
-	return ""
-}
-
-// RenderMarkdown converts a markdown subset to safe HTML for display.
-// Supports: headers, bold, italic, inline code, fenced code blocks,
-// unordered/ordered lists, links (http/https only), and paragraphs.
-func RenderMarkdown(text string) string {
-	if text == "" {
-		return ""
-	}
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-
-	var buf strings.Builder
-	var pendingLines []string
-	var inCodeBlock bool
-	var codeBuf strings.Builder
-	var inList bool
-	var listTag string
-
-	flushPara := func() {
-		if len(pendingLines) == 0 {
-			return
-		}
-		buf.WriteString(`<p class="mb-2 text-sm text-muted-light leading-relaxed">`)
-		buf.WriteString(mdInline(strings.Join(pendingLines, "\n")))
-		buf.WriteString("</p>")
-		pendingLines = nil
-	}
-	flushList := func() {
-		if !inList {
-			return
-		}
-		buf.WriteString("</" + listTag + ">")
-		inList = false
-		listTag = ""
-	}
-
-	for _, line := range lines {
-		if strings.HasPrefix(line, "```") {
-			if inCodeBlock {
-				buf.WriteString(`<pre class="text-xs bg-surface-100 border border-line rounded p-3 overflow-x-auto mb-2"><code>`)
-				buf.WriteString(html.EscapeString(codeBuf.String()))
-				buf.WriteString("</code></pre>")
-				codeBuf.Reset()
-				inCodeBlock = false
-			} else {
-				flushPara()
-				flushList()
-				inCodeBlock = true
-			}
-			continue
-		}
-		if inCodeBlock {
-			if codeBuf.Len() > 0 {
-				codeBuf.WriteByte('\n')
-			}
-			codeBuf.WriteString(line)
-			continue
-		}
-
-		switch {
-		case strings.HasPrefix(line, "### "):
-			flushPara()
-			flushList()
-			buf.WriteString(`<h3 class="text-sm font-semibold text-white mt-4 mb-1">`)
-			buf.WriteString(mdInline(line[4:]))
-			buf.WriteString("</h3>")
-		case strings.HasPrefix(line, "## "):
-			flushPara()
-			flushList()
-			buf.WriteString(`<h2 class="text-base font-semibold text-white mt-4 mb-1">`)
-			buf.WriteString(mdInline(line[3:]))
-			buf.WriteString("</h2>")
-		case strings.HasPrefix(line, "# "):
-			flushPara()
-			flushList()
-			buf.WriteString(`<h1 class="text-md font-semibold text-white mt-4 mb-2">`)
-			buf.WriteString(mdInline(line[2:]))
-			buf.WriteString("</h1>")
-		case strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* "):
-			flushPara()
-			if !inList || listTag != "ul" {
-				flushList()
-				buf.WriteString(`<ul class="list-disc list-inside mb-2 space-y-0.5 text-sm text-muted-light">`)
-				inList = true
-				listTag = "ul"
-			}
-			buf.WriteString("<li>")
-			buf.WriteString(mdInline(line[2:]))
-			buf.WriteString("</li>")
-		default:
-			if content, ok := mdOrderedItem(line); ok {
-				flushPara()
-				if !inList || listTag != "ol" {
-					flushList()
-					buf.WriteString(`<ol class="list-decimal list-inside mb-2 space-y-0.5 text-sm text-muted-light">`)
-					inList = true
-					listTag = "ol"
-				}
-				buf.WriteString("<li>")
-				buf.WriteString(mdInline(content))
-				buf.WriteString("</li>")
-			} else if strings.TrimSpace(line) == "" {
-				flushPara()
-				flushList()
-			} else {
-				flushList()
-				pendingLines = append(pendingLines, line)
-			}
-		}
-	}
-
-	flushPara()
-	flushList()
-	if inCodeBlock {
-		buf.WriteString(`<pre class="text-xs bg-surface-100 border border-line rounded p-3 overflow-x-auto mb-2"><code>`)
-		buf.WriteString(html.EscapeString(codeBuf.String()))
-		buf.WriteString("</code></pre>")
-	}
-	return buf.String()
-}
-
-func mdOrderedItem(line string) (string, bool) {
-	i := 0
-	for i < len(line) && line[i] >= '0' && line[i] <= '9' {
-		i++
-	}
-	if i > 0 && i+1 < len(line) && line[i] == '.' && line[i+1] == ' ' {
-		return line[i+2:], true
-	}
-	return "", false
-}
-
-// mdInline processes inline markdown within a single text span:
-// bold (**text**), italic (*text*), inline code (`text`), links ([text](url)).
-// All text content is HTML-escaped. Only http/https links are allowed.
-func mdInline(s string) string {
-	var buf strings.Builder
-	i := 0
-	for i < len(s) {
-		c := s[i]
-		switch {
-		case c == '`' && i+1 < len(s):
-			if j := strings.Index(s[i+1:], "`"); j >= 0 {
-				buf.WriteString(`<code class="text-xs bg-surface-100 border border-line rounded px-1">`)
-				buf.WriteString(html.EscapeString(s[i+1 : i+1+j]))
-				buf.WriteString("</code>")
-				i += j + 2
-				continue
-			}
-		case c == '*' && i+1 < len(s) && s[i+1] == '*':
-			if j := strings.Index(s[i+2:], "**"); j >= 0 {
-				buf.WriteString("<strong>")
-				buf.WriteString(html.EscapeString(s[i+2 : i+2+j]))
-				buf.WriteString("</strong>")
-				i += j + 4
-				continue
-			}
-		case c == '_' && i+1 < len(s) && s[i+1] == '_':
-			if j := strings.Index(s[i+2:], "__"); j >= 0 {
-				buf.WriteString("<strong>")
-				buf.WriteString(html.EscapeString(s[i+2 : i+2+j]))
-				buf.WriteString("</strong>")
-				i += j + 4
-				continue
-			}
-		case c == '*':
-			if j := strings.Index(s[i+1:], "*"); j >= 0 && (i+1 >= len(s) || s[i+1] != '*') {
-				buf.WriteString("<em>")
-				buf.WriteString(html.EscapeString(s[i+1 : i+1+j]))
-				buf.WriteString("</em>")
-				i += j + 2
-				continue
-			}
-		case c == '_':
-			if j := strings.Index(s[i+1:], "_"); j >= 0 && (i+1 >= len(s) || s[i+1] != '_') {
-				buf.WriteString("<em>")
-				buf.WriteString(html.EscapeString(s[i+1 : i+1+j]))
-				buf.WriteString("</em>")
-				i += j + 2
-				continue
-			}
-		case c == '[':
-			te := strings.Index(s[i+1:], "]")
-			if te >= 0 && i+te+2 < len(s) && s[i+te+2] == '(' {
-				if ue := strings.Index(s[i+te+3:], ")"); ue >= 0 {
-					linkText := s[i+1 : i+1+te]
-					linkURL := s[i+te+3 : i+te+3+ue]
-					if strings.HasPrefix(linkURL, "http://") || strings.HasPrefix(linkURL, "https://") {
-						buf.WriteString(`<a href="`)
-						buf.WriteString(html.EscapeString(linkURL))
-						buf.WriteString(`" target="_blank" rel="noopener" class="text-brand hover:underline">`)
-						buf.WriteString(html.EscapeString(linkText))
-						buf.WriteString("</a>")
-					} else {
-						buf.WriteString(html.EscapeString(linkText))
-					}
-					i += te + ue + 4
-					continue
-				}
-			}
-		case c == '\n':
-			buf.WriteString("<br>")
-			i++
-			continue
-		}
-		switch c {
-		case '&':
-			buf.WriteString("&amp;")
-		case '<':
-			buf.WriteString("&lt;")
-		case '>':
-			buf.WriteString("&gt;")
-		default:
-			buf.WriteByte(c)
-		}
-		i++
-	}
-	return buf.String()
 }
 
 func SeverityBg(severity string) string {
@@ -576,10 +312,8 @@ func SeverityBg(severity string) string {
 		return "badge-red"
 	case "major":
 		return "badge-orange"
-	case "minor":
+	case "minor", "warning":
 		return "badge-yellow"
-	case "warning":
-		return "badge-blue"
 	default:
 		return ""
 	}
@@ -642,35 +376,44 @@ func HeatmapSVG(days []HeatmapDay) string {
 	return b.String()
 }
 
-// isoTime formats a time (or *time.Time) as RFC 3339 UTC for the machine
-// readable <time datetime> attribute. It returns "" for nil or unsupported
-// values.
-func isoTime(t any) string {
-	switch v := t.(type) {
-	case time.Time:
-		return v.UTC().Format(time.RFC3339)
-	case *time.Time:
-		if v == nil {
-			return ""
-		}
-		return v.UTC().Format(time.RFC3339)
-	default:
-		return ""
+func isoTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
+
+// utcTime is the text of a timestamp until times.js localizes it. The format
+// names match that script's.
+func utcTime(t time.Time, format string) string {
+	layouts := map[string]string{
+		"date":     "2006-01-02",
+		"time":     "15:04 UTC",
+		"minute":   "Jan 2, 15:04 UTC",
+		"second":   "Jan 2, 15:04:05 UTC",
+		"full":     "2006-01-02 15:04:05 UTC",
+		"weekday":  "Monday",
+		"monthday": "2",
+	}
+	return t.UTC().Format(layouts[format])
+}
+
+// refreshAttrs makes an element replace itself with a fresh copy from href on
+// server events and every 30 seconds. refreshRegion tracks failed refreshes.
+func refreshAttrs(id, href string) templ.Attributes {
+	return templ.Attributes{
+		"id":          id,
+		"x-data":      "refreshRegion",
+		"x-bind":      "region",
+		"hx-get":      href,
+		"hx-trigger":  "sse:refresh, every 30s",
+		"hx-select":   "#" + id,
+		"hx-swap":     "outerHTML",
+		"hx-push-url": "false",
 	}
 }
 
-// absTime formats a time (or *time.Time) as a readable absolute UTC timestamp
-// for tooltips. It returns "" for nil or unsupported values.
-func absTime(t any) string {
-	switch v := t.(type) {
-	case time.Time:
-		return v.UTC().Format("2006-01-02 15:04:05 UTC")
-	case *time.Time:
-		if v == nil {
-			return ""
-		}
-		return v.UTC().Format("2006-01-02 15:04:05 UTC")
-	default:
-		return ""
+// Count is a number of things, such as "1 monitor".
+func Count(n int64, one, many string) string {
+	if n == 1 {
+		return "1 " + one
 	}
+	return fmt.Sprintf("%d %s", n, many)
 }

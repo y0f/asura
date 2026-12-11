@@ -15,8 +15,8 @@ func TestDefaults(t *testing.T) {
 	if cfg.Server.Listen != "127.0.0.1:8090" {
 		t.Fatalf("expected listen 127.0.0.1:8090, got %s", cfg.Server.Listen)
 	}
-	if cfg.Monitor.Workers != 10 {
-		t.Fatalf("expected 10 workers, got %d", cfg.Monitor.Workers)
+	if cfg.Monitor.Workers != 50 {
+		t.Fatalf("expected 50 workers, got %d", cfg.Monitor.Workers)
 	}
 	if cfg.Monitor.DefaultInterval != 60*time.Second {
 		t.Fatalf("expected 60s interval, got %s", cfg.Monitor.DefaultInterval)
@@ -94,6 +94,11 @@ func TestValidate(t *testing.T) {
 			errSub: "retention_days",
 		},
 		{
+			name:   "zero request log retention days",
+			modify: func(c *Config) { c.Database.RequestLogRetentionDays = 0 },
+			errSub: "request_log_retention_days",
+		},
+		{
 			name:   "zero workers",
 			modify: func(c *Config) { c.Monitor.Workers = 0 },
 			errSub: "workers",
@@ -151,7 +156,7 @@ func TestValidateAPIKeys(t *testing.T) {
 
 func testValidateAPIKeysAdminRole(t *testing.T) {
 	keys := []APIKeyConfig{{Name: "admin", Hash: "abc123", Role: "admin"}}
-	if err := validateAPIKeys(keys); err != nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err != nil {
 		t.Fatal(err)
 	}
 	if !keys[0].SuperAdmin {
@@ -164,7 +169,7 @@ func testValidateAPIKeysAdminRole(t *testing.T) {
 
 func testValidateAPIKeysReadonlyRole(t *testing.T) {
 	keys := []APIKeyConfig{{Name: "viewer", Hash: "abc123", Role: "readonly"}}
-	if err := validateAPIKeys(keys); err != nil {
+	if err := validateRolesAndAPIKeys(nil, keys); err != nil {
 		t.Fatal(err)
 	}
 	if len(keys[0].Permissions) == 0 {
@@ -178,28 +183,28 @@ func testValidateAPIKeysReadonlyRole(t *testing.T) {
 }
 
 func testValidateAPIKeysMissingName(t *testing.T) {
-	err := validateAPIKeys([]APIKeyConfig{{Name: "", Hash: "abc123", SuperAdmin: true}})
+	err := validateRolesAndAPIKeys(nil, []APIKeyConfig{{Name: "", Hash: "abc123", SuperAdmin: true}})
 	if err == nil || !strings.Contains(err.Error(), "name is required") {
 		t.Fatalf("expected name error, got %v", err)
 	}
 }
 
 func testValidateAPIKeysMissingHash(t *testing.T) {
-	err := validateAPIKeys([]APIKeyConfig{{Name: "test", Hash: "", SuperAdmin: true}})
+	err := validateRolesAndAPIKeys(nil, []APIKeyConfig{{Name: "test", Hash: "", SuperAdmin: true}})
 	if err == nil || !strings.Contains(err.Error(), "hash is required") {
 		t.Fatalf("expected hash error, got %v", err)
 	}
 }
 
 func testValidateAPIKeysInvalidPerm(t *testing.T) {
-	err := validateAPIKeys([]APIKeyConfig{{Name: "test", Hash: "abc123", Permissions: []string{"fake.perm"}}})
+	err := validateRolesAndAPIKeys(nil, []APIKeyConfig{{Name: "test", Hash: "abc123", Permissions: []string{"fake.perm"}}})
 	if err == nil || !strings.Contains(err.Error(), "invalid permission") {
 		t.Fatalf("expected invalid permission error, got %v", err)
 	}
 }
 
 func testValidateAPIKeysNoPerm(t *testing.T) {
-	err := validateAPIKeys([]APIKeyConfig{{Name: "test", Hash: "abc123"}})
+	err := validateRolesAndAPIKeys(nil, []APIKeyConfig{{Name: "test", Hash: "abc123"}})
 	if err == nil || !strings.Contains(err.Error(), "must have super_admin or permissions") {
 		t.Fatalf("expected error, got %v", err)
 	}
@@ -383,6 +388,25 @@ func TestResolvedExternalURL(t *testing.T) {
 		}
 	})
 
+	for _, listen := range []string{"0.0.0.0:8090", "[::]:8090", ":8090"} {
+		t.Run(listen, func(t *testing.T) {
+			cfg := Defaults()
+			cfg.Server.Listen = listen
+			if got := cfg.ResolvedExternalURL(); got != "http://localhost:8090" {
+				t.Fatalf("got %s", got)
+			}
+		})
+	}
+
+	t.Run("TLS", func(t *testing.T) {
+		cfg := Defaults()
+		cfg.Server.Listen, cfg.Server.BasePath = "0.0.0.0:8443", "/app"
+		cfg.Server.TLSCert, cfg.Server.TLSKey = "cert.pem", "key.pem"
+		if got := cfg.ResolvedExternalURL(); got != "https://localhost:8443/app" {
+			t.Fatalf("got %s", got)
+		}
+	})
+
 	t.Run("no base path", func(t *testing.T) {
 		cfg := Defaults()
 		got := cfg.ResolvedExternalURL()
@@ -523,8 +547,6 @@ func TestCheckAPIKeyStrength(t *testing.T) {
 }
 
 func TestDockerSocketsMustBeCleanAbsolutePaths(t *testing.T) {
-	// Built from a real absolute directory, so the cases hold under the host's
-	// path rules: /var/run/docker.sock is not absolute on Windows.
 	dir := t.TempDir()
 	sep := string(filepath.Separator)
 	for sockets, ok := range map[string]bool{

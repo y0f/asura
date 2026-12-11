@@ -1,0 +1,121 @@
+package views
+
+import (
+	"fmt"
+	"strings"
+)
+
+type themePreset struct {
+	Name string
+	// Code lists the sidebar, selected, accent and background colours.
+	Code string
+}
+
+var themePresets = []themePreset{
+	{"Asura", "#181818,#242424,#005fcc,#101010"},
+	{"Midnight", "#11162a,#1c2340,#7c8cff,#0b0f1f"},
+	{"Forest", "#122019,#1c3026,#4fbf87,#0c1712"},
+	{"Ember", "#221714,#33221d,#f0794a,#191110"},
+	{"Slate", "#1b2129,#28313c,#8fa8c4,#13181f"},
+	{"Nord", "#272d38,#313948,#88c0d0,#20252e"},
+	{"Dracula", "#21222c,#343746,#bd93f9,#191a21"},
+	{"GitHub Dark", "#151b23,#212830,#4493f8,#0d1117"},
+	{"GitHub Light", "#ffffff,#eaeef2,#0969da,#f6f8fa"},
+	{"Paper", "#fcf8ee,#efe8d8,#8a5a2b,#f5efe1"},
+}
+
+// preferenceGroup is one preference as a radio group. The store saves and
+// applies a choice as soon as it is made.
+templ preferenceGroup(name, label, hint string, options []selectOption) {
+	<fieldset class="field">
+		<legend class="form-label">{ label }</legend>
+		<div class="option-cards">
+			for _, option := range options {
+				<label class="option-card">
+					<input type="radio" name={ name } value={ option.Value } x-model={ "$store.preferences." + name }/>
+					{ option.Label }
+				</label>
+			}
+		</div>
+		if hint != "" {
+			<p class="form-hint">{ hint }</p>
+		}
+	</fieldset>
+}
+
+templ AppearancePage(p LayoutParams) {
+	@Layout(p) {
+		@PageHeader(PageHeaderParams{Title: "Appearance", Subtitle: "Saved in this browser. Changes apply immediately."}) {
+			<button type="button" class="btn-secondary" x-data @click="$store.preferences.reset()">Reset to defaults</button>
+		}
+		<div class="form-page" x-data>
+			@FormSection(Section{ID: "theme-title", Title: "Theme", Intro: "Colours for this browser."}) {
+				@preferenceGroup("theme", "Colour theme", "", []selectOption{{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}, {"custom", "Custom"}})
+				@themeEditor()
+			}
+			@FormSection(Section{ID: "layout-title", Title: "Layout", Intro: "How much fits on the screen."}) {
+				@preferenceGroup("scale", "Size", "Phones always use 100%.", []selectOption{{"80", "80%"}, {"90", "90%"}, {"100", "100%"}, {"110", "110%"}})
+				@preferenceGroup("width", "Page width", "", []selectOption{{"centered", "Centered"}, {"full", "Full"}})
+				@preferenceGroup("nav", "Navigation", "", []selectOption{{"floating", "Floating"}, {"docked", "Docked"}})
+				@preferenceGroup("sidebar", "Sidebar", "", []selectOption{{"expanded", "Expanded"}, {"collapsed", "Collapsed"}})
+			}
+			@FormSection(Section{ID: "times-title", Title: "Times", Intro: "The time zone dates are shown in."}) {
+				@preferenceGroup("times", "Time zone", "Public status pages always use UTC.", []selectOption{{"local", "Local"}, {"utc", "UTC"}})
+			}
+		</div>
+	}
+}
+
+templ themeEditor() {
+	<div class="field-group" x-data="themeEditor" x-show="$store.preferences.theme === 'custom'" x-cloak>
+		<fieldset class="field">
+			<legend class="form-label">Preset</legend>
+			<div class="option-cards">
+				for _, preset := range themePresets {
+					<label class="option-card">
+						<input type="radio" name="preset" value={ preset.Code } x-model="$store.preferences.colors"/>
+						{ preset.Name }
+						<svg class="swatch" viewBox="0 0 4 1" preserveAspectRatio="none" aria-hidden="true">
+							for i, color := range strings.Split(preset.Code, ",") {
+								<rect x={ fmt.Sprint(i) } width="1" height="1" fill={ color }></rect>
+							}
+						</svg>
+					</label>
+				}
+			</div>
+		</fieldset>
+		for i, label := range []string{"Sidebar", "Selected", "Accent", "Background"} {
+			<label class="field field-quarter">
+				<span class="form-label">{ label }</span>
+				<input
+					type="color"
+					class="color-input"
+					data-index={ fmt.Sprint(i) }
+					:value="color($el.dataset.index)"
+					@input="setColor($el.dataset.index, $el.value)"
+				/>
+			</label>
+		}
+		<p class="form-hint">Colours are adjusted where needed to keep text readable.</p>
+		<div x-data="copyField" class="field">
+			<label class="form-label" for="theme-code">Theme code</label>
+			<div class="field-row">
+				<input
+					id="theme-code"
+					type="text"
+					x-ref="value"
+					x-model="code"
+					@input="applyCode()"
+					autocomplete="off"
+					spellcheck="false"
+					class="form-input form-code"
+					aria-describedby="theme-code-error"
+					:aria-invalid="error !== ''"
+				/>
+				<button type="button" class="btn-secondary" @click="copy()">Copy</button>
+			</div>
+			<p id="theme-code-error" class="form-error" role="status" x-text="error" x-show="error"></p>
+			<p class="form-hint" role="status" x-text="message" x-show="message"></p>
+		</div>
+	</div>
+}

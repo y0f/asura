@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestHeartbeatCreationRevealsOnlyCommittedURL(t *testing.T) {
@@ -60,8 +60,7 @@ func TestHeartbeatCreationRevealsOnlyCommittedURL(t *testing.T) {
 func TestMonitorFormRejectsMalformedRelationAndSLATarget(t *testing.T) {
 	for _, value := range []string{"oops", "NaN", "+Inf", "-1", "100.1"} {
 		r := buildFormRequest(httpMonitorForm("", url.Values{"sla_target": {value}}))
-		mon, _, _ := testWebHandler(t).parseMonitorForm(r)
-		if err := validateMonitorForm(r, mon); err == nil {
+		if err := validateMonitorForm(r); err == nil {
 			t.Errorf("invalid SLA target %q was silently coerced", value)
 		}
 	}
@@ -80,7 +79,7 @@ func (failingMonitorChoices) ListTags(context.Context) ([]*storage.Tag, error) {
 }
 func TestMonitorFormDoesNotRenderIncompleteChoices(t *testing.T) {
 	h, store := storeHandler(t)
-	h.store = failingMonitorChoices{store}
+	h.useStore(failingMonitorChoices{store})
 	w := httptest.NewRecorder()
 	h.MonitorForm(w, adminRequest("GET", "/monitors/new", nil))
 	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), `name="relation_fields"`) {
@@ -166,7 +165,7 @@ func TestMonitorDetailReportsReadFailures(t *testing.T) {
 			if err := store.CreateMonitor(context.Background(), m); err != nil {
 				t.Fatal(err)
 			}
-			h.store = &failingMonitorDetail{Store: store, stage: stage}
+			h.useStore(&failingMonitorDetail{Store: store, stage: stage})
 			r := adminRequest("GET", "/monitors/"+strconvI(m.ID), nil)
 			r.SetPathValue("id", strconvI(m.ID))
 			w := httptest.NewRecorder()
@@ -186,7 +185,7 @@ func TestMonitorDetailReportsSummaryReadFailures(t *testing.T) {
 			if err := store.CreateMonitor(context.Background(), m); err != nil {
 				t.Fatal(err)
 			}
-			h.store = &failingMonitorDetail{Store: store, stage: stage}
+			h.useStore(&failingMonitorDetail{Store: store, stage: stage})
 			r := adminRequest("GET", "/monitors/"+strconvI(m.ID), nil)
 			r.SetPathValue("id", strconvI(m.ID))
 			r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, &config.APIKeyConfig{Permissions: []string{"monitors.read"}}))

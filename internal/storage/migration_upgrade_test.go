@@ -13,7 +13,7 @@ import (
 // reopenAtVersion rolls a fresh database back to schema version v (after
 // running downgrade, which undoes what later migrations created) and reopens
 // it, so the migrations after v run as they do on upgrade.
-func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLiteStore)) *SQLiteStore {
+func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLStore)) *SQLStore {
 	t.Helper()
 	f, err := os.CreateTemp("", "asura-upgrade-*.db")
 	if err != nil {
@@ -25,6 +25,13 @@ func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLiteStore)) *SQLit
 	s, err := NewSQLiteStore(f.Name(), 1)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if v < 42 {
+		for _, table := range []string{"notification_outbox", "monitor_certificates"} {
+			if _, err := s.writeDB.Exec("DROP TABLE " + table); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	if v < 40 {
 		for _, trigger := range []string{"monitor_config_revision", "monitor_agent_revision_insert", "monitor_agent_revision_delete", "monitor_agent_revision_update", "agent_enabled_revision", "proxy_config_revision"} {
@@ -91,7 +98,7 @@ func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLiteStore)) *SQLit
 // A v34 database (before agent assignments) gets the monitor_agents table.
 func TestUpgradeFromV34AddsMonitorAgents(t *testing.T) {
 	ctx := context.Background()
-	s := reopenAtVersion(t, 34, func(s *SQLiteStore) {
+	s := reopenAtVersion(t, 34, func(s *SQLStore) {
 		if _, err := s.writeDB.Exec("DROP TABLE monitor_agents"); err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +122,7 @@ func TestUpgradeFromV34AddsMonitorAgents(t *testing.T) {
 
 func TestUpgradeFromV35PreservesRollupSamples(t *testing.T) {
 	var monitorID int64
-	s := reopenAtVersion(t, 35, func(s *SQLiteStore) {
+	s := reopenAtVersion(t, 35, func(s *SQLStore) {
 		monitorID = newTestMonitor(t, s, "legacy rollup").ID
 		if _, err := s.writeDB.Exec(`INSERT INTO check_result_hourly (monitor_id, hour, avg_rt, up_count, total)
 			VALUES (?, '2026-01-02T00', 100, 9, 9), (?, '2026-01-02T01', 1000, 1, 1)`, monitorID, monitorID); err != nil {
@@ -144,7 +151,7 @@ func TestUpgradeFromV35PreservesRollupSamples(t *testing.T) {
 // openV130 creates a database exactly as Asura v1.3.0 did, from its base
 // schema (testdata/schema-v1.3.0.sql) stamped as schema version 33, and opens
 // it with the current code, which runs the migrations after v33.
-func openV130(t *testing.T) *SQLiteStore {
+func openV130(t *testing.T) *SQLStore {
 	t.Helper()
 	schemaV130, err := os.ReadFile(filepath.Join("testdata", "schema-v1.3.0.sql"))
 	if err != nil {
@@ -210,7 +217,7 @@ func TestUpgradeFromV130MatchesFreshSchema(t *testing.T) {
 // schemaShape lists every table, every table column with its type,
 // constraints and default, and every index with its table, columns and
 // uniqueness.
-func schemaShape(t *testing.T, s *SQLiteStore) map[string]bool {
+func schemaShape(t *testing.T, s *SQLStore) map[string]bool {
 	t.Helper()
 	rows, err := s.readDB.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
 	if err != nil {
@@ -288,7 +295,7 @@ func schemaShape(t *testing.T, s *SQLiteStore) map[string]bool {
 func TestUpgradeFromV130KeepsStatusPageSettings(t *testing.T) {
 	ctx := context.Background()
 	var pages []*StatusPage
-	s := reopenAtVersion(t, 33, func(s *SQLiteStore) {
+	s := reopenAtVersion(t, 33, func(s *SQLStore) {
 		pages = []*StatusPage{
 			{Slug: "public", Title: "Public", Enabled: true},
 			{Slug: "off", Title: "Off"},

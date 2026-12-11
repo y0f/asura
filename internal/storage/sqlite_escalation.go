@@ -37,10 +37,6 @@ func writeEscalationPolicy(ctx context.Context, db escalationDB, ep *EscalationP
 	return nil
 }
 
-func (s *SQLStore) CreateEscalationPolicy(ctx context.Context, ep *EscalationPolicy) error {
-	return writeEscalationPolicy(ctx, s.writeDB, ep, true)
-}
-
 func getEscalationPolicy(ctx context.Context, db escalationDB, id int64) (*EscalationPolicy, error) {
 	var ep EscalationPolicy
 	var createdAt, updatedAt string
@@ -120,9 +116,6 @@ func (s *SQLStore) ListEscalationPolicies(ctx context.Context) ([]*EscalationPol
 	return policies, nil
 }
 
-func (s *SQLStore) UpdateEscalationPolicy(ctx context.Context, ep *EscalationPolicy) error {
-	return writeEscalationPolicy(ctx, s.writeDB, ep, false)
-}
 func (s *SQLStore) DeleteEscalationPolicy(ctx context.Context, id int64) error {
 	res, err := s.writeDB.ExecContext(ctx, "DELETE FROM escalation_policies WHERE id=?", id)
 	if err != nil {
@@ -165,10 +158,6 @@ func getEscalationPolicySteps(ctx context.Context, db escalationDB, policyID *in
 	}
 	return steps, rows.Err()
 }
-func (s *SQLStore) GetEscalationPolicySteps(ctx context.Context, id int64) ([]*EscalationPolicyStep, error) {
-	return getEscalationPolicySteps(ctx, s.readDB, &id)
-}
-
 func replaceEscalationPolicySteps(ctx context.Context, tx *sqlTransaction, id int64, steps []*EscalationPolicyStep) ([]*EscalationPolicyStep, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM escalation_policy_steps WHERE policy_id=?`, id); err != nil {
 		return nil, err
@@ -193,51 +182,7 @@ func replaceEscalationPolicySteps(ctx context.Context, tx *sqlTransaction, id in
 	}
 	return saved, nil
 }
-func (s *SQLStore) ReplaceEscalationPolicySteps(ctx context.Context, id int64, steps []*EscalationPolicyStep) error {
-	tx, err := s.writeDB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := replaceEscalationPolicySteps(ctx, tx, id, steps); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// --- Escalation State ---
-
-func (s *SQLiteStore) CreateEscalationState(ctx context.Context, state *EscalationState) error {
-	now := formatTime(time.Now())
-	nextFire := formatTime(state.NextFireAt)
-	id, err := insertID(ctx, s.writeDB,
-		`INSERT INTO escalation_states (incident_id, policy_id, current_step, next_fire_at, started_at)
-		 VALUES (?, ?, ?, ?, ?)`,
-		state.IncidentID, state.PolicyID, state.CurrentStep, nextFire, now)
-	if err != nil {
-		return fmt.Errorf("create escalation state: %w", err)
-	}
-	state.ID = id
-	state.StartedAt = parseTime(now)
-	return nil
-}
-
-func (s *SQLiteStore) GetEscalationStateByIncident(ctx context.Context, incidentID int64) (*EscalationState, error) {
-	var st EscalationState
-	var nextFire, startedAt string
-	err := s.readDB.QueryRowContext(ctx,
-		`SELECT id, incident_id, policy_id, current_step, next_fire_at, started_at
-		 FROM escalation_states WHERE incident_id=?`, incidentID).
-		Scan(&st.ID, &st.IncidentID, &st.PolicyID, &st.CurrentStep, &nextFire, &startedAt)
-	if err != nil {
-		return nil, err
-	}
-	st.NextFireAt = parseTime(nextFire)
-	st.StartedAt = parseTime(startedAt)
-	return &st, nil
-}
-
-func (s *SQLiteStore) ListPendingEscalationStates(ctx context.Context, before time.Time) ([]*EscalationState, error) {
+func (s *SQLStore) ListPendingEscalationStates(ctx context.Context, before time.Time) ([]*EscalationState, error) {
 	rows, err := s.readDB.QueryContext(ctx,
 		`SELECT id, incident_id, policy_id, current_step, next_fire_at, started_at
 		 FROM escalation_states WHERE next_fire_at <= ? ORDER BY next_fire_at`, formatTime(before))
@@ -260,14 +205,7 @@ func (s *SQLiteStore) ListPendingEscalationStates(ctx context.Context, before ti
 	return states, rows.Err()
 }
 
-func (s *SQLiteStore) UpdateEscalationState(ctx context.Context, state *EscalationState) error {
-	_, err := s.writeDB.ExecContext(ctx,
-		`UPDATE escalation_states SET current_step=?, next_fire_at=? WHERE id=?`,
-		state.CurrentStep, formatTime(state.NextFireAt), state.ID)
-	return err
-}
-
-func (s *SQLiteStore) DeleteEscalationStateByIncident(ctx context.Context, incidentID int64) error {
+func (s *SQLStore) DeleteEscalationStateByIncident(ctx context.Context, incidentID int64) error {
 	_, err := s.writeDB.ExecContext(ctx,
 		`DELETE FROM escalation_states WHERE incident_id=?`, incidentID)
 	return err

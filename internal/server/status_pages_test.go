@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestPublicStatusPageNotFound(t *testing.T) {
@@ -32,7 +32,7 @@ func TestPublicStatusPageDisabled(t *testing.T) {
 		Enabled:    false,
 		APIEnabled: false,
 	}
-	if err := srv.store.CreateStatusPage(ctx, sp); err != nil {
+	if err := srv.store.(*storage.SQLStore).CreateStatusPage(ctx, sp); err != nil {
 		t.Fatal(err)
 	}
 
@@ -61,7 +61,7 @@ func TestPublicStatusPageEnabled(t *testing.T) {
 		SuccessThreshold: 1,
 		Enabled:          true,
 	}
-	if err := srv.store.CreateMonitor(ctx, mon); err != nil {
+	if err := srv.store.(*storage.SQLStore).CreateMonitor(ctx, mon); err != nil {
 		t.Fatal(err)
 	}
 
@@ -71,11 +71,11 @@ func TestPublicStatusPageEnabled(t *testing.T) {
 		Enabled:    true,
 		APIEnabled: true,
 	}
-	if err := srv.store.CreateStatusPage(ctx, sp); err != nil {
+	if err := srv.store.(*storage.SQLStore).CreateStatusPage(ctx, sp); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.store.SetStatusPageMonitors(ctx, sp.ID, []storage.StatusPageMonitor{
+	if err := srv.store.(*storage.SQLStore).SetStatusPageMonitors(ctx, sp.ID, []storage.StatusPageMonitor{
 		{PageID: sp.ID, MonitorID: mon.ID, SortOrder: 0},
 	}); err != nil {
 		t.Fatal(err)

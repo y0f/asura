@@ -20,8 +20,8 @@ func TestNoticeInputsAndToolchainCannotDriftSilently(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module fixture\ntoolchain go1.27.4\n")
-	write("licenses/go-modules.json", `{"toolchain":"go1.27.4"}`)
+	write("go.mod", "module fixture\ntoolchain go1.27.5\n")
+	write("licenses/go-modules.json", `{"toolchain":"go1.27.5"}`)
 	write("licenses/go.txt", "Go notice\r\n")
 	write("web/static/third-party-notices.txt", "Frontend notice\n")
 	if err := run(root, false, false); err != nil {
@@ -50,7 +50,7 @@ func TestNoticeInputsAndToolchainCannotDriftSilently(t *testing.T) {
 
 func TestRuntimeInventoryRequiresReviewedUnion(t *testing.T) {
 	const dependency = "example.org/library"
-	recorded := inventory{Targets: []string{"linux/amd64", "windows/amd64"}, Modules: map[string]string{dependency: "v1.0.0"}}
+	recorded := inventory{Targets: []string{"linux/amd64", "linux/arm64"}, Modules: map[string]string{dependency: "v1.0.0"}}
 	for _, tc := range []struct {
 		name, listing string
 		fail          bool
@@ -66,7 +66,7 @@ func TestRuntimeInventoryRequiresReviewedUnion(t *testing.T) {
 			err := verifyModules(".", recorded, func(_, target, tags string) ([]byte, error) {
 				calls++
 				// A dependency can exist only in one platform/tag combination.
-				if target == "windows/amd64" && tags == "postgres" {
+				if target == "linux/arm64" && tags == "postgres" {
 					return []byte(tc.listing), nil
 				}
 				return nil, nil
@@ -83,9 +83,9 @@ func TestRuntimeInventoryRequiresReviewedUnion(t *testing.T) {
 }
 
 func TestCompilerMustMatchAuditedRuntimeSource(t *testing.T) {
-	recorded := inventory{Compilers: []string{"go1.26.11", "go1.27.4"}}
-	for _, version := range []string{"go1.26.11", "go1.27.4", "go1.26.0", "go1.28.0", "devel go1.27-abcdef", ""} {
-		want := version == "go1.26.11" || version == "go1.27.4"
+	recorded := inventory{Compilers: []string{"go1.26.12", "go1.27.5"}}
+	for _, version := range []string{"go1.26.12", "go1.27.5", "go1.26.0", "go1.28.0", "devel go1.27-abcdef", ""} {
+		want := version == "go1.26.12" || version == "go1.27.5"
 		if err := checkCompiler(recorded, version); (err == nil) != want {
 			t.Fatalf("compiler %q: %v", version, err)
 		}

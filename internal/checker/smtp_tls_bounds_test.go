@@ -12,18 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
 func TestSMTPSTARTTLSRetainsResponseBudget(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture CA uses the Unix SSL_CERT_FILE trust override")
-	}
 	certServer := httptest.NewTLSServer(nil)
 	certificate := certServer.TLS.Certificates[0]
 	certServer.Close()

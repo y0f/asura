@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/pbkdf2"
@@ -13,15 +14,55 @@ import (
 	"strings"
 )
 
+// ErrUnreadableSecret marks a stored value that the encryption key cannot read.
+var ErrUnreadableSecret = errors.New("stored secret cannot be read with the encryption key")
+
 const encPrefix = "enc:"
 
 // A stored encrypted value must never be mistaken for a plaintext credential
 // when its key is unavailable. Legacy unprefixed plaintext remains readable.
-func (s *SQLiteStore) decryptRequiredSecret(value string) (string, error) {
+func (s *SQLStore) decryptRequiredSecret(value string) (string, error) {
 	if s.enc == nil && strings.HasPrefix(value, encPrefix) {
-		return "", fmt.Errorf("the database encryption key is required to read encrypted configuration")
+		return "", fmt.Errorf("%w: the database encryption key is required to read encrypted configuration", ErrUnreadableSecret)
 	}
 	return s.decryptSettings(value)
+}
+
+// VerifyEncryptionKey fails when the stored secrets cannot be read. One that
+// can be is enough, so a single damaged value does not stop Asura.
+func (s *SQLStore) VerifyEncryptionKey(ctx context.Context) error {
+	rows, err := s.readDB.QueryContext(ctx, `SELECT settings FROM monitors WHERE settings LIKE 'enc:%'
+		UNION ALL SELECT settings FROM notification_channels WHERE settings LIKE 'enc:%'
+		UNION ALL SELECT auth_pass FROM proxies WHERE auth_pass LIKE 'enc:%'
+		UNION ALL SELECT secret FROM totp_keys WHERE secret LIKE 'enc:%'`)
+	if err != nil {
+		return fmt.Errorf("read stored secrets: %w", err)
+	}
+	defer rows.Close()
+	encrypted := false
+	for rows.Next() {
+		var secret string
+		if err := rows.Scan(&secret); err != nil {
+			return fmt.Errorf("read stored secrets: %w", err)
+		}
+		if s.enc != nil {
+			if _, err := s.enc.Decrypt(secret); err == nil {
+				return nil
+			}
+		}
+		encrypted = true
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read stored secrets: %w", err)
+	}
+	switch {
+	case !encrypted:
+		return nil
+	case s.enc == nil:
+		return errors.New("this database has encrypted secrets: set database.encryption_key to the key they were saved with")
+	default:
+		return errors.New("database.encryption_key is not the key this database's secrets were encrypted with")
+	}
 }
 
 const (
@@ -95,17 +136,17 @@ func (e *Encryptor) Decrypt(data string) (string, error) {
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(data, encPrefix))
 	if err != nil {
-		return "", fmt.Errorf("decode: %w", err)
+		return "", fmt.Errorf("%w: decode: %w", ErrUnreadableSecret, err)
 	}
 	nonceSize := e.gcm.NonceSize()
 	if len(raw) < nonceSize {
-		return "", errors.New("ciphertext too short")
+		return "", fmt.Errorf("%w: too short", ErrUnreadableSecret)
 	}
 	plaintext, err := e.gcm.Open(nil, raw[:nonceSize], raw[nonceSize:], nil)
 	if err != nil {
 		legacy, legacyErr := e.legacyGCM.Open(nil, raw[:nonceSize], raw[nonceSize:], nil)
 		if legacyErr != nil {
-			return "", fmt.Errorf("decrypt: %w", err)
+			return "", fmt.Errorf("%w: %w", ErrUnreadableSecret, err)
 		}
 		return string(legacy), nil
 	}

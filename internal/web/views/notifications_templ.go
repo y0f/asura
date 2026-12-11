@@ -11,18 +11,18 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import (
 	"fmt"
+	"strings"
 
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/validate"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/validate"
 )
 
 type NotificationListParams struct {
 	LayoutParams
 	Channels []*storage.NotificationChannel
-}
-
-func notifChannelsXData(basePath string) string {
-	return "notifChannels('" + JSEscapeString(basePath) + "', " + ToJSON(validate.NotificationEventTypes()) + ")"
+	// DraftJSON reopens the dialog with a rejected submission.
+	DraftJSON string
+	Rejection Rejection
 }
 
 func eventLabel(ev string) string {
@@ -38,7 +38,7 @@ func eventLabel(ev string) string {
 	case "incident.escalated":
 		return "Incident escalated"
 	case "sla.breach":
-		return "SLA budget exhausted"
+		return "SLA budget low or spent"
 	case "maintenance.started":
 		return "Maintenance started"
 	case "maintenance.ended":
@@ -52,6 +52,18 @@ func eventLabel(ev string) string {
 	default:
 		return ev
 	}
+}
+
+// eventSummary lists the events a channel is sent; none selected means all.
+func eventSummary(events []string) string {
+	if len(events) == 0 {
+		return "All events"
+	}
+	labels := make([]string, len(events))
+	for i, event := range events {
+		labels[i] = eventLabel(event)
+	}
+	return strings.Join(labels, ", ")
 }
 
 func channelTypeLabel(t string) string {
@@ -116,24 +128,60 @@ func NotificationListPage(p NotificationListParams) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div x-data=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div x-data=\"notificationChannels\" data-action=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var3 string
-			templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(notifChannelsXData(p.BasePath)).Resolve(ctx)
+			templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(p.BasePath + "/notifications").ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 83, Col: 46}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 97, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" data-event-types=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Var4 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+			var templ_7745c5c3_Var4 string
+			templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(ToJSON(validate.NotificationEventTypes())).Resolve(ctx)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 98, Col: 63}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "\" class=\"stack\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			if p.DraftJSON != "" {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, " data-draft=\"")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var5 string
+				templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(p.DraftJSON).Resolve(ctx)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 101, Col: 28}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\"")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, ">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Var6 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 				templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 				templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
 				if !templ_7745c5c3_IsBuffer {
@@ -145,199 +193,166 @@ func NotificationListPage(p NotificationListParams) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				if p.Can("notifications.create") {
-					templ_7745c5c3_Err = ToolbarNewButtonClick("resetForm(); showForm = true", "New channel").Render(ctx, templ_7745c5c3_Buffer)
+				if p.HasCapability("notification_history.read") {
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<a href=\"")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					var templ_7745c5c3_Var7 string
+					templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(p.BasePath + "/notifications/history")).ResolveURL(ctx)
+					if templ_7745c5c3_Err != nil {
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 106, Col: 67}
+					}
+					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "\" class=\"btn-secondary\">History</a>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, " ")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, " ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if p.HasCapability("notification_history.read") {
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<a href=\"")
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					var templ_7745c5c3_Var5 string
-					templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(p.BasePath + "/notifications/history")).ResolveURL(ctx)
-					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 89, Col: 67}
-					}
-					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\" class=\"btn-secondary\">History</a>")
+				if p.Can("notifications.create") {
+					templ_7745c5c3_Err = ToolbarNewButtonClick("create()", "New channel").Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = PageHeader(PageHeaderParams{Title: "Notifications", Subtitle: "Where alerts are sent when incidents open, change or resolve."}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var4), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = PageHeader(PageHeaderParams{Title: "Notifications", Subtitle: "Where alerts are sent when incidents open, change or resolve."}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var6), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			if len(p.Channels) > 0 {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<div class=\"grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<div class=\"panel\"><table class=\"data-table table-stacked\"><thead><tr><th scope=\"col\">Name</th><th scope=\"col\" class=\"hidden lg:table-cell\">Events</th><th scope=\"col\">Status</th><th scope=\"col\" class=\"w-px\"><span class=\"sr-only\">Actions</span></th></tr></thead> <tbody>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				for _, ch := range p.Channels {
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div class=\"card card-pad flex flex-col\"><div class=\"flex items-start justify-between gap-3\"><div class=\"min-w-0\"><h2 class=\"text-md font-semibold truncate\">")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<tr><td><div class=\"row-title\">")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					var templ_7745c5c3_Var6 string
-					templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(ch.Name)
+					var templ_7745c5c3_Var8 string
+					templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(ch.Name)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 98, Col: 61}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 127, Col: 42}
 					}
-					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</h2><div class=\"text-sm text-muted\">")
+					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					var templ_7745c5c3_Var7 string
-					templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(channelTypeLabel(ch.Type))
-					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 99, Col: 68}
-					}
-					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</div><div class=\"row-detail\">")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</div></div>")
+					var templ_7745c5c3_Var9 string
+					templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(channelTypeLabel(ch.Type))
+					if templ_7745c5c3_Err != nil {
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 128, Col: 61}
+					}
+					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</div></td><td class=\"hidden lg:table-cell\">")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					var templ_7745c5c3_Var10 string
+					templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(eventSummary(ch.Events))
+					if templ_7745c5c3_Err != nil {
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 130, Col: 67}
+					}
+					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "</td><td>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 					if ch.Enabled {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<span class=\"inline-flex items-center gap-1.5 text-sm text-ok shrink-0\"><span class=\"dot bg-ok\"></span>Enabled</span>")
+						templ_7745c5c3_Err = StateDot("Enabled", "ok").Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 					} else {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<span class=\"inline-flex items-center gap-1.5 text-sm text-muted shrink-0\"><span class=\"dot bg-muted\"></span>Disabled</span>")
+						templ_7745c5c3_Err = StateDot("Disabled", "muted").Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</div><div class=\"flex flex-wrap gap-1 mt-3 mb-4\">")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</td><td><div class=\"row-actions\">")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					for _, ev := range ch.Events {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "<span class=\"badge\">")
+					if p.Can("notifications.test") {
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<form method=\"POST\" action=\"")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						var templ_7745c5c3_Var8 string
-						templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(eventLabel(ev))
+						var templ_7745c5c3_Var11 string
+						templ_7745c5c3_Var11, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(fmt.Sprintf("%s/notifications/%d/test", p.BasePath, ch.ID))).ResolveURL(ctx)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 109, Col: 45}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 141, Col: 114}
 						}
-						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
-						if templ_7745c5c3_Err != nil {
-							return templ_7745c5c3_Err
-						}
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "</span>")
+						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</div>")
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					if p.Can("notifications.update") || p.Can("notifications.test") || p.Can("notifications.delete") {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<div class=\"mt-auto flex items-center gap-2 pt-3 border-t border-line\">")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "\"><button type=\"submit\" class=\"btn-secondary btn-sm whitespace-nowrap\" aria-label=\"")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						if p.Can("notifications.update") {
-							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<button type=\"button\" @click=\"")
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
-							var templ_7745c5c3_Var9 string
-							templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("editChannel(%s)", ChannelEditJSON(ch))).Resolve(ctx)
-							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 115, Col: 92}
-							}
-							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
-							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "\" class=\"btn-secondary btn-sm\">Edit</button> ")
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
+						var templ_7745c5c3_Var12 string
+						templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression("Send test to " + ch.Name).Resolve(ctx)
+						if templ_7745c5c3_Err != nil {
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 142, Col: 120}
 						}
-						if p.Can("notifications.test") {
-							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<form method=\"POST\" action=\"")
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
-							var templ_7745c5c3_Var10 string
-							templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(fmt.Sprintf("%s/notifications/%d/test", p.BasePath, ch.ID))).ResolveURL(ctx)
-							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 118, Col: 112}
-							}
-							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
-							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "\"><button type=\"submit\" class=\"btn-secondary btn-sm\">Send test</button></form>")
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
+						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var12)
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
 						}
-						if p.Can("notifications.delete") {
-							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<div class=\"ml-auto\">")
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
-							templ_7745c5c3_Err = DeleteButton(fmt.Sprintf("%s/notifications/%d/delete", p.BasePath, ch.ID), "Delete this notification channel?").Render(ctx, templ_7745c5c3_Buffer)
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
-							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</div>")
-							if templ_7745c5c3_Err != nil {
-								return templ_7745c5c3_Err
-							}
-						}
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</div>")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "\">Send test</button></form>")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</div>")
+					if p.Can("notifications.update") {
+						templ_7745c5c3_Err = EditIconButton(ch.Name, ChannelEditJSON(ch)).Render(ctx, templ_7745c5c3_Buffer)
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+					}
+					if p.Can("notifications.delete") {
+						templ_7745c5c3_Err = DeleteButton(ch.Name, fmt.Sprintf("%s/notifications/%d/delete", p.BasePath, ch.ID), "Alerts are no longer sent to it. The only channel of a rotation or escalation step cannot be deleted.").Render(ctx, templ_7745c5c3_Buffer)
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</div></td></tr>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</div>")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-			} else if p.Can("notifications.create") {
-				templ_7745c5c3_Err = EmptyStateModal("No notification channels yet.", "resetForm(); showForm = true", "Add a channel").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</tbody></table></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = EmptyState("No notification channels yet.", "", "").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = EmptyState("No notification channels yet.").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
 			if p.Can("notifications.create") || p.Can("notifications.update") {
-				templ_7745c5c3_Var11 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+				templ_7745c5c3_Var13 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 					templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 					templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
 					if !templ_7745c5c3_IsBuffer {
@@ -349,441 +364,176 @@ func NotificationListPage(p NotificationListParams) templ.Component {
 						}()
 					}
 					ctx = templ.InitializeContext(ctx)
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<form method=\"POST\" :action=\"formAction\" class=\"space-y-4\"><div><label class=\"form-label\" for=\"notif-name\">Name</label> <input id=\"notif-name\" type=\"text\" name=\"name\" x-model=\"formData.name\" required class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif-type\">Type</label> <select id=\"notif-type\" name=\"type\" x-model=\"formData.type\" class=\"form-select\"><option value=\"webhook\">Webhook</option> <option value=\"email\">Email</option> <option value=\"telegram\">Telegram</option> <option value=\"discord\">Discord</option> <option value=\"slack\">Slack</option> <option value=\"ntfy\">ntfy</option> <option value=\"teams\">Microsoft Teams</option> <option value=\"pagerduty\">PagerDuty</option> <option value=\"opsgenie\">Opsgenie</option> <option value=\"pushover\">Pushover</option> <option value=\"googlechat\">Google Chat</option> <option value=\"matrix\">Matrix</option> <option value=\"gotify\">Gotify</option></select></div><div><div class=\"flex items-center justify-between mb-2\"><div class=\"form-label mb-0!\">Settings</div><button type=\"button\" @click=\"advancedNotifSettings = !advancedNotifSettings\" class=\"btn-secondary btn-sm\"><span x-text=\"advancedNotifSettings ? 'Use form' : 'Edit as JSON'\">Edit as JSON</span></button></div><input type=\"hidden\" name=\"notif_settings_mode\" :value=\"advancedNotifSettings ? 'json' : 'form'\"><div x-show=\"advancedNotifSettings\" x-cloak><textarea name=\"settings_json\" x-model=\"formData.settings_json\" rows=\"5\" aria-label=\"Settings (JSON)\" class=\"form-input font-mono text-xs resize-y\"></textarea></div>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<form method=\"POST\" :action=\"formAction\" class=\"fields\">")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = notifWebhookFields().Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = DialogError(p.Rejection).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = notifTelegramFields().Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = InputField("text", Field{ID: "notif-name", Name: "name", Label: "Name", Width: "half", Attrs: templ.Attributes{"x-model": "form.name", "required": true}}).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = notifDiscordFields().Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Var14 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+						templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+						if !templ_7745c5c3_IsBuffer {
+							defer func() {
+								templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+								if templ_7745c5c3_Err == nil {
+									templ_7745c5c3_Err = templ_7745c5c3_BufErr
+								}
+							}()
+						}
+						ctx = templ.InitializeContext(ctx)
+						for _, kind := range notificationTypes {
+							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<option value=\"")
+							if templ_7745c5c3_Err != nil {
+								return templ_7745c5c3_Err
+							}
+							var templ_7745c5c3_Var15 string
+							templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(kind).Resolve(ctx)
+							if templ_7745c5c3_Err != nil {
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 168, Col: 28}
+							}
+							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
+							if templ_7745c5c3_Err != nil {
+								return templ_7745c5c3_Err
+							}
+							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "\">")
+							if templ_7745c5c3_Err != nil {
+								return templ_7745c5c3_Err
+							}
+							var templ_7745c5c3_Var16 string
+							templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.JoinStringErrs(channelTypeLabel(kind))
+							if templ_7745c5c3_Err != nil {
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 168, Col: 55}
+							}
+							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var16))
+							if templ_7745c5c3_Err != nil {
+								return templ_7745c5c3_Err
+							}
+							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</option>")
+							if templ_7745c5c3_Err != nil {
+								return templ_7745c5c3_Err
+							}
+						}
+						return nil
+					})
+					templ_7745c5c3_Err = SelectField(Field{ID: "notif-type", Name: "type", Label: "Type", Width: "half", Attrs: templ.Attributes{"x-model": "form.type"}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var14), templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = notifSlackFields().Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<input type=\"hidden\" name=\"notif_settings_mode\" :value=\"advancedSettings ? 'json' : 'form'\">")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = notifEmailFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = notifNtfyFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = notifTeamsFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = notifPagerdutyFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = notifOpsgenieFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = notifPushoverFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = notifGooglechatFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = notifMatrixFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = notifGotifyFields().Render(ctx, templ_7745c5c3_Buffer)
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</div><fieldset class=\"space-y-3\"><legend class=\"form-label\">Send on</legend> <input type=\"hidden\" name=\"event_mode\" :value=\"allEvents ? 'all' : 'selected'\"> <label class=\"flex items-center gap-2 cursor-pointer\"><input type=\"checkbox\" x-model=\"allEvents\" class=\"form-checkbox\"> <span class=\"text-sm text-white\">All events, including events added in future versions</span></label><fieldset :disabled=\"allEvents\" x-show=\"!allEvents\" class=\"grid grid-cols-1 sm:grid-cols-2 gap-2\"><legend class=\"sr-only\">Selected events</legend> ")
-					if templ_7745c5c3_Err != nil {
-						return templ_7745c5c3_Err
-					}
-					for _, event := range validate.NotificationEventTypes() {
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<label class=\"flex items-center gap-2 cursor-pointer\"><input type=\"checkbox\" name=\"event_types\" value=\"")
+					templ_7745c5c3_Var17 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+						templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+						if !templ_7745c5c3_IsBuffer {
+							defer func() {
+								templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+								if templ_7745c5c3_Err == nil {
+									templ_7745c5c3_Err = templ_7745c5c3_BufErr
+								}
+							}()
+						}
+						ctx = templ.InitializeContext(ctx)
+						templ_7745c5c3_Err = CodeField(Field{ID: "settings_json", Label: "Settings (JSON)", Attrs: templ.Attributes{"x-model": "form.settings_json", "rows": "5"}}, "").Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						var templ_7745c5c3_Var12 string
-						templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression(event).Resolve(ctx)
-						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 202, Col: 65}
-						}
-						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var12)
-						if templ_7745c5c3_Err != nil {
-							return templ_7745c5c3_Err
-						}
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "\" x-model=\"selectedEvents\" class=\"form-checkbox\"> <span class=\"text-sm text-muted-light\">")
-						if templ_7745c5c3_Err != nil {
-							return templ_7745c5c3_Err
-						}
-						var templ_7745c5c3_Var13 string
-						templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(eventLabel(event))
-						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notifications.templ`, Line: 203, Col: 68}
-						}
-						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
-						if templ_7745c5c3_Err != nil {
-							return templ_7745c5c3_Err
-						}
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "</span></label>")
-						if templ_7745c5c3_Err != nil {
-							return templ_7745c5c3_Err
-						}
+						return nil
+					})
+					templ_7745c5c3_Err = editorFields("advancedSettings", true).Render(templ.WithChildren(ctx, templ_7745c5c3_Var17), templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "<template x-for=\"event in unknownEvents\" :key=\"event\"><label class=\"flex items-center gap-2 cursor-pointer sm:col-span-2\"><input type=\"checkbox\" name=\"event_types\" :value=\"event\" x-model=\"selectedEvents\" class=\"form-checkbox\"> <span class=\"text-sm text-muted-light\" x-text=\"event + ' (unsupported; remove to save)' \"></span></label></template></fieldset><p x-show=\"!allEvents && !selectedEvents.length\" role=\"status\" class=\"form-hint\">Select at least one event or choose all events.</p></fieldset><label class=\"flex items-center gap-2 cursor-pointer\"><input type=\"checkbox\" name=\"enabled\" :checked=\"formData.enabled\" class=\"form-checkbox\"> <span class=\"text-sm text-muted-light\">Enabled</span></label><div class=\"flex items-center gap-2 pt-1\"><button type=\"submit\" :disabled=\"!allEvents && !selectedEvents.length\" class=\"btn-primary\" x-text=\"editId ? 'Save changes' : 'Create channel'\"></button> <button type=\"button\" @click=\"showForm = false\" class=\"btn-secondary\">Cancel</button></div></form>")
+					templ_7745c5c3_Var18 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+						templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+						if !templ_7745c5c3_IsBuffer {
+							defer func() {
+								templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+								if templ_7745c5c3_Err == nil {
+									templ_7745c5c3_Err = templ_7745c5c3_BufErr
+								}
+							}()
+						}
+						ctx = templ.InitializeContext(ctx)
+						templ_7745c5c3_Err = notificationSettings().Render(ctx, templ_7745c5c3_Buffer)
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						return nil
+					})
+					templ_7745c5c3_Err = editorFields("advancedSettings", false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var18), templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = editorToggle("advancedSettings", "true").Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = notificationEvents().Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<div class=\"switch-list\">")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = SwitchField(Field{ID: "notif-enabled", Name: "enabled", Label: "Enabled", Attrs: templ.Attributes{"x-model": "form.enabled"}}).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</div>")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Var19 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+						templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+						templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+						if !templ_7745c5c3_IsBuffer {
+							defer func() {
+								templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+								if templ_7745c5c3_Err == nil {
+									templ_7745c5c3_Err = templ_7745c5c3_BufErr
+								}
+							}()
+						}
+						ctx = templ.InitializeContext(ctx)
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<button type=\"submit\" :disabled=\"missingEvents\" class=\"btn-primary\" x-text=\"editId ? 'Save changes' : 'Create channel'\"></button>")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						return nil
+					})
+					templ_7745c5c3_Err = DialogActions().Render(templ.WithChildren(ctx, templ_7745c5c3_Var19), templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</form>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 					return nil
 				})
-				templ_7745c5c3_Err = FormModal("showForm", "max-w-lg", "editId ? 'Edit channel' : 'New channel'").Render(templ.WithChildren(ctx, templ_7745c5c3_Var11), templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = FormModal("showForm", "max-w-2xl", "editId ? 'Edit channel' : 'New channel'").Render(templ.WithChildren(ctx, templ_7745c5c3_Var13), templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "</div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
 		templ_7745c5c3_Err = Layout(p.LayoutParams).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifWebhookFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "<div x-show=\"!advancedNotifSettings && formData.type === 'webhook'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_webhook_url\">URL</label> <input id=\"notif_webhook_url\" type=\"url\" name=\"notif_webhook_url\" autocomplete=\"off\" x-model=\"webhook.url\" :required=\"!advancedNotifSettings && formData.type === 'webhook' && !kept('url')\" :placeholder=\"kept('url') ? 'Saved. Leave blank to keep it.' : 'https://example.com/webhook'\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_webhook_secret\">Secret</label> <input id=\"notif_webhook_secret\" type=\"password\" autocomplete=\"off\" name=\"notif_webhook_secret\" x-model=\"webhook.secret\" :placeholder=\"kept('secret') ? 'Saved. Leave blank to keep it.' : 'Optional HMAC-SHA256 secret'\" class=\"form-input\"> <label x-show=\"kept('secret')\" class=\"mt-1.5 inline-flex items-center gap-2 cursor-pointer text-xs text-muted\"><input type=\"checkbox\" name=\"clear_secrets\" value=\"secret\" x-model=\"clearSecrets\" :disabled=\"advancedNotifSettings || !kept('secret')\" class=\"form-checkbox\"> Remove saved value</label><p x-show=\"kept('secret') && clearSecrets.includes('secret')\" x-cloak role=\"status\" class=\"form-hint\">Removal also discards an entered replacement secret.</p></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifTelegramFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "<div x-show=\"!advancedNotifSettings && formData.type === 'telegram'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_telegram_bot_token\">Bot Token</label> <input id=\"notif_telegram_bot_token\" type=\"password\" autocomplete=\"off\" name=\"notif_telegram_bot_token\" x-model=\"telegram.bot_token\" :required=\"!advancedNotifSettings && formData.type === 'telegram' && !kept('bot_token')\" :placeholder=\"kept('bot_token') ? 'Saved. Leave blank to keep it.' : '123456:ABC-DEF1234...'\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_telegram_chat_id\">Chat ID</label> <input id=\"notif_telegram_chat_id\" type=\"text\" name=\"notif_telegram_chat_id\" x-model=\"telegram.chat_id\" :required=\"!advancedNotifSettings && formData.type === 'telegram'\" placeholder=\"-1001234567890\" class=\"form-input\"></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifDiscordFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<div x-show=\"!advancedNotifSettings && formData.type === 'discord'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_discord_webhook_url\">Webhook URL</label> <input id=\"notif_discord_webhook_url\" type=\"url\" name=\"notif_discord_webhook_url\" x-model=\"discord.webhook_url\" :required=\"!advancedNotifSettings && formData.type === 'discord' && !kept('webhook_url')\" :placeholder=\"kept('webhook_url') ? 'Saved. Leave blank to keep it.' : 'https://discord.com/api/webhooks/...'\" class=\"form-input\"></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifSlackFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "<div x-show=\"!advancedNotifSettings && formData.type === 'slack'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_slack_webhook_url\">Webhook URL</label> <input id=\"notif_slack_webhook_url\" type=\"url\" name=\"notif_slack_webhook_url\" x-model=\"slack.webhook_url\" :required=\"!advancedNotifSettings && formData.type === 'slack' && !kept('webhook_url')\" :placeholder=\"kept('webhook_url') ? 'Saved. Leave blank to keep it.' : 'https://hooks.slack.com/services/...'\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_slack_channel\">Channel</label> <input id=\"notif_slack_channel\" type=\"text\" name=\"notif_slack_channel\" x-model=\"slack.channel\" placeholder=\"Optional (e.g. #alerts)\" class=\"form-input\"></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifEmailFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "<div x-show=\"!advancedNotifSettings && formData.type === 'email'\" x-cloak class=\"space-y-3\"><div class=\"grid grid-cols-3 gap-3\"><div class=\"col-span-2\"><label class=\"form-label\" for=\"notif_email_host\">SMTP Host</label> <input id=\"notif_email_host\" type=\"text\" name=\"notif_email_host\" x-model=\"email.host\" :required=\"!advancedNotifSettings && formData.type === 'email'\" placeholder=\"smtp.example.com\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_email_port\">Port</label> <input id=\"notif_email_port\" type=\"number\" name=\"notif_email_port\" x-model=\"email.port\" placeholder=\"587\" class=\"form-input tabular-nums\"></div></div><div class=\"grid grid-cols-2 gap-3\"><div><label class=\"form-label\" for=\"notif_email_username\">Username</label> <input id=\"notif_email_username\" type=\"text\" name=\"notif_email_username\" x-model=\"email.username\" placeholder=\"SMTP user\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_email_password\">Password</label> <input id=\"notif_email_password\" type=\"password\" name=\"notif_email_password\" x-model=\"email.password\" :placeholder=\"kept('password') ? 'Saved. Leave blank to keep it.' : 'SMTP password'\" class=\"form-input\"> <label x-show=\"kept('password')\" class=\"mt-1.5 inline-flex items-center gap-2 cursor-pointer text-xs text-muted\"><input type=\"checkbox\" name=\"clear_secrets\" value=\"password\" x-model=\"clearSecrets\" :disabled=\"advancedNotifSettings || !kept('password')\" class=\"form-checkbox\"> Remove saved value</label><p x-show=\"kept('password') && clearSecrets.includes('password')\" x-cloak role=\"status\" class=\"form-hint\">Removal also discards an entered replacement password.</p></div></div><div><label class=\"form-label\" for=\"notif_email_from\">From</label> <input id=\"notif_email_from\" type=\"email\" name=\"notif_email_from\" x-model=\"email.from\" :required=\"!advancedNotifSettings && formData.type === 'email'\" placeholder=\"alerts@example.com\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_email_to\">To</label> <input id=\"notif_email_to\" type=\"text\" name=\"notif_email_to\" x-model=\"email.to\" :required=\"!advancedNotifSettings && formData.type === 'email'\" placeholder=\"admin@example.com, ops@example.com\" class=\"form-input\"><p class=\"form-hint\">Comma-separated</p></div><div><label class=\"form-label\" for=\"notif_email_tls_mode\">TLS Mode</label> <select id=\"notif_email_tls_mode\" name=\"notif_email_tls_mode\" x-model=\"email.tls_mode\" class=\"form-select\"><option value=\"starttls\">STARTTLS if offered (default, port 587)</option> <option value=\"starttls_required\">STARTTLS required (port 587)</option> <option value=\"smtps\">SMTPS (port 465)</option> <option value=\"none\">None (plain, port 25)</option></select></div><div><label class=\"form-label\" for=\"notif_email_cc\">CC</label> <input id=\"notif_email_cc\" type=\"text\" name=\"notif_email_cc\" x-model=\"email.cc\" placeholder=\"cc@example.com\" class=\"form-input\"><p class=\"form-hint\">Comma-separated (optional)</p></div><div><label class=\"form-label\" for=\"notif_email_bcc\">BCC</label> <input id=\"notif_email_bcc\" type=\"text\" name=\"notif_email_bcc\" x-model=\"email.bcc\" placeholder=\"bcc@example.com\" class=\"form-input\"><p class=\"form-hint\">Comma-separated (optional)</p></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifNtfyFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "<div x-show=\"!advancedNotifSettings && formData.type === 'ntfy'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_ntfy_server_url\">Server URL</label> <input id=\"notif_ntfy_server_url\" type=\"url\" name=\"notif_ntfy_server_url\" x-model=\"ntfy.server_url\" placeholder=\"https://ntfy.sh\" class=\"form-input\"><p class=\"form-hint\">Leave empty for ntfy.sh</p></div><div><label class=\"form-label\" for=\"notif_ntfy_topic\">Topic</label> <input id=\"notif_ntfy_topic\" type=\"text\" name=\"notif_ntfy_topic\" x-model=\"ntfy.topic\" :required=\"!advancedNotifSettings && formData.type === 'ntfy'\" placeholder=\"asura-alerts\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_ntfy_priority\">Priority</label> <select id=\"notif_ntfy_priority\" name=\"notif_ntfy_priority\" x-model=\"ntfy.priority\" class=\"form-select\"><option value=\"1\">1 — Min</option> <option value=\"2\">2 — Low</option> <option value=\"3\">3 — Default</option> <option value=\"4\">4 — High</option> <option value=\"5\">5 — Urgent</option></select></div><div><label class=\"form-label\" for=\"notif_ntfy_tags\">Tags</label> <input id=\"notif_ntfy_tags\" type=\"text\" name=\"notif_ntfy_tags\" x-model=\"ntfy.tags\" placeholder=\"warning,server\" class=\"form-input\"><p class=\"form-hint\">Comma-separated emoji tags</p></div><div><label class=\"form-label\" for=\"notif_ntfy_click_url\">Click URL</label> <input id=\"notif_ntfy_click_url\" type=\"url\" name=\"notif_ntfy_click_url\" x-model=\"ntfy.click_url\" placeholder=\"https://status.example.com\" class=\"form-input\"></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifTeamsFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "<div x-show=\"!advancedNotifSettings && formData.type === 'teams'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_teams_webhook_url\">Webhook URL</label> <input id=\"notif_teams_webhook_url\" type=\"url\" name=\"notif_teams_webhook_url\" x-model=\"teams.webhook_url\" :required=\"!advancedNotifSettings && formData.type === 'teams' && !kept('webhook_url')\" :placeholder=\"kept('webhook_url') ? 'Saved. Leave blank to keep it.' : 'https://outlook.office.com/webhook/...'\" class=\"form-input\"></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifPagerdutyFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "<div x-show=\"!advancedNotifSettings && formData.type === 'pagerduty'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_pagerduty_routing_key\">Routing Key</label> <input id=\"notif_pagerduty_routing_key\" type=\"password\" autocomplete=\"off\" name=\"notif_pagerduty_routing_key\" x-model=\"pagerduty.routing_key\" :required=\"!advancedNotifSettings && formData.type === 'pagerduty' && !kept('routing_key')\" :placeholder=\"kept('routing_key') ? 'Saved. Leave blank to keep it.' : 'Events API v2 integration key'\" class=\"form-input\"><p class=\"form-hint\">From your PagerDuty service integration</p></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifOpsgenieFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "<div x-show=\"!advancedNotifSettings && formData.type === 'opsgenie'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_opsgenie_api_key\">API Key</label> <input id=\"notif_opsgenie_api_key\" type=\"password\" autocomplete=\"off\" name=\"notif_opsgenie_api_key\" x-model=\"opsgenie.api_key\" :required=\"!advancedNotifSettings && formData.type === 'opsgenie' && !kept('api_key')\" :placeholder=\"kept('api_key') ? 'Saved. Leave blank to keep it.' : 'Opsgenie API integration key'\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_opsgenie_region\">Region</label> <select id=\"notif_opsgenie_region\" name=\"notif_opsgenie_region\" x-model=\"opsgenie.region\" class=\"form-select\"><option value=\"\">US (default)</option> <option value=\"eu\">EU</option></select></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifPushoverFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "<div x-show=\"!advancedNotifSettings && formData.type === 'pushover'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_pushover_user_key\">User Key</label> <input id=\"notif_pushover_user_key\" type=\"text\" name=\"notif_pushover_user_key\" x-model=\"pushover.user_key\" :required=\"!advancedNotifSettings && formData.type === 'pushover' && !kept('user_key')\" :placeholder=\"kept('user_key') ? 'Saved. Leave blank to keep it.' : 'Your Pushover user key'\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_pushover_app_token\">App Token</label> <input id=\"notif_pushover_app_token\" type=\"password\" autocomplete=\"off\" name=\"notif_pushover_app_token\" x-model=\"pushover.app_token\" :required=\"!advancedNotifSettings && formData.type === 'pushover' && !kept('app_token')\" :placeholder=\"kept('app_token') ? 'Saved. Leave blank to keep it.' : 'Your Pushover application token'\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_pushover_priority\">Priority</label> <select id=\"notif_pushover_priority\" name=\"notif_pushover_priority\" x-model=\"pushover.priority\" class=\"form-select\"><option value=\"-2\">Lowest</option> <option value=\"-1\">Low</option> <option value=\"0\">Normal (default)</option> <option value=\"1\">High</option> <option value=\"2\">Emergency</option></select><p class=\"form-hint\">0 = auto-select based on event type</p></div><div><label class=\"form-label\" for=\"notif_pushover_sound\">Sound</label> <input id=\"notif_pushover_sound\" type=\"text\" name=\"notif_pushover_sound\" x-model=\"pushover.sound\" placeholder=\"pushover (default)\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_pushover_device\">Device</label> <input id=\"notif_pushover_device\" type=\"text\" name=\"notif_pushover_device\" x-model=\"pushover.device\" placeholder=\"All devices (default)\" class=\"form-input\"></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifGooglechatFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "<div x-show=\"!advancedNotifSettings && formData.type === 'googlechat'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_googlechat_webhook_url\">Webhook URL</label> <input id=\"notif_googlechat_webhook_url\" type=\"url\" name=\"notif_googlechat_webhook_url\" x-model=\"googlechat.webhook_url\" :required=\"!advancedNotifSettings && formData.type === 'googlechat' && !kept('webhook_url')\" :placeholder=\"kept('webhook_url') ? 'Saved. Leave blank to keep it.' : 'https://chat.googleapis.com/v1/spaces/.../messages?key=...'\" class=\"form-input\"></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifMatrixFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "<div x-show=\"!advancedNotifSettings && formData.type === 'matrix'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_matrix_homeserver\">Homeserver</label> <input id=\"notif_matrix_homeserver\" type=\"url\" name=\"notif_matrix_homeserver\" x-model=\"matrix.homeserver\" :required=\"!advancedNotifSettings && formData.type === 'matrix'\" placeholder=\"https://matrix.org\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_matrix_access_token\">Access Token</label> <input id=\"notif_matrix_access_token\" type=\"password\" autocomplete=\"off\" name=\"notif_matrix_access_token\" x-model=\"matrix.access_token\" :required=\"!advancedNotifSettings && formData.type === 'matrix' && !kept('access_token')\" :placeholder=\"kept('access_token') ? 'Saved. Leave blank to keep it.' : 'syt_...'\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_matrix_room_id\">Room ID</label> <input id=\"notif_matrix_room_id\" type=\"text\" name=\"notif_matrix_room_id\" x-model=\"matrix.room_id\" :required=\"!advancedNotifSettings && formData.type === 'matrix'\" placeholder=\"!roomid:matrix.org\" class=\"form-input\"></div></div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		return nil
-	})
-}
-
-func notifGotifyFields() templ.Component {
-	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
-			return templ_7745c5c3_CtxErr
-		}
-		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-		if !templ_7745c5c3_IsBuffer {
-			defer func() {
-				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err == nil {
-					templ_7745c5c3_Err = templ_7745c5c3_BufErr
-				}
-			}()
-		}
-		ctx = templ.InitializeContext(ctx)
-		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "<div x-show=\"!advancedNotifSettings && formData.type === 'gotify'\" x-cloak class=\"space-y-3\"><div><label class=\"form-label\" for=\"notif_gotify_server_url\">Server URL</label> <input id=\"notif_gotify_server_url\" type=\"url\" name=\"notif_gotify_server_url\" x-model=\"gotify.server_url\" :required=\"!advancedNotifSettings && formData.type === 'gotify'\" placeholder=\"https://gotify.example.com\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_gotify_app_token\">App Token</label> <input id=\"notif_gotify_app_token\" type=\"password\" autocomplete=\"off\" name=\"notif_gotify_app_token\" x-model=\"gotify.app_token\" :required=\"!advancedNotifSettings && formData.type === 'gotify' && !kept('app_token')\" :placeholder=\"kept('app_token') ? 'Saved. Leave blank to keep it.' : 'Application token from Gotify'\" class=\"form-input\"></div><div><label class=\"form-label\" for=\"notif_gotify_priority\">Priority</label> <input id=\"notif_gotify_priority\" type=\"number\" name=\"notif_gotify_priority\" x-model=\"gotify.priority\" min=\"0\" step=\"1\" list=\"gotify-priorities\" aria-describedby=\"gotify-priority-help\" class=\"form-input\"> <datalist id=\"gotify-priorities\"><option value=\"0\"></option><option value=\"1\"></option><option value=\"5\"></option><option value=\"8\"></option><option value=\"10\"></option></datalist><p id=\"gotify-priority-help\" class=\"form-hint\">A nonnegative whole number. Higher values are more urgent. New channels start at 5.</p></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

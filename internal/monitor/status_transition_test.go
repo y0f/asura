@@ -9,33 +9,33 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/checker"
-	"github.com/y0f/asura/v3/internal/incident"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/checker"
+	"github.com/y0f/asura/v4/internal/incident"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
-type heldIncidentReadStore struct {
-	*storage.SQLiteStore
-	reads   atomic.Int64
+type heldManualStore struct {
+	*storage.SQLStore
+	writes  atomic.Int64
 	entered chan struct{}
 	release chan struct{}
 }
 
-func (s *heldIncidentReadStore) RecordIncidentFailure(ctx context.Context, id int64, severity, cause string) (*storage.Incident, bool, error) {
-	if s.reads.Add(1) <= 2 {
+func (s *heldManualStore) RecordManualStatus(ctx context.Context, id int64, status, message string, access ...storage.MonitorAccess) (*storage.ManualTransition, error) {
+	if s.writes.Add(1) <= 2 {
 		s.entered <- struct{}{}
 		select {
 		case <-s.release:
 		case <-ctx.Done():
-			return nil, false, ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
-	return s.SQLiteStore.RecordIncidentFailure(ctx, id, severity, cause)
+	return s.SQLStore.RecordManualStatus(ctx, id, status, message, access...)
 }
 
 func TestConcurrentManualFailureCreatesOneIncident(t *testing.T) {
 	db := testStore(t)
-	s := &heldIncidentReadStore{SQLiteStore: db, entered: make(chan struct{}, 2), release: make(chan struct{})}
+	s := &heldManualStore{SQLStore: db, entered: make(chan struct{}, 2), release: make(chan struct{})}
 	logger := discardLogger()
 	p := NewPipeline(s, checker.NewRegistry(), incident.NewManager(s, logger), 1, false, logger)
 	mon := createTestMonitor(t, s, &storage.Monitor{Type: "manual"})
@@ -46,10 +46,10 @@ func TestConcurrentManualFailureCreatesOneIncident(t *testing.T) {
 	select {
 	case <-s.entered:
 	case <-ctx.Done():
-		t.Fatal("first failure never reached incident lookup")
+		t.Fatal("first failure never reached storage")
 	}
 	go func() { p.ProcessManualStatus(ctx, mon, "down", "second"); done <- struct{}{} }()
-	// Hold the complete incident transaction so a second caller can reach it.
+	// Hold the first transition so a second caller can reach it.
 	// Correct serialization keeps it waiting until the first transition finishes.
 	select {
 	case <-s.entered:
@@ -63,7 +63,7 @@ func TestConcurrentManualFailureCreatesOneIncident(t *testing.T) {
 			t.Fatal("manual transition did not finish")
 		}
 	}
-	incidents, err := db.ListIncidents(ctx, mon.ID, "open", "", storage.Pagination{Page: 1, PerPage: 10})
+	incidents, err := db.ListIncidentsFiltered(ctx, storage.IncidentListFilter{MonitorID: mon.ID, Status: "open"}, storage.Pagination{Page: 1, PerPage: 10})
 	if err != nil || incidents.Total != 1 {
 		t.Fatalf("concurrent failures produced duplicate incidents: %+v %v", incidents, err)
 	}
@@ -97,14 +97,14 @@ func TestManualFailureRaisesExistingSeverity(t *testing.T) {
 	}
 }
 
-type unavailableManualStatusStore struct{ *storage.SQLiteStore }
+type unavailableManualStatusStore struct{ *storage.SQLStore }
 
-func (s *unavailableManualStatusStore) RecordManualStatus(context.Context, int64, string, string, ...storage.MonitorAccess) (*storage.Monitor, error) {
+func (s *unavailableManualStatusStore) RecordManualStatus(context.Context, int64, string, string, ...storage.MonitorAccess) (*storage.ManualTransition, error) {
 	return nil, errors.New("injected transition failure")
 }
 
 func TestManualStatusPersistenceFailureHasNoIncidentEffects(t *testing.T) {
-	s := &unavailableManualStatusStore{SQLiteStore: testStore(t)}
+	s := &unavailableManualStatusStore{SQLStore: testStore(t)}
 	mon := createTestMonitor(t, s, &storage.Monitor{Type: "manual"})
 	logger := discardLogger()
 	p := NewPipeline(s, checker.NewRegistry(), incident.NewManager(s, logger), 1, false, logger)
@@ -112,7 +112,7 @@ func TestManualStatusPersistenceFailureHasNoIncidentEffects(t *testing.T) {
 	if err := p.ProcessManualStatus(ctx, mon, "down", "failure"); err == nil {
 		t.Fatal("transition failure reported success")
 	}
-	got, err := s.SQLiteStore.GetMonitorStatus(ctx, mon.ID)
+	got, err := s.SQLStore.GetMonitorStatus(ctx, mon.ID)
 	if err != nil || got.Status != "pending" {
 		t.Fatalf("failed transition changed monitor status: %+v %v", got, err)
 	}
@@ -170,7 +170,7 @@ func (s *failingIncidentStore) RecordIncidentFailure(ctx context.Context, id int
 		s.failures--
 		return nil, false, errors.New("injected incident creation failure")
 	}
-	return s.SQLiteStore.RecordIncidentFailure(ctx, id, severity, cause)
+	return s.SQLStore.RecordIncidentFailure(ctx, id, severity, cause)
 }
 
 func TestHeartbeatReminderSkipsChangedMonitorType(t *testing.T) {
@@ -179,7 +179,7 @@ func TestHeartbeatReminderSkipsChangedMonitorType(t *testing.T) {
 	// This candidate was collected before the type changed. A stale heartbeat
 	// record must not open an incident or send reminders for the HTTP monitor.
 	s.expired = []*storage.Heartbeat{{MonitorID: mon.ID, Status: "down"}}
-	watcher := NewHeartbeatWatcher(s, incident.NewManager(s, discardLogger()), p, time.Second, discardLogger())
+	watcher := NewHeartbeatWatcher(s, p, time.Second, discardLogger())
 	watcher.check(context.Background())
 	if calls := s.openIncCalls.Load(); calls != 0 {
 		t.Fatalf("stale heartbeat evaluated incident state %d times", calls)
@@ -193,23 +193,20 @@ func TestHeartbeatRetriesIncidentAfterCommittedExpiry(t *testing.T) {
 	base, _ := newCountingPipeline(t)
 	s := &failingIncidentStore{countingStore: base, failures: 1}
 	ctx := context.Background()
-	mon := createTestMonitor(t, s, &storage.Monitor{Type: "heartbeat", ResendInterval: 0})
-	if err := s.CreateHeartbeat(ctx, &storage.Heartbeat{MonitorID: mon.ID, Token: "retry", Status: "down"}); err != nil {
-		t.Fatal(err)
-	}
+	mon := createTestHeartbeat(t, s, &storage.Monitor{ResendInterval: 0}, &storage.Heartbeat{Token: "retry", Status: "down"})
 	// Model a restart after the expiry committed but before incident creation.
 	last := time.Now().Add(-time.Hour)
 	s.expired = []*storage.Heartbeat{{MonitorID: mon.ID, Status: "down", LastPingAt: &last}}
 	logger := discardLogger()
 	mgr := incident.NewManager(s, logger)
 	p := NewPipeline(s, checker.NewRegistry(), mgr, 1, false, logger)
-	w := NewHeartbeatWatcher(s, mgr, p, time.Second, logger)
+	w := NewHeartbeatWatcher(s, p, time.Second, logger)
 	w.check(ctx)
-	if _, err := s.SQLiteStore.GetOpenIncident(ctx, mon.ID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.SQLStore.GetOpenIncident(ctx, mon.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("expected injected failure without incident: %v", err)
 	}
 	w.check(ctx)
-	if _, err := s.SQLiteStore.GetOpenIncident(ctx, mon.ID); err != nil {
+	if _, err := s.SQLStore.GetOpenIncident(ctx, mon.ID); err != nil {
 		t.Fatalf("already-down heartbeat did not retry incident creation: %v", err)
 	}
 	if events := drainEvents(p); countEvents(events, "incident.created") != 1 {
@@ -218,13 +215,13 @@ func TestHeartbeatRetriesIncidentAfterCommittedExpiry(t *testing.T) {
 }
 
 type heldHeartbeatExpiryStore struct {
-	*storage.SQLiteStore
+	*storage.SQLStore
 	expired chan struct{}
 	release chan struct{}
 }
 
 func (s *heldHeartbeatExpiryStore) ExpireHeartbeat(ctx context.Context, id int64) (bool, error) {
-	won, err := s.SQLiteStore.ExpireHeartbeat(ctx, id)
+	won, err := s.SQLStore.ExpireHeartbeat(ctx, id)
 	if won {
 		close(s.expired)
 		select {
@@ -243,16 +240,13 @@ func TestHeartbeatPingDuringExpiryRecoversIncident(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	s := &heldHeartbeatExpiryStore{SQLiteStore: db, expired: make(chan struct{}), release: make(chan struct{})}
+	s := &heldHeartbeatExpiryStore{SQLStore: db, expired: make(chan struct{}), release: make(chan struct{})}
 	logger := discardLogger()
 	mgr := incident.NewManager(s, logger)
 	p := NewPipeline(s, checker.NewRegistry(), mgr, 1, false, logger)
-	mon := createTestMonitor(t, s, &storage.Monitor{Type: "heartbeat"})
+	mon := createTestHeartbeat(t, s, &storage.Monitor{}, &storage.Heartbeat{Token: "heartbeat-race", Status: "up"})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := s.CreateHeartbeat(ctx, &storage.Heartbeat{MonitorID: mon.ID, Token: "heartbeat-race", Status: "up"}); err != nil {
-		t.Fatal(err)
-	}
 	fixture, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +256,8 @@ func TestHeartbeatPingDuringExpiryRecoversIncident(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	watcher := NewHeartbeatWatcher(s, mgr, p, time.Second, logger)
+	watcher := NewHeartbeatWatcher(s, p, time.Second, logger)
+	watcher.started = time.Now().Add(-time.Hour)
 	watchDone := make(chan struct{})
 	go func() { watcher.check(ctx); close(watchDone) }()
 	select {

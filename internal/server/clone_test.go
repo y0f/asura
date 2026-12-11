@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func cloneRequest(t *testing.T, srv *Server, key string, id int64) *httptest.ResponseRecorder {
@@ -57,7 +57,7 @@ func TestCloneMonitorCopiesFields(t *testing.T) {
 		Tags: []string{"prod", "api"}, UpsideDown: true,
 		ResendInterval: 120, GroupID: &gid,
 	}
-	srv.store.CreateMonitor(ctx, m)
+	srv.store.(*storage.SQLStore).CreateMonitor(ctx, m)
 
 	w := cloneRequest(t, srv, key, m.ID)
 	if w.Code != http.StatusCreated {
@@ -107,14 +107,13 @@ func TestCloneMonitorCopiesNotificationChannels(t *testing.T) {
 		Interval: 60, Timeout: 10, Enabled: true,
 		FailureThreshold: 3, SuccessThreshold: 1,
 	}
-	srv.store.CreateMonitor(ctx, m)
-
 	ch := &storage.NotificationChannel{
 		Name: "TestCh", Type: "webhook",
 		Settings: json.RawMessage(`{"url":"https://hook.example.com"}`),
 	}
 	srv.store.CreateNotificationChannel(ctx, ch)
-	srv.store.SetMonitorNotificationChannels(ctx, m.ID, []int64{ch.ID})
+	m.NotificationChannelIDs = []int64{ch.ID}
+	srv.store.CreateMonitorWithRelations(ctx, m, storage.MonitorCreateOptions{})
 
 	w := cloneRequest(t, srv, key, m.ID)
 	if w.Code != http.StatusCreated {

@@ -15,14 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 const regressionAdminKey = "regression-admin-key"
 
-func regressionServer(t *testing.T, mutate func(*config.Config)) (*Server, storage.Store) {
+func regressionServer(t *testing.T, mutate func(*config.Config)) (*Server, *storage.SQLStore) {
 	t.Helper()
 	f, err := os.CreateTemp("", "asura-server-regression-*.db")
 	if err != nil {
@@ -42,7 +43,6 @@ func regressionServer(t *testing.T, mutate func(*config.Config)) (*Server, stora
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	dispatcher := notifier.NewDispatcher(store, logger, true)
-	t.Cleanup(func() { dispatcher.Shutdown(context.Background()) })
 	return NewServer(cfg, store, nil, dispatcher, nil, logger, "test"), store
 }
 
@@ -54,9 +54,9 @@ func headless(c *config.Config) {
 func waitClients(t *testing.T, b *EventBroker, n int) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
-	for b.ClientCount() < n {
+	for b.clientCount() < n {
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %d SSE clients (have %d)", n, b.ClientCount())
+			t.Fatalf("timed out waiting for %d SSE clients (have %d)", n, b.clientCount())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -142,7 +142,7 @@ func TestShutdownClosesSSEStreams(t *testing.T) {
 	start := time.Now()
 	if err := ts.Config.Shutdown(ctx); errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Shutdown blocked %s on one open SSE stream; SSE clients still connected: %d",
-			time.Since(start).Round(100*time.Millisecond), srv.EventBroker().ClientCount())
+			time.Since(start).Round(100*time.Millisecond), srv.EventBroker().clientCount())
 	}
 	if srv.EventBroker().Subscribe() != nil {
 		t.Error("broker accepted a new client after Close")
@@ -169,7 +169,7 @@ func TestHeadlessSubscriberLinks(t *testing.T) {
 
 	// Confirmation link (notifier.SendConfirmationEmail).
 	w := httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest("GET", "/s1/confirm?token="+sub.Token, nil))
+	srv.ServeHTTP(w, httptest.NewRequest("POST", "/s1/confirm?token="+sub.Token, nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("confirm link: %d %s", w.Code, w.Body.String())
 	}
@@ -177,7 +177,7 @@ func TestHeadlessSubscriberLinks(t *testing.T) {
 		t.Fatalf("subscriber not confirmed: %+v %v", got, err)
 	}
 	w = httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest("GET", "/s1/confirm?token=bogus", nil))
+	srv.ServeHTTP(w, httptest.NewRequest("POST", "/s1/confirm?token=bogus", nil))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("bogus confirm token: got %d, want 404", w.Code)
 	}
@@ -200,7 +200,7 @@ func TestHeadlessSubscriberLinks(t *testing.T) {
 
 	// Unsubscribe link (notifier subscriber emails).
 	w = httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest("GET", "/s1/unsubscribe?token="+sub.Token, nil))
+	srv.ServeHTTP(w, httptest.NewRequest("POST", "/s1/unsubscribe?token="+sub.Token, nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("unsubscribe link: %d %s", w.Code, w.Body.String())
 	}
@@ -222,15 +222,20 @@ func TestHeadlessBasePathNoRedirect(t *testing.T) {
 	}
 }
 
-// Unknown API routes and wrong methods answer with JSON errors.
-func TestAPIUnknownRouteJSON(t *testing.T) {
+// Unknown routes and wrong methods answer with JSON errors, everywhere when
+// there is no web UI.
+func TestUnknownRouteJSON(t *testing.T) {
 	srv, _ := regressionServer(t, headless)
 	for _, tc := range []struct {
 		method, path string
 		code         int
 	}{
 		{"GET", "/api/v1/does-not-exist", http.StatusNotFound},
+		{"GET", "/api/v2/monitors", http.StatusNotFound},
 		{"PATCH", "/api/v1/monitors/1", http.StatusMethodNotAllowed},
+		{"GET", "/", http.StatusNotFound},
+		{"GET", "/login", http.StatusNotFound},
+		{"PUT", "/status/confirm", http.StatusMethodNotAllowed},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req.Header.Set("X-API-Key", regressionAdminKey)
@@ -238,7 +243,7 @@ func TestAPIUnknownRouteJSON(t *testing.T) {
 		srv.ServeHTTP(w, req)
 		var body map[string]any
 		jsonErr := json.Unmarshal(w.Body.Bytes(), &body)
-		if w.Code != tc.code || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") || jsonErr != nil || body["error"] == nil {
+		if w.Code != tc.code || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") || jsonErr != nil || body["error"] == nil || body["code"] != httputil.ErrorCode(tc.code) {
 			t.Errorf("%s %s -> %d Content-Type=%q body=%q; want %d JSON {\"error\":...}",
 				tc.method, tc.path, w.Code, w.Header().Get("Content-Type"), strings.TrimSpace(w.Body.String()), tc.code)
 		}
@@ -315,7 +320,7 @@ func BenchmarkSSEFanout(b *testing.B) {
 		req := httptest.NewRequest("GET", "/events", nil).WithContext(ctx)
 		go broker.ServeHTTP(&countingFlushWriter{h: http.Header{}, wg: &wg}, req)
 	}
-	for broker.ClientCount() < clients {
+	for broker.clientCount() < clients {
 		time.Sleep(time.Millisecond)
 	}
 	event := SSEEvent{Type: "incident.created", MonitorID: 1, IncidentID: 1, Status: "open"}

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 // Agents before v1.3.1 never report DNS records. A dns_record condition must
@@ -33,7 +33,7 @@ func TestAgentDNSRecordAssertion(t *testing.T) {
 // applyAgent records an agent result unless it is stale, as
 // ProcessAgentResult does, and reports whether it was applied.
 func applyAgent(p *Pipeline, mon *storage.Monitor, st *storage.MonitorStatus, source, result string, checkedAt, now time.Time) bool {
-	if p.staleSourceResult(mon, source, checkedAt) {
+	if !checkedAt.After(p.lastSourceResult(mon, source)) {
 		return false
 	}
 	p.commitSourceResult(mon, p.prepareSourceResult(mon, st, source, result, "", checkedAt, now))
@@ -90,9 +90,8 @@ func TestAgentResultOlderThanSameAgentDropped(t *testing.T) {
 	if applyAgent(p, mon, st, "agent:1", "down", now.Add(-3*time.Minute), later) {
 		t.Error("result older than the agent's newest applied one was applied after its streak was pruned")
 	}
-	// An equal checked_at is not older, so it is applied.
-	if !applyAgent(p, mon, st, "agent:1", "down", now.Add(-time.Minute), later) {
-		t.Error("result with the same checked_at as the agent's newest was dropped")
+	if applyAgent(p, mon, st, "agent:1", "down", now.Add(-time.Minute), later) {
+		t.Error("a repeated result was applied")
 	}
 }
 

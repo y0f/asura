@@ -6,11 +6,19 @@ import (
 	"time"
 )
 
+// ManualTransition is a recorded manual status. Monitor is the configuration it
+// was authorized against. Incident is the open incident it continued, or the
+// one it opened or resolved when Changed; nil if there is none.
+type ManualTransition struct {
+	Monitor  *Monitor
+	Incident *Incident
+	Changed  bool
+}
+
 // RecordManualStatus authorizes against the current monitor in the same write
-// transaction as its check history and visible status. Return the configuration
-// used for this transition, so incident processing cannot use a stale form's
-// name, thresholds, or escalation policy.
-func (s *SQLiteStore) RecordManualStatus(ctx context.Context, monitorID int64, status, message string, access ...MonitorAccess) (*Monitor, error) {
+// transaction as its check history, visible status and incident: no scheduled
+// check would open an incident that a lost transition left out.
+func (s *SQLStore) RecordManualStatus(ctx context.Context, monitorID int64, status, message string, access ...MonitorAccess) (*ManualTransition, error) {
 	if status != "up" && status != "down" && status != "degraded" {
 		return nil, fmt.Errorf("invalid manual status %q", status)
 	}
@@ -36,10 +44,19 @@ func (s *SQLiteStore) RecordManualStatus(ctx context.Context, monitorID int64, s
 	if err := setExplicitMonitorStatus(ctx, tx, monitorID, status, now, ObservationManual); err != nil {
 		return nil, err
 	}
+	transition := &ManualTransition{Monitor: mon}
+	if status == "up" {
+		transition.Incident, transition.Changed, err = s.recoverIncidentTx(ctx, tx, monitorID)
+	} else {
+		transition.Incident, transition.Changed, err = s.failIncidentTx(ctx, tx, monitorID, SeverityForStatus(status), message)
+	}
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return mon, nil
+	return transition, nil
 }
 
 // Explicit manual/heartbeat transitions bypass consecutive-check thresholds,

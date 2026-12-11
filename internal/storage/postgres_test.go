@@ -68,117 +68,16 @@ func postgresFixtureStore(t *testing.T) *SQLStore {
 			t.Error(err)
 		}
 	})
-	return store.(*SQLStore)
+	return store
 }
 
-func TestPostgresContracts(t *testing.T) {
-	if os.Getenv("ASURA_TEST_POSTGRES_DSN") == "" {
-		t.Skip("PostgreSQL fixture not configured")
+// With a PostgreSQL fixture configured, every test that opens its store through
+// testStore runs against PostgreSQL instead of SQLite.
+func TestMain(m *testing.M) {
+	if os.Getenv("ASURA_TEST_POSTGRES_DSN") != "" {
+		contractStoreFactory = postgresFixtureStore
 	}
-	// Setenv makes Go reject future Parallel use in this suite or its parents.
-	// No other package test can overlap a nonparallel top-level test.
-	t.Setenv("ASURA_STORAGE_CONTRACT", "postgres")
-	contractStoreFactory = postgresFixtureStore
-	defer func() { contractStoreFactory = nil }()
-	for _, test := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"generated_keys", TestGeneratedKeysIdentifyCommittedRows},
-		{"write_guard", TestSQLGuardBlocksExecutionAndCommit},
-		{"concurrent_close", TestSQLStoreCloseJoinsConcurrentCallers},
-		{"aggregate_semantics", TestSQLAggregateSemantics},
-		{"prometheus_snapshot", TestPrometheusSnapshotIncludesEveryMonitorAndOnlyScalarData},
-		{"prometheus_failures", TestPrometheusSnapshotPropagatesEveryFailure},
-		{"prometheus_cancellation", TestPrometheusSnapshotStopsOnVisitorFailureAndCancellation},
-		{"monitors", TestMonitorCRUD},
-		{"monitor_revisions", TestMonitorRevisionInvalidatesQueuedChecks},
-		{"monitor_delegation", TestMonitorCheckRequiresCurrentDelegation},
-		{"monitor_relations", TestMonitorRelationSaveRollsBackEveryField},
-		{"monitor_preserved_relations", TestMonitorUpdatePreservesCurrentHiddenRelationships},
-		{"monitor_transaction_scope", TestMonitorAtomicSaveChecksSourceAndDestination},
-		{"monitor_group_references", TestMissingMonitorGroupRejectsEveryWritePath},
-		{"checks", TestCheckResults},
-		{"incidents", TestIncidents},
-		{"incident_diagnostics", TestIncidentCauseSearchUsesIndependentDiagnosticScope},
-		{"diagnostic_owner", TestOpenIncidentCarriesCurrentOwnerForDiagnosticProjection},
-		{"check_summaries", TestCheckStorageSummariesExcludePrivateColumns},
-		{"incident_scope", TestIncidentAccessFiltersCountsNamesAndCurrentMembership},
-		{"incident_transitions", TestIncidentTransitionsUseCurrentScopeAndExactColumns},
-		{"analytics", TestAnalytics},
-		{"passive_metrics", TestPassiveMetricsDoNotInterpretTransitionsAsSamples},
-		{"metric_snapshots", TestMonitorMetricSnapshotsKeepAuthorityTypeAndDataTogether},
-		{"metric_rollups", TestMonitorMetricsSnapshotCountsRetainedRollups},
-		{"observation_rollups", TestObservationRollupsKeepKindsSeparate},
-		{"observation_transitions", TestObservationTypeTransitionsNeverReclassifyHistory},
-		{"observation_latency_sort", TestObservationLatencySortIgnoresUnprovenValues},
-		{"heartbeats", TestHeartbeatCRUD},
-		{"sessions", TestSessionCRUD},
-		{"totp", TestTOTPKeyCRUD},
-		{"proxies", TestProxyCRUD},
-		{"proxy_routing", TestProxyRoutingMutationsAreAtomic},
-		{"proxy_scope", TestProxyRoutingRequiresEveryCurrentMonitorScope},
-		{"proxy_scope_after_wait", TestProxyRoutingChecksAssignmentsAfterWaitingForWriter},
-		{"proxy_import", TestProxyImportRejectsIncompatibleDestinationAndRollsBack},
-		{"agent_proxy", TestAgentProxyAssignmentRemainsLocal},
-		{"agent_proxy_held_check", TestAgentProxyChangeRejectsHeldResult},
-		{"notifications", TestNotificationUpdateUsesCurrentRowAndRollsBack},
-		{"notification_errors", TestNotificationUnreadableCredentialAndEventsFailClosed},
-		{"tags", TestTags},
-		{"tag_mutations", TestTagMutationsReportCurrentRowsAndConflicts},
-		{"tag_concurrent", TestTagConcurrentCreateReturnsNameConflict},
-		{"request_logs", TestRequestLogBatchInsertAndList},
-		{"request_privacy", TestRequestLogPrivacyInsertionAndReadDefense},
-		{"request_privacy_cleanup", TestRequestLogPrivacyCleanupPreservesAccounting},
-		{"request_privacy_rollback", TestRequestLogPrivacyCleanupRollsBackAndRetries},
-		{"request_privacy_marker", TestRequestLogPrivacyMarkerFailureRollsBack},
-		{"request_stats", TestRequestLogStats},
-		{"request_rollups", TestRequestLogRollup},
-		{"request_purge", TestRequestLogPurge},
-		{"bulk_enabled", TestBulkSetMonitorsEnabled},
-		{"bulk_delete", TestBulkDeleteMonitors},
-		{"bulk_group", TestBulkSetMonitorGroup},
-		{"monitor_scope", TestMonitorAccessFiltersBeforePaginationAndCount},
-		{"monitor_destinations", TestMonitorAccessMutationsCheckCurrentOwnerAndDestination},
-		{"bulk_scope", TestBulkMonitorAccessRejectsTheWholeSet},
-		{"maintenance_scope", TestMaintenanceAccessRequiresEveryCurrentTarget},
-		{"maintenance_destinations", TestMaintenanceUpdateChecksExistingAndReplacementTargets},
-		{"maintenance_actions", TestMaintenanceUpdateSeparatesCurrentAndDestinationToggleAuthority},
-		{"maintenance_concurrency", TestMaintenanceConcurrentFlipsSerializeWithoutLosingTransitions},
-		{"rollup_weights", TestDailyRollupWeightsSamples},
-		{"rollup_degraded", TestRollupPreservesDegraded},
-		{"rollup_gaps", TestUptimeRollupGapsAndPartialDays},
-		{"retention_backlog", TestRetentionSummarizesOldBacklogAndHoles},
-		{"retention_legacy", TestLegacyPartialSourcesKeepExistingSummaries},
-		{"sla_scan", TestSLAMonitorScanUsesEnabledTargetsAndKeyset},
-		{"configuration_roundtrip", TestConfigurationRoundTripRemapsEveryRelationship},
-		{"configuration_rollback", TestConfigurationReplacementRollbackIncludesCascades},
-		{"configuration_references", TestConfigurationPreflightRejectsInvalidReferencesBeforeWrites},
-		{"configuration_merge", TestConfigurationMergePreservesExistingSecretsAndRejectsAmbiguity},
-		{"configuration_replace", TestConfigurationReplaceRemovesChannelsButPreservesEnrollments},
-		{"configuration_agents", TestConfigurationAgentJobEligibilitySurvivesFullRoundTrip},
-		{"configuration_encryption", TestConfigurationEncryptsDestinationSecretsAndFailsWrongKeyExport},
-		{"rotation_cadence", TestRotationReadsAndRepeatedAdvancePreserveCadence},
-		{"rotation_edits", TestRotationEditsAndOverridesKeepCurrentCadence},
-		{"escalation_policy", TestEscalationPolicyCRUD},
-		{"escalation_steps", TestEscalationPolicySteps},
-		{"escalation_state", TestEscalationState},
-		{"escalation_channel_validation", TestEscalationSaveValidatesChannelsBeforeWrites},
-		{"heartbeat_expiry", TestHeartbeatExpiryRechecksDeadline},
-		{"heartbeat_types", TestHeartbeatTransitionsRejectChangedMonitorType},
-		{"manual_transitions", TestManualTransitionCommitsHistoryAndStatus},
-		{"manual_scope", TestManualTransitionRequiresCurrentTypeAndEveryScope},
-		{"badge_snapshot", TestPublicBadgeDataUsesPublicationSnapshot},
-		{"public_page_snapshot", TestPublicStatusPageSnapshotKeepsPublicationAndDataTogether},
-		{"public_page_incidents", TestPublicStatusPageIncidentSelectionIsBoundedAndPrivate},
-		{"public_page_visibility", TestPublicStatusPageSnapshotRequiresCurrentHashAndVisibility},
-		{"public_page_failures", TestPublicStatusPageSnapshotNeverReturnsPartialReadFailures},
-		{"public_subscription_admission", TestPublicSubscriptionRechecksAuthorityAfterWaitingForWriter},
-		{"public_subscription_failure", TestPublicSubscriptionFailureDoesNotExposeUncommittedEnrollment},
-		{"public_subscription_tokens", TestPublicSubscriptionTokenMutationsBindPageAndAllowDisabledUnsubscribe},
-	} {
-		t.Run(test.name, test.run)
-	}
+	os.Exit(m.Run())
 }
 
 func TestPostgresOwnershipLifecycle(t *testing.T) {
@@ -208,7 +107,7 @@ func TestPostgresOwnershipLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	store := reopened.(*SQLStore)
+	store := reopened
 	// Exhausting the ordinary reader pool must not prevent the independent
 	// observer from verifying the writer's ownership lock.
 	busyReader, err := store.readDB.Conn(ctx)
@@ -314,7 +213,7 @@ func TestPostgresCaseOrderingAndNullMaintenance(t *testing.T) {
 			t.Fatalf("ASCII case ordering[%d]=%q, want%q", i, got, want)
 		}
 	}
-	for query, want := range map[string]int64{"a": 2, "A": 2, "Ä": 1, "ä": 1} {
+	for query, want := range map[string]int64{"a": 5, "A": 5, "Ä": 1, "ä": 1} {
 		page, err := s.ListMonitors(ctx, MonitorListFilter{Search: query}, Pagination{Page: 1, PerPage: 10})
 		if err != nil || page.Total != want {
 			t.Fatalf("search %q: %+v %v", query, page, err)
@@ -384,4 +283,94 @@ func TestPostgresRefusesExistingAndUnsupportedSchemas(t *testing.T) {
 			t.Fatalf("future schema mutated: %d %v", got, err)
 		}
 	})
+}
+
+// A client that goes away during a write must not cost the server its writer
+// session, and with it the ownership of the database.
+func TestPostgresCanceledWritesKeepOwnership(t *testing.T) {
+	var lost atomic.Bool
+	dsn := postgresFixtureDSN(t)
+	store, err := Open(t.Context(), Options{Driver: "postgres", DSN: dsn, MaxReadConns: 1,
+		RuntimeOwner: true, OnOwnershipLoss: func() { lost.Store(true) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	other, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	newTestChannel(t, store, "hook")
+	if err := store.EnqueueNotification(t.Context(), OutboxEvent{Key: "due", Type: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, table string
+		write       func(context.Context) error
+	}{
+		{"transaction", "notification_outbox", func(ctx context.Context) error {
+			return store.EnqueueNotification(ctx, OutboxEvent{Key: "new", Type: "test"})
+		}},
+		{"statement", "escalation_states", func(ctx context.Context) error {
+			return store.DeleteEscalationStateByIncident(ctx, 1)
+		}},
+		{"returning", "tags", func(ctx context.Context) error {
+			return store.CreateTag(ctx, &Tag{Name: "tag", Color: "#111111"})
+		}},
+		{"claim", "notification_outbox", func(ctx context.Context) error {
+			_, err := store.ClaimDeliveries(ctx, OutboxChannels, 1, 0)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			time.Sleep(1100 * time.Millisecond) // the driver pings a connection idle this long
+			canceled, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := tc.write(canceled); !errors.Is(err, context.Canceled) {
+				t.Fatalf("write without a caller: %v", err)
+			}
+
+			// Hold the write up in the database and cancel it there.
+			lock, err := other.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.Rollback()
+			if _, err := lock.Exec("LOCK TABLE " + tc.table + " IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- tc.write(ctx) }()
+			for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
+				select {
+				case err := <-done:
+					t.Fatalf("write ended early: %v", err)
+				default:
+				}
+				if err := other.QueryRowContext(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid=l.database
+					WHERE d.datname=current_database() AND NOT l.granted)`).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cancel()
+			select {
+			case err := <-done:
+				t.Fatalf("write ended with its caller: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			if err := lock.Rollback(); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			if err := store.CreateTag(t.Context(), &Tag{Name: "after " + tc.name, Color: "#111111"}); err != nil {
+				t.Fatal(err)
+			}
+			if lost.Load() {
+				t.Fatal("ownership lost")
+			}
+		})
+	}
 }

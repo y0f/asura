@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/storage"
 	"golang.org/x/net/html"
 )
 
@@ -12,9 +12,9 @@ func TestSubscriberEmailTextCannotInjectMarkup(t *testing.T) {
 	payload := `<a href="https://other.example">Unexpected action</a><img src=x onerror=alert(1)>`
 	url := `https://status.example/unsubscribe?token=example&source="email"`
 	for _, event := range []string{"incident.created", "incident.resolved", "future.event"} {
-		for _, incident := range []*storage.Incident{nil, {MonitorName: payload, Cause: payload}} {
-			body := buildSubscriberEmailBody(payload, event, payload, incident, nil, url)
-			assertEmailAction(t, body, url)
+		delivery := &storage.OutboxDelivery{EventType: event, Payload: storage.OutboxPayload{MonitorName: payload}}
+		for _, note := range []string{"", payload} {
+			assertEmailAction(t, buildSubscriberEmailBody(payload, delivery, note, url), url)
 		}
 	}
 	assertEmailAction(t, buildSubscriptionConfirmationBody(payload, url), url)

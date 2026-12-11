@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,11 +16,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/model"
-	"github.com/y0f/asura/v3/internal/safenet"
+	"github.com/y0f/asura/v4/internal/assertion"
+	"github.com/y0f/asura/v4/internal/model"
 )
 
-const maxBodyRead = 1 << 20 // 1MB
+const (
+	maxBodyRead            = 1 << 20 // 1MB
+	maxResponseHeaderBytes = 64 << 10
+)
 
 var oauth2TokenCache oauthTokenCache
 
@@ -39,11 +41,9 @@ type HTTPChecker struct {
 func (c *HTTPChecker) Type() string { return "http" }
 
 func (c *HTTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	var settings model.HTTPSettings
-	if len(monitor.Settings) > 0 {
-		if err := json.Unmarshal(monitor.Settings, &settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("invalid settings: %v", err)}, nil
-		}
+	settings, err := decodeSettings[model.HTTPSettings](monitor)
+	if err != nil {
+		return invalidSettings(err), nil
 	}
 
 	method := settings.Method
@@ -63,7 +63,7 @@ func (c *HTTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 
 	req, err := http.NewRequestWithContext(ctx, method, target, bodyReader)
 	if err != nil {
-		return &Result{Status: "down", Message: fmt.Sprintf("invalid request: %v", err)}, nil
+		return &Result{Status: "down", Message: fmt.Sprintf("invalid request: %v", requestError(err))}, nil
 	}
 
 	applyBodyAndHeaders(req, settings)
@@ -79,10 +79,7 @@ func (c *HTTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 	}
 
 	timeout := time.Duration(monitor.Timeout) * time.Second
-	baseDial := (&net.Dialer{
-		Timeout: timeout,
-		Control: safenet.MaybeDialControl(c.AllowPrivate),
-	}).DialContext
+	baseDial := directDialer(timeout, c.AllowPrivate)
 
 	tlsCfg := &tls.Config{InsecureSkipVerify: settings.SkipTLSVerify}
 	if settings.MTLSEnabled {
@@ -92,15 +89,19 @@ func (c *HTTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 	}
 
 	transport := &http.Transport{
-		DialContext:       baseDial,
-		TLSClientConfig:   tlsCfg,
-		DisableKeepAlives: true,
+		DialContext:            baseDial,
+		TLSClientConfig:        tlsCfg,
+		DisableKeepAlives:      true,
+		MaxResponseHeaderBytes: maxResponseHeaderBytes,
 	}
 	applyHTTPProxy(transport, monitor.ProxyURL, baseDial, c.AllowPrivate)
 
 	checkRedirect := redirectPolicy(resolveMaxRedirects(settings))
 	if HTTPProxyURL(monitor.ProxyURL) != nil {
 		if err := validateProxyTarget(ctx, req.URL.Host, c.AllowPrivate); err != nil {
+			return &Result{Status: "down", Message: err.Error()}, nil
+		}
+		if err := validateProxiedHost(req.URL, req.Host); err != nil {
 			return &Result{Status: "down", Message: err.Error()}, nil
 		}
 		// The proxy makes the final connection, so the safenet dial control
@@ -122,18 +123,51 @@ func (c *HTTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 		return &Result{
 			Status:       "down",
 			ResponseTime: elapsed,
-			Message:      fmt.Sprintf("request failed: %v", err),
+			Message:      fmt.Sprintf("request failed: %v", requestError(err)),
 		}, nil
 	}
 	defer resp.Body.Close()
 
-	return buildHTTPResult(resp, elapsed, settings)
+	if resp.StatusCode == http.StatusUnauthorized && settings.AuthMethod == "oauth2" {
+		// The token may have been revoked before its announced expiry.
+		ClearOAuth2TokenCache(monitor.ID)
+	}
+
+	return buildHTTPResult(resp, elapsed, statusFailure(monitor, resp.StatusCode, settings.ExpectedStatus))
+}
+
+// statusFailure explains why a response status fails the check, or returns "".
+// Without an expected status any 2xx or 3xx passes. A status_code assertion
+// replaces that default, so it can accept codes the default would reject.
+func statusFailure(monitor *model.Monitor, code, expected int) string {
+	switch {
+	case expected > 0 && code != expected:
+		return fmt.Sprintf("expected status %d, got %d", expected, code)
+	case expected == 0 && (code < 200 || code > 399) && !assertsStatusCode(monitor):
+		return fmt.Sprintf("expected a 2xx or 3xx status, got %d", code)
+	}
+	return ""
+}
+
+func assertsStatusCode(monitor *model.Monitor) bool {
+	set, err := assertion.Parse(monitor.Assertions)
+	if err != nil {
+		return false
+	}
+	for _, group := range set.Groups {
+		for _, condition := range group.Conditions {
+			if condition.Type == "status_code" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // applyHTTPProxy routes transport through proxyURL, if set. An HTTP proxy is
 // given the target hostname, as for SOCKS5; callers validate the target and
 // each redirect with validateProxyTarget.
-func applyHTTPProxy(transport *http.Transport, proxyURL string, baseDial func(context.Context, string, string) (net.Conn, error), allowPrivate bool) {
+func applyHTTPProxy(transport *http.Transport, proxyURL string, baseDial dialFunc, allowPrivate bool) {
 	if proxyURL == "" {
 		return
 	}
@@ -171,7 +205,7 @@ func proxiedRedirectPolicy(next func(*http.Request, []*http.Request) error, allo
 	}
 }
 
-func buildHTTPResult(resp *http.Response, elapsed int64, settings model.HTTPSettings) (*Result, error) {
+func buildHTTPResult(resp *http.Response, elapsed int64, failure string) (*Result, error) {
 	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyRead))
 	if err != nil {
 		return &Result{
@@ -189,17 +223,15 @@ func buildHTTPResult(resp *http.Response, elapsed int64, settings model.HTTPSett
 	}
 
 	status := "up"
-	var msg string
-	if settings.ExpectedStatus > 0 && resp.StatusCode != settings.ExpectedStatus {
+	if failure != "" {
 		status = "down"
-		msg = fmt.Sprintf("expected status %d, got %d", settings.ExpectedStatus, resp.StatusCode)
 	}
 
 	result := &Result{
 		Status:       status,
 		ResponseTime: elapsed,
 		StatusCode:   resp.StatusCode,
-		Message:      msg,
+		Message:      failure,
 		Body:         string(bodyBytes),
 		BodyHash:     hex.EncodeToString(h[:]),
 		Headers:      headers,
@@ -216,6 +248,8 @@ func buildHTTPResult(resp *http.Response, elapsed int64, settings model.HTTPSett
 }
 
 func cacheBustURL(target string) string {
+	// A fragment is never sent, and neither is what follows it.
+	target, _, _ = strings.Cut(target, "#")
 	sep := "?"
 	if strings.Contains(target, "?") {
 		sep = "&"
@@ -235,8 +269,18 @@ func applyBodyAndHeaders(req *http.Request, settings model.HTTPSettings) {
 		}
 	}
 	for k, v := range settings.Headers {
-		req.Header.Set(k, v)
+		setRequestHeader(req, k, v)
 	}
+}
+
+// setRequestHeader sets a custom header. net/http sends Host from the request
+// itself and ignores it among the headers.
+func setRequestHeader(req *http.Request, key, value string) {
+	if strings.EqualFold(key, "Host") {
+		req.Host = value
+		return
+	}
+	req.Header.Set(key, value)
 }
 
 func applyAuthentication(req *http.Request, settings model.HTTPSettings) {
@@ -288,8 +332,8 @@ func fetchOAuth2Token(ctx context.Context, monitor *model.Monitor, settings mode
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	baseDial := (&net.Dialer{Timeout: 10 * time.Second, Control: safenet.MaybeDialControl(allowPrivate)}).DialContext
-	transport := &http.Transport{DialContext: baseDial, DisableKeepAlives: true}
+	baseDial := directDialer(10*time.Second, allowPrivate)
+	transport := &http.Transport{DialContext: baseDial, DisableKeepAlives: true, MaxResponseHeaderBytes: maxResponseHeaderBytes}
 	applyHTTPProxy(transport, monitor.ProxyURL, baseDial, allowPrivate)
 	if HTTPProxyURL(monitor.ProxyURL) != nil {
 		if err := validateProxyTarget(ctx, req.URL.Host, allowPrivate); err != nil {
@@ -363,14 +407,11 @@ func ClearOAuth2TokenCache(monitorID int64) {
 }
 
 func resolveMaxRedirects(s model.HTTPSettings) int {
+	if s.FollowRedirects != nil && !*s.FollowRedirects {
+		return 0
+	}
 	if s.MaxRedirects > 0 {
 		return s.MaxRedirects
-	}
-	if s.FollowRedirects != nil {
-		if !*s.FollowRedirects {
-			return 0
-		}
-		return 10
 	}
 	return 10
 }

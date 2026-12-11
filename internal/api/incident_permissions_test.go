@@ -4,18 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func incidentPermissionKey(t *testing.T, action string, groupID int64) *config.APIKeyConfig {
@@ -49,7 +46,7 @@ func TestIncidentRequestsKeepActionsAndRelatedReadsScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := api.New(config.Defaults(), env.store, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h := newHandler(config.Defaults(), env.store, nil, nil)
 	do := func(handler http.HandlerFunc, action, method string, id int64, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, fmt.Sprintf("/api/v1/incidents/%d?per_page=1", id), strings.NewReader(body))
 		r.SetPathValue("id", fmt.Sprint(id))
@@ -142,7 +139,7 @@ func TestIncidentTimelineRechecksGroupAfterLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := heldIncidentLookupStore{Store: env.store, read: make(chan struct{}), resume: make(chan struct{})}
-	h := api.New(config.Defaults(), held, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h := newHandler(config.Defaults(), held, nil, nil)
 	r := httptest.NewRequest("GET", "/api/v1/incidents/"+fmt.Sprint(inc.ID), nil)
 	r.SetPathValue("id", fmt.Sprint(inc.ID))
 	r = r.WithContext(context.WithValue(ctx, httputil.CtxKeyAPIKey, incidentPermissionKey(t, "incidents.read", g.ID)))

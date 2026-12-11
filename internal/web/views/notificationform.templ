@@ -1,0 +1,170 @@
+package views
+
+import "github.com/y0f/asura/v4/internal/validate"
+
+var notificationTypes = []string{"webhook", "email", "telegram", "discord", "slack", "ntfy", "teams", "pagerduty", "opsgenie", "pushover", "googlechat", "matrix", "gotify"}
+
+// notificationField is one setting of a channel type, bound to the editor's
+// model in web/static/notifications-form.js. Required fields are only required
+// while their type is selected.
+func notificationField(kind, key, label, width, hint string, attrs templ.Attributes) Field {
+	f := Field{ID: "notif_" + kind + "_" + key, Label: label, Width: width, Hint: hint, Attrs: templ.Attributes{"x-model": kind + "." + key}}
+	for name, value := range attrs {
+		f.Attrs[name] = value
+	}
+	if f.Attrs["required"] == true {
+		delete(f.Attrs, "required")
+		f.Attrs[":required"] = "shows('" + kind + "')"
+	}
+	return f
+}
+
+// notificationSecret is a notificationField whose saved value is never shown.
+func notificationSecret(kind, key, label, width, example string, required bool) Field {
+	f := notificationField(kind, key, label, width, "", templ.Attributes{"autocomplete": "off", ":placeholder": "secretHint('" + key + "', '" + example + "')"})
+	if required {
+		f.Attrs[":required"] = "needs('" + kind + "', '" + key + "')"
+	}
+	return f
+}
+
+templ notificationType(kind string) {
+	@fieldsWhen("shows('" + kind + "')") {
+		{ children... }
+	}
+}
+
+templ removeSecret(key string) {
+	<div x-show={ "kept('" + key + "')" } class="field">
+		<label class="choice">
+			<input type="checkbox" name="clear_secrets" value={ key } x-model="clearSecrets" :disabled={ "!kept('" + key + "')" } class="form-checkbox"/>
+			Remove saved value
+		</label>
+		<p x-show={ "clearSecrets.includes('" + key + "')" } role="status" class="form-hint">Removal also discards a replacement entered here.</p>
+	</div>
+}
+
+templ notificationSettings() {
+	@notificationType("webhook") {
+		@InputField("url", notificationSecret("webhook", "url", "URL", "", "https://example.com/webhook", true))
+		@InputField("password", notificationSecret("webhook", "secret", "Secret", "", "Optional HMAC-SHA256 secret", false)) {
+			@removeSecret("secret")
+		}
+	}
+	@notificationType("telegram") {
+		@InputField("password", notificationSecret("telegram", "bot_token", "Bot token", "half", "123456:ABC-DEF1234", true))
+		@InputField("text", notificationField("telegram", "chat_id", "Chat ID", "half", "", templ.Attributes{"required": true, "placeholder": "-1001234567890"}))
+	}
+	@notificationType("discord") {
+		@InputField("url", notificationSecret("discord", "webhook_url", "Webhook URL", "", "https://discord.com/api/webhooks/…", true))
+	}
+	@notificationType("slack") {
+		@InputField("url", notificationSecret("slack", "webhook_url", "Webhook URL", "", "https://hooks.slack.com/services/…", true))
+		@InputField("text", notificationField("slack", "channel", "Channel", "half", "", templ.Attributes{"placeholder": "#alerts (optional)"}))
+	}
+	@notificationEmail()
+	@notificationType("ntfy") {
+		@InputField("url", notificationField("ntfy", "server_url", "Server URL", "half", "Leave blank for ntfy.sh.", templ.Attributes{"placeholder": "https://ntfy.sh"}))
+		@InputField("text", notificationField("ntfy", "topic", "Topic", "half", "", templ.Attributes{"required": true, "placeholder": "asura-alerts"}))
+		@SelectField(notificationField("ntfy", "priority", "Priority", "half", "", nil)) {
+			<option value="1">1, lowest</option>
+			<option value="2">2, low</option>
+			<option value="3">3, default</option>
+			<option value="4">4, high</option>
+			<option value="5">5, urgent</option>
+		}
+		@InputField("text", notificationField("ntfy", "tags", "Tags", "half", "", templ.Attributes{"placeholder": "warning, server"}))
+		@InputField("url", notificationField("ntfy", "click_url", "Click URL", "", "", templ.Attributes{"placeholder": "https://status.example.com"}))
+	}
+	@notificationType("teams") {
+		@InputField("url", notificationSecret("teams", "webhook_url", "Webhook URL", "", "https://outlook.office.com/webhook/…", true))
+	}
+	@notificationType("pagerduty") {
+		@InputField("password", notificationSecret("pagerduty", "routing_key", "Routing key", "", "Events API v2 integration key", true))
+	}
+	@notificationType("opsgenie") {
+		@InputField("password", notificationSecret("opsgenie", "api_key", "API key", "half", "Integration key", true))
+		@SelectField(notificationField("opsgenie", "region", "Region", "half", "", nil)) {
+			<option value="">US (default)</option>
+			<option value="eu">EU</option>
+		}
+	}
+	@notificationPushover()
+	@notificationType("googlechat") {
+		@InputField("url", notificationSecret("googlechat", "webhook_url", "Webhook URL", "", "https://chat.googleapis.com/v1/spaces/…", true))
+	}
+	@notificationType("matrix") {
+		@InputField("url", notificationField("matrix", "homeserver", "Homeserver", "half", "", templ.Attributes{"required": true, "placeholder": "https://matrix.org"}))
+		@InputField("text", notificationField("matrix", "room_id", "Room ID", "half", "", templ.Attributes{"required": true, "placeholder": "!room:matrix.org"}))
+		@InputField("password", notificationSecret("matrix", "access_token", "Access token", "", "syt_…", true))
+	}
+	@notificationType("gotify") {
+		@InputField("url", notificationField("gotify", "server_url", "Server URL", "", "", templ.Attributes{"required": true, "placeholder": "https://gotify.example.com"}))
+		@InputField("password", notificationSecret("gotify", "app_token", "App token", "half", "Application token", true))
+		@InputField("number", notificationField("gotify", "priority", "Priority", "half", "Higher values are more urgent.", templ.Attributes{"min": "0", "step": "1"}))
+	}
+}
+
+templ notificationEmail() {
+	@notificationType("email") {
+		@InputField("text", notificationField("email", "host", "SMTP host", "half", "", templ.Attributes{"required": true, "placeholder": "smtp.example.com"}))
+		@InputField("number", notificationField("email", "port", "Port", "quarter", "", templ.Attributes{"placeholder": "587"}))
+		@SelectField(notificationField("email", "tls_mode", "Encryption", "quarter", "", nil)) {
+			<option value="starttls">STARTTLS if offered</option>
+			<option value="starttls_required">STARTTLS required</option>
+			<option value="smtps">SMTPS</option>
+			<option value="none">None</option>
+		}
+		@InputField("text", notificationField("email", "username", "Username", "half", "", nil))
+		@InputField("password", notificationSecret("email", "password", "Password", "half", "", false)) {
+			@removeSecret("password")
+		}
+		@InputField("text", notificationField("email", "from", "From", "half", "", templ.Attributes{"required": true, "placeholder": "alerts@example.com"}))
+		@InputField("text", notificationField("email", "to", "To", "half", "Separate addresses with commas.", templ.Attributes{"required": true, "placeholder": "ops@example.com"}))
+		@InputField("text", notificationField("email", "cc", "CC (optional)", "half", "", nil))
+		@InputField("text", notificationField("email", "bcc", "BCC (optional)", "half", "", nil))
+	}
+}
+
+templ notificationPushover() {
+	@notificationType("pushover") {
+		@InputField("text", notificationSecret("pushover", "user_key", "User key", "half", "User key", true))
+		@InputField("password", notificationSecret("pushover", "app_token", "App token", "half", "Application token", true))
+		@SelectField(notificationField("pushover", "priority", "Priority", "half", "Normal picks one by event type.", nil)) {
+			<option value="-2">Lowest</option>
+			<option value="-1">Low</option>
+			<option value="0">Normal (default)</option>
+			<option value="1">High</option>
+			<option value="2">Emergency</option>
+		}
+		@InputField("text", notificationField("pushover", "sound", "Sound", "half", "", templ.Attributes{"placeholder": "Default"}))
+		@InputField("text", notificationField("pushover", "device", "Device", "half", "", templ.Attributes{"placeholder": "All devices"}))
+	}
+}
+
+templ notificationEvents() {
+	<fieldset class="field">
+		<legend class="form-label">Send on</legend>
+		<input type="hidden" name="event_mode" :value="allEvents ? 'all' : 'selected'"/>
+		<label class="choice">
+			<input type="checkbox" x-model="allEvents" class="form-checkbox"/>
+			All events, including events added in future versions
+		</label>
+		<fieldset :disabled="allEvents" x-show="!allEvents" class="cluster">
+			<legend class="sr-only">Selected events</legend>
+			for _, event := range validate.NotificationEventTypes() {
+				<label class="chip">
+					<input type="checkbox" name="event_types" value={ event } x-model="selectedEvents" class="form-checkbox"/>
+					{ eventLabel(event) }
+				</label>
+			}
+			<template x-for="event in unknownEvents" :key="event">
+				<label class="chip">
+					<input type="checkbox" name="event_types" :value="event" x-model="selectedEvents" class="form-checkbox"/>
+					<span x-text="event + ' (unsupported; remove to save)'"></span>
+				</label>
+			</template>
+		</fieldset>
+		<p x-show="missingEvents" role="status" class="form-hint">Select at least one event or choose all events.</p>
+	</fieldset>
+}

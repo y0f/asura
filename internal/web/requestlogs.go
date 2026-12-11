@@ -2,20 +2,21 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
 func (h *Handler) RequestLogs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	p := httputil.ParsePagination(r)
+	p := httputil.ParsePagination(r, 20)
 
 	f := storage.RequestLogFilter{
-		Access:     httputil.MonitorAccess(r.Context(), "request_logs.read"),
+		Access:     actor(r).MonitorAccess("request_logs.read"),
 		RouteGroup: q.Get("group"),
 		Method:     q.Get("method"),
 		ClientIP:   q.Get("ip"),
@@ -40,35 +41,27 @@ func (h *Handler) RequestLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	f.To = now
 
-	result, err := h.store.ListRequestLogs(r.Context(), f, p)
+	result, err := lastPage(p, func(page storage.Pagination) (*storage.PaginatedResult, error) {
+		return h.store.ListRequestLogs(r.Context(), f, page)
+	})
 	if err != nil {
-		h.logger.Error("web: list request logs", "error", err)
-		http.Error(w, "Failed to load request logs", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load request logs")
 		return
 	}
 
 	stats, err := h.store.GetRequestLogStats(r.Context(), f.From, f.To, f.Access...)
 	if err != nil {
-		h.logger.Error("web: get request log stats", "error", err)
-		http.Error(w, "Failed to load request logs", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load request logs")
 		return
 	}
 
 	topIPs, err := h.store.ListTopClientIPs(r.Context(), f.From, f.To, 50, f.Access...)
 	if err != nil {
-		h.logger.Error("web: list top client IPs", "error", err)
-		http.Error(w, "Failed to load request logs", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load request logs")
 		return
 	}
 	if f.ClientIP != "" {
-		found := false
-		for _, ip := range topIPs {
-			if ip == f.ClientIP {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(topIPs, f.ClientIP) {
 			topIPs = append([]string{f.ClientIP}, topIPs...)
 		}
 	}
@@ -78,7 +71,7 @@ func (h *Handler) RequestLogs(w http.ResponseWriter, r *http.Request) {
 		timeRange = "24h"
 	}
 
-	lp := h.newLayoutParams(r, "Request Logs", "logs")
+	lp := h.newLayoutParams(w, r, "Request logs", "logs")
 	h.renderComponent(w, r, views.RequestLogListPage(views.RequestLogParams{
 		LayoutParams: lp,
 		Result:       result,

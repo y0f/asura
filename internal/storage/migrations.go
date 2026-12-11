@@ -1,6 +1,6 @@
 package storage
 
-const schemaVersion = 41
+const schemaVersion = 42
 
 // Database triggers also invalidate queued checks after trusted setters,
 // assignment cascades and proxy edits. Advancing a revision itself cannot
@@ -375,7 +375,7 @@ CREATE TABLE IF NOT EXISTS agents (
 
 CREATE INDEX IF NOT EXISTS idx_agents_token ON agents(token);
 
--- Agents a monitor is assigned to. A monitor without rows runs on every agent.
+-- Agents a monitor is assigned to. A monitor without rows runs on none.
 CREATE TABLE IF NOT EXISTS monitor_agents (
 	monitor_id INTEGER NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
 	agent_id   INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -452,7 +452,44 @@ CREATE TABLE IF NOT EXISTS notification_history (
 );
 CREATE INDEX IF NOT EXISTS idx_notif_history_channel ON notification_history(channel_id, sent_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notif_history_sent_at ON notification_history(sent_at DESC);
-` + monitorRevisionTriggers
+
+` + notificationOutboxSchema + monitorRevisionTriggers
+
+const notificationOutboxSchema = `
+CREATE TABLE IF NOT EXISTS notification_outbox (
+	id            INTEGER PRIMARY KEY AUTOINCREMENT,
+	event_key     TEXT    NOT NULL,
+	queue         TEXT    NOT NULL CHECK (queue IN ('channel','subscriber_email','subscriber_webhook')),
+	lane          TEXT    NOT NULL,
+	delivery_id   TEXT    NOT NULL,
+	channel_id    INTEGER REFERENCES notification_channels(id) ON DELETE CASCADE,
+	subscriber_id INTEGER REFERENCES status_page_subscribers(id) ON DELETE CASCADE,
+	event_type    TEXT    NOT NULL,
+	monitor_id    INTEGER,
+	incident_id   INTEGER,
+	payload       TEXT    NOT NULL DEFAULT '{}',
+	status        TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed','skipped')),
+	attempts      INTEGER NOT NULL DEFAULT 0,
+	available_at  TEXT    NOT NULL,
+	last_error    TEXT    NOT NULL DEFAULT '',
+	created_at    TEXT    NOT NULL,
+	finished_at   TEXT,
+	UNIQUE (event_key, lane)
+);
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_turn ON notification_outbox(queue, lane, attempts, id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_due ON notification_outbox(queue, lane, available_at) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_incident ON notification_outbox(incident_id, lane, id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_created ON notification_outbox(created_at);
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_channel ON notification_outbox(channel_id);
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_subscriber ON notification_outbox(subscriber_id);
+
+CREATE TABLE IF NOT EXISTS monitor_certificates (
+	monitor_id  INTEGER NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+	agent_id    INTEGER NOT NULL DEFAULT 0,
+	fingerprint TEXT    NOT NULL,
+	PRIMARY KEY (monitor_id, agent_id)
+);
+`
 
 // migrations holds incremental schema changes after the baseline.
 // Consolidated at v1.0.0: all pre-v15 migrations are folded into the
@@ -768,5 +805,9 @@ CREATE TABLE check_result_daily_v41 (
 INSERT INTO check_result_daily_v41 (monitor_id, day, sum_rt, avg_rt, min_rt, max_rt, p95_rt, up_count, down_count, total) SELECT monitor_id, day, sum_rt, avg_rt, min_rt, max_rt, p95_rt, up_count, down_count, total FROM check_result_daily;
 DROP TABLE check_result_daily;
 ALTER TABLE check_result_daily_v41 RENAME TO check_result_daily;`,
+	},
+	{
+		version: 42,
+		sql:     notificationOutboxSchema,
 	},
 }

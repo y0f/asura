@@ -33,6 +33,7 @@ func TestFreshSchemaFailureCanRetry(t *testing.T) {
 }
 
 func TestMigrationsRejectFutureSchema(t *testing.T) {
+	sqliteOnly(t)
 	s := testStore(t)
 	if _, err := s.writeDB.Exec("UPDATE schema_version SET version=?", schemaVersion+1); err != nil {
 		t.Fatal(err)

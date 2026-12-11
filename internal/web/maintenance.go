@@ -1,40 +1,65 @@
 package web
 
 import (
-	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
-	"github.com/y0f/asura/v3/internal/validate"
-	"github.com/y0f/asura/v3/internal/web/views"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
+	"github.com/y0f/asura/v4/internal/web/views"
 )
 
+// maxMonitorChoices bounds the monitors offered in a form's selector.
+const maxMonitorChoices = 10000
+
 func (h *Handler) Maintenance(w http.ResponseWriter, r *http.Request) {
-	windows, err := h.store.ListMaintenanceWindows(r.Context(), httputil.MonitorAccess(r.Context(), "maintenance.read")...)
+	h.renderMaintenance(w, r, nil, views.Rejection{})
+}
+
+// renderMaintenance lists the windows. A draft is a rejected submission, shown
+// again in the form with the reason.
+func (h *Handler) renderMaintenance(w http.ResponseWriter, r *http.Request, draft *views.MaintenanceDraft, rejected views.Rejection) {
+	windows, err := h.store.ListMaintenanceWindows(r.Context(), actor(r).MonitorAccess("maintenance.read")...)
 	if err != nil {
-		h.logger.Error("web: list maintenance", "error", err)
-		http.Error(w, "Failed to load maintenance", http.StatusInternalServerError)
+		h.failRead(w, r, err, "failed to load maintenance")
 		return
 	}
-	key := httputil.GetAPIKey(r.Context())
+	actions, err := h.maintenanceActions(r)
+	if err != nil {
+		h.failRead(w, r, err, "failed to load maintenance")
+		return
+	}
+	choices, err := h.maintenanceMonitorChoices(r)
+	if err != nil {
+		h.failRead(w, r, err, "failed to load maintenance")
+		return
+	}
+	h.renderComponent(w, r, views.MaintenanceListPage(views.MaintenanceListParams{
+		LayoutParams:   h.newLayoutParams(w, r, "Maintenance", "maintenance"),
+		Windows:        windows,
+		AllowedActions: actions,
+		MonitorChoices: choices,
+		Draft:          draft,
+		Rejection:      rejected,
+	}))
+}
+
+// maintenanceActions lists, per window, what a scoped key may do with it.
+// Actions the key holds globally are not listed.
+func (h *Handler) maintenanceActions(r *http.Request) (map[int64]map[string]bool, error) {
+	key := actor(r).Key
 	actions := make(map[int64]map[string]bool)
 	for _, action := range []string{"maintenance.update", "maintenance.delete", "maintenance.toggle"} {
 		if key.HasPermission(action) || !key.HasCapability(action) {
 			continue
 		}
-		allowed, err := h.store.ListMaintenanceWindows(r.Context(), httputil.MonitorAccess(r.Context(), action)...)
+		allowed, err := h.store.ListMaintenanceWindows(r.Context(), actor(r).MonitorAccess(action)...)
 		if err != nil {
-			h.logger.Error("web: maintenance action coverage", "error", err)
-			http.Error(w, "Failed to load maintenance", http.StatusInternalServerError)
-			return
+			return nil, err
 		}
 		for _, window := range allowed {
 			if actions[window.ID] == nil {
@@ -43,212 +68,178 @@ func (h *Handler) Maintenance(w http.ResponseWriter, r *http.Request) {
 			actions[window.ID][action] = true
 		}
 	}
-	var choices []views.MaintenanceMonitorChoice
-	if key.HasCapability("maintenance.create") {
-		monitors, err := h.store.ListMonitors(r.Context(), storage.MonitorListFilter{Access: httputil.MonitorAccess(r.Context(), "maintenance.create")}, storage.Pagination{Page: 1, PerPage: 10000})
+	return actions, nil
+}
+
+func (h *Handler) maintenanceMonitorChoices(r *http.Request) ([]views.MaintenanceMonitorChoice, error) {
+	key := actor(r).Key
+	seen := make(map[int64]bool)
+	choices := []views.MaintenanceMonitorChoice{}
+	for _, action := range []string{"maintenance.create", "maintenance.update"} {
+		if !key.HasCapability(action) {
+			continue
+		}
+		monitors, err := h.listMonitorChoices(r, action)
 		if err != nil {
-			h.logger.Error("web: maintenance monitor choices", "error", err)
-			http.Error(w, "Failed to load maintenance", http.StatusInternalServerError)
-			return
-		} else if rows, ok := monitors.Data.([]*storage.Monitor); ok {
-			for _, monitor := range rows {
-				label := fmt.Sprintf("Monitor #%d", monitor.ID)
-				if key.AllowsMonitor("monitors.read", monitor.ID, monitor.GroupID) {
-					label = monitor.Name
-				}
-				choices = append(choices, views.MaintenanceMonitorChoice{ID: monitor.ID, Label: label})
+			return nil, err
+		}
+		for _, monitor := range monitors {
+			if seen[monitor.ID] {
+				continue
 			}
+			seen[monitor.ID] = true
+			choice := views.MaintenanceMonitorChoice{ID: monitor.ID, Name: fmt.Sprintf("Monitor #%d", monitor.ID)}
+			if key.AllowsMonitor("monitors.read", monitor.ID, monitor.GroupID) {
+				choice.Name, choice.Type = monitor.Name, views.TypeLabel(monitor.Type)
+			}
+			choices = append(choices, choice)
 		}
 	}
+	return choices, nil
+}
 
-	lp := h.newLayoutParams(r, "Maintenance", "maintenance")
-	h.renderComponent(w, r, views.MaintenanceListPage(views.MaintenanceListParams{
-		LayoutParams:   lp,
-		Windows:        windows,
-		AllowedActions: actions,
-		MonitorChoices: choices,
-	}))
+// listMonitorChoices returns every monitor on which the key may perform action.
+func (h *Handler) listMonitorChoices(r *http.Request, action string) ([]*storage.Monitor, error) {
+	filter := storage.MonitorListFilter{Access: actor(r).MonitorAccess(action)}
+	result, err := h.store.ListMonitors(r.Context(), filter, storage.Pagination{Page: 1, PerPage: maxMonitorChoices})
+	if err != nil {
+		return nil, err
+	}
+	return httputil.PageRows[*storage.Monitor](result)
 }
 
 func (h *Handler) MaintenanceCreate(w http.ResponseWriter, r *http.Request) {
-	mw, err := h.parseMaintenanceForm(r)
+	window, err := h.parseMaintenanceForm(r)
+	if err == nil {
+		err = h.app.Maintenance.Create(r.Context(), actor(r), window)
+	}
 	if err != nil {
-		h.setError(w, err.Error())
-		h.maintenanceRedirect(w, r)
+		h.rejectMaintenance(w, r, 0, window, err)
 		return
 	}
-	if err := validate.ValidateMaintenanceWindow(mw); err != nil {
-		h.setError(w, err.Error())
-		h.maintenanceRedirect(w, r)
-		return
-	}
-	if err := h.store.CreateMaintenanceWindow(r.Context(), mw, httputil.MonitorAccess(r.Context(), "maintenance.create")...); err != nil {
-		if maintenanceMutationMissing(w, r, err) {
-			return
-		}
-		h.logger.Error("web: create maintenance", "error", err)
-		http.Error(w, "Failed to create maintenance window", http.StatusInternalServerError)
-		return
-	}
-	h.setFlash(w, "Maintenance window created")
-	h.maintenanceRedirect(w, r)
+	h.done(w, r, "Maintenance window created", "/maintenance")
 }
 
 func (h *Handler) MaintenanceUpdate(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
+	id, ok := h.pathID(w, r)
+	if !ok {
+		return
+	}
+	window, err := h.parseMaintenanceForm(r)
 	if err != nil {
-		h.maintenanceRedirect(w, r)
+		h.rejectMaintenance(w, r, id, window, err)
 		return
 	}
-	mw, err := h.parseMaintenanceForm(r)
-	if err != nil {
-		h.setError(w, err.Error())
-		h.maintenanceRedirect(w, r)
+	update := app.MaintenanceUpdate{Window: *window}
+	if r.Form.Has("active") {
+		update.Active = &window.Active
+	}
+	if r.Form.Has("monitor_ids") || r.Form.Has("all_monitors") {
+		update.MonitorIDs = &window.MonitorIDs
+	}
+	if _, err := h.app.Maintenance.Update(r.Context(), actor(r), id, update); err != nil {
+		h.rejectMaintenance(w, r, id, window, err)
 		return
 	}
-	mw.ID = id
-	if err := validate.ValidateMaintenanceWindow(mw); err != nil {
-		h.setError(w, err.Error())
-		h.maintenanceRedirect(w, r)
-		return
-	}
-	_, err = h.store.UpdateMaintenanceWindowWithActions(r.Context(), id, func(current *storage.MaintenanceWindow) (*storage.MaintenanceWindow, error) {
-		next := *mw
-		if !r.Form.Has("active") {
-			next.Active = current.Active
-		}
-		if !r.Form.Has("monitor_ids") && !r.Form.Has("all_monitors") {
-			next.MonitorIDs = current.MonitorIDs
-		}
-		return &next, nil
-	}, storage.MaintenanceUpdateAccess{Update: httputil.MonitorAccess(r.Context(), "maintenance.update"), Toggle: httputil.MonitorAccess(r.Context(), "maintenance.toggle")})
-	if err != nil {
-		if maintenanceMutationMissing(w, r, err) {
-			return
-		}
-		h.logger.Error("web: update maintenance", "error", err)
-		http.Error(w, "Failed to update maintenance window", http.StatusInternalServerError)
-		return
-	}
-	h.setFlash(w, "Maintenance window updated")
-	h.maintenanceRedirect(w, r)
+	h.done(w, r, "Maintenance window updated", "/maintenance")
 }
 
 func (h *Handler) MaintenanceDelete(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		h.maintenanceRedirect(w, r)
-		return
-	}
-	if err := h.store.DeleteMaintenanceWindow(r.Context(), id, httputil.MonitorAccess(r.Context(), "maintenance.delete")...); err != nil {
-		if maintenanceMutationMissing(w, r, err) {
-			return
-		}
-		h.logger.Error("web: delete maintenance", "error", err)
-		http.Error(w, "Failed to delete maintenance window", http.StatusInternalServerError)
-		return
-	}
-	h.setFlash(w, "Maintenance window deleted")
-	h.maintenanceRedirect(w, r)
+	h.remove(w, r, h.app.Maintenance.Delete, "Maintenance window deleted", "/maintenance")
 }
 
 func (h *Handler) MaintenanceToggle(w http.ResponseWriter, r *http.Request) {
-	id, err := httputil.ParseID(r)
-	if err != nil {
-		h.maintenanceRedirect(w, r)
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
-	mw, err := h.store.FlipMaintenanceWindow(r.Context(), id, httputil.MonitorAccess(r.Context(), "maintenance.toggle"))
+	window, err := h.app.Maintenance.Toggle(r.Context(), actor(r), id)
 	if err != nil {
-		if maintenanceMutationMissing(w, r, err) {
-			return
-		}
-		h.logger.Error("web: toggle maintenance", "error", err)
-		http.Error(w, "Failed to toggle maintenance window", http.StatusInternalServerError)
+		h.failOn(w, r, "/maintenance", err)
 		return
 	}
-	if mw.Active {
-		h.setFlash(w, "Maintenance started")
-		h.notifyMaintenance(r.Context(), mw, "started")
-	} else {
-		h.setFlash(w, "Maintenance stopped")
-		h.notifyMaintenance(r.Context(), mw, "ended")
+	message := "Maintenance stopped"
+	if window.Active {
+		message = "Maintenance started"
 	}
-
-	h.maintenanceRedirect(w, r)
+	h.done(w, r, message, "/maintenance")
 }
 
-func (h *Handler) maintenanceRedirect(w http.ResponseWriter, r *http.Request) {
-	lp := h.newLayoutParams(r, "", "")
-	if lp.HasCapability("maintenance.read") {
-		h.redirect(w, r, "/maintenance")
+// rejectMaintenance shows an invalid submission again, so that it can be
+// corrected.
+func (h *Handler) rejectMaintenance(w http.ResponseWriter, r *http.Request, id int64, window *storage.MaintenanceWindow, err error) {
+	if app.AsError(err).Kind == app.NotFound && r.Form.Has("monitors_present") && h.canEditMaintenance(r, id) {
+		err = app.InvalidInput("choose only monitors that your API key may manage")
+	}
+	if window == nil || !h.correctable(r, "/maintenance", err) {
+		h.failOn(w, r, "/maintenance", err)
 		return
 	}
-	lp.BasePath = ""
-	h.redirect(w, r, lp.HomePath())
+	window.ID = id
+	window.StartTime, _ = formTime(r, "start_time")
+	window.EndTime, _ = formTime(r, "end_time")
+	draft := &views.MaintenanceDraft{MaintenanceWindow: window, AllMonitors: allMonitors(r)}
+	h.renderMaintenance(w, r, draft, rejection(err))
 }
 
-func maintenanceMutationMissing(w http.ResponseWriter, r *http.Request, err error) bool {
-	if errors.Is(err, sql.ErrNoRows) {
-		http.NotFound(w, r)
+// canEditMaintenance tells a window the key may not edit from monitors it may
+// not choose, for both of which the service reports a missing object. A new
+// window has ID 0.
+func (h *Handler) canEditMaintenance(r *http.Request, id int64) bool {
+	if id == 0 {
 		return true
 	}
-	return false
+	windows, err := h.store.ListMaintenanceWindows(r.Context(), actor(r).MonitorAccess("maintenance.update")...)
+	return err == nil && slices.ContainsFunc(windows, func(window *storage.MaintenanceWindow) bool { return window.ID == id })
 }
 
+func allMonitors(r *http.Request) bool {
+	return r.FormValue("all_monitors") != ""
+}
+
+// parseMaintenanceForm also returns the window it rejects.
 func (h *Handler) parseMaintenanceForm(r *http.Request) (*storage.MaintenanceWindow, error) {
-	if err := r.ParseForm(); err != nil {
-		return nil, fmt.Errorf("invalid maintenance form")
+	if err := parseForm(r); err != nil {
+		return nil, err
 	}
-
-	recurring := r.FormValue("recurring")
-
-	startTime, _ := time.Parse("2006-01-02T15:04", r.FormValue("start_time"))
-	endTime, _ := time.Parse("2006-01-02T15:04", r.FormValue("end_time"))
-
-	if recurring == "manual" {
-		now := time.Now().UTC()
-		startTime = now
-		endTime = now.Add(time.Hour)
-	}
-
-	mw := &storage.MaintenanceWindow{
+	window := &storage.MaintenanceWindow{
 		Name:      r.FormValue("name"),
-		StartTime: startTime,
-		EndTime:   endTime,
-		Recurring: recurring,
+		Recurring: r.FormValue("recurring"),
 		CronExpr:  strings.TrimSpace(r.FormValue("cron_expr")),
-		Active:    r.FormValue("active") == "on",
+		Active:    formOn(r, "active"),
 	}
-
-	for _, ids := range r.Form["monitor_ids"] {
-		if strings.TrimSpace(ids) == "" {
-			continue
-		}
-		for _, idStr := range strings.Split(ids, ",") {
-			id, err := strconv.ParseInt(strings.TrimSpace(idStr), 10, 64)
-			if err != nil || id <= 0 {
-				return nil, fmt.Errorf("monitor_ids must contain positive monitor IDs")
-			}
-			mw.MonitorIDs = append(mw.MonitorIDs, id)
-		}
+	window.StartTime, _ = formTime(r, "start_time")
+	window.EndTime, _ = formTime(r, "end_time")
+	// A manual window has no use for its times, but they are required.
+	if window.Recurring == "manual" && (window.StartTime.IsZero() || !window.EndTime.After(window.StartTime)) {
+		window.StartTime = time.Now().UTC()
+		window.EndTime = window.StartTime.Add(time.Hour)
 	}
-	if r.FormValue("all_monitors") != "" && len(mw.MonitorIDs) != 0 {
-		return nil, fmt.Errorf("choose either all monitors or selected monitor IDs")
+	var err error
+	if window.MonitorIDs, err = maintenanceMonitorIDs(r); err != nil {
+		return window, err
 	}
-
-	return mw, nil
+	all := allMonitors(r)
+	switch {
+	case all && len(window.MonitorIDs) > 0:
+		return window, app.InvalidInput("choose either all monitors or selected monitor IDs")
+	case !all && len(window.MonitorIDs) == 0 && r.Form.Has("monitors_present"):
+		return window, app.InvalidInput("choose at least one monitor, or all monitors")
+	}
+	return window, nil
 }
 
-func (h *Handler) notifyMaintenance(ctx context.Context, mw *storage.MaintenanceWindow, action string) {
-	if h.notifier == nil {
-		return
+// maintenanceMonitorIDs accepts repeated and comma-separated values.
+func maintenanceMonitorIDs(r *http.Request) ([]int64, error) {
+	var values []string
+	for _, field := range r.Form["monitor_ids"] {
+		if strings.TrimSpace(field) != "" {
+			values = append(values, strings.Split(field, ",")...)
+		}
 	}
-	msg := fmt.Sprintf("[MAINTENANCE] %s %s: %s", mw.Name, action, mw.Name)
-	if err := h.notifier.NotifyWithPayload(ctx, &notifier.Payload{
-		EventType: "maintenance." + action,
-		Monitor:   &storage.Monitor{Name: msg},
-	}); err != nil {
-		h.logger.Error("queue maintenance notification", "error", err)
+	ids, err := positiveIDs(values)
+	if err != nil {
+		return nil, app.InvalidInput("monitor_ids must contain positive monitor IDs")
 	}
+	return ids, nil
 }

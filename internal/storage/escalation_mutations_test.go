@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func escalationMutationFixture(t *testing.T) (*SQLiteStore, []*NotificationChannel) {
+func escalationMutationFixture(t *testing.T) (*SQLStore, []*NotificationChannel) {
 	t.Helper()
 	store := testStore(t)
 	channels := []*NotificationChannel{{Name: "first", Type: "webhook", Settings: json.RawMessage(`{}`)}, {Name: "second", Type: "webhook", Settings: json.RawMessage(`{}`)}}
@@ -27,10 +27,7 @@ func escalationCandidate(channelID int64) *EscalationPolicy {
 func TestEscalationSaveRollsBackMetadataAndStepsTogether(t *testing.T) {
 	store, channels := escalationMutationFixture(t)
 	ctx := context.Background()
-	trigger := `CREATE TRIGGER reject_escalation_step BEFORE INSERT ON escalation_policy_steps BEGIN SELECT RAISE(ABORT,'injected step failure'); END`
-	if _, err := store.writeDB.ExecContext(ctx, trigger); err != nil {
-		t.Fatal(err)
-	}
+	restore := rejectWrites(t, store, "BEFORE INSERT", "escalation_policy_steps", "")
 	input := escalationCandidate(channels[0].ID)
 	if got, err := store.SaveEscalationPolicy(ctx, 0, func(*EscalationPolicy) (*EscalationPolicy, error) { return input, nil }); err == nil || got != nil {
 		t.Fatalf("failed create returned success: %+v %v", got, err)
@@ -39,16 +36,12 @@ func TestEscalationSaveRollsBackMetadataAndStepsTogether(t *testing.T) {
 	if err != nil || len(policies) != 0 || input.ID != 0 || input.Steps[0].ID != 0 {
 		t.Fatalf("failed create left partial rows/input mutation: %+v %v", policies, err)
 	}
-	if _, err := store.writeDB.ExecContext(ctx, "DROP TRIGGER reject_escalation_step"); err != nil {
-		t.Fatal(err)
-	}
+	restore()
 	saved, err := store.SaveEscalationPolicy(ctx, 0, func(*EscalationPolicy) (*EscalationPolicy, error) { return input, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.writeDB.ExecContext(ctx, trigger); err != nil {
-		t.Fatal(err)
-	}
+	rejectWrites(t, store, "BEFORE INSERT", "escalation_policy_steps", "")
 	if got, err := store.SaveEscalationPolicy(ctx, saved.ID, func(current *EscalationPolicy) (*EscalationPolicy, error) {
 		current.Name = "not saved"
 		current.Steps[0].NotificationChannelIDs = []int64{channels[1].ID}
@@ -60,9 +53,8 @@ func TestEscalationSaveRollsBackMetadataAndStepsTogether(t *testing.T) {
 	if err != nil || policy.Name != "original" {
 		t.Fatalf("metadata partially changed: %+v %v", policy, err)
 	}
-	steps, err := store.GetEscalationPolicySteps(ctx, saved.ID)
-	if err != nil || len(steps) != 1 || steps[0].NotificationChannelIDs[0] != channels[0].ID || steps[0].ID != saved.Steps[0].ID {
-		t.Fatalf("old steps were lost: %+v %v", steps, err)
+	if steps := policy.Steps; len(steps) != 1 || steps[0].NotificationChannelIDs[0] != channels[0].ID || steps[0].ID != saved.Steps[0].ID {
+		t.Fatalf("old steps were lost: %+v", steps)
 	}
 	// Metadata-only edits do not rewrite unchanged steps or require their INSERT.
 	got, err := store.SaveEscalationPolicy(ctx, saved.ID, func(current *EscalationPolicy) (*EscalationPolicy, error) {

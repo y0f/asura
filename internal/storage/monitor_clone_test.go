@@ -16,9 +16,7 @@ func TestMonitorCloneUsesCurrentSourceAndSeparateDestination(t *testing.T) {
 	if err := store.CreateNotificationChannel(ctx, channel); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetMonitorNotificationChannels(ctx, source.ID, []int64{channel.ID}); err != nil {
-		t.Fatal(err)
-	}
+	setMonitorChannels(t, store, source.ID, channel.ID)
 	called := false
 	prepare := func(current *Monitor) (*Monitor, MonitorCreateOptions, error) {
 		called = true

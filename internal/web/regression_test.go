@@ -17,13 +17,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/notifier"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
-func createProtectedStatusPage(t *testing.T, store *storage.SQLiteStore, password bool) (*storage.StatusPage, *storage.Monitor) {
+func createProtectedStatusPage(t *testing.T, store *storage.SQLStore, password bool) (*storage.StatusPage, *storage.Monitor) {
 	t.Helper()
 	ctx := context.Background()
 	mon := &storage.Monitor{Name: "secret-billing-db", Type: "http", Target: "https://example.com", Interval: 60, Timeout: 10,
@@ -160,13 +161,13 @@ func TestSubscribeConfirmationEmailOutlivesRequest(t *testing.T) {
 
 	smtpSrv := startFakeSMTP(t)
 	port := smtpSrv.l.Addr().(*net.TCPAddr).Port
-	h.subNotifier = notifier.NewSubscriberNotifier(store, config.SMTPConfig{Host: "127.0.0.1", Port: port, From: "status@example.com", TLSMode: "none"},
+	subscribers := notifier.NewSubscriberNotifier(store, config.SMTPConfig{Host: "127.0.0.1", Port: port, From: "status@example.com", TLSMode: "none"},
 		"http://status.example", h.logger, true)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		h.subNotifier.Shutdown(ctx)
-	})
+	h.useServices(app.Deps{Store: store, SubscriberNotifier: subscribers})
+	runCtx, stop := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); subscribers.Run(runCtx) }()
+	t.Cleanup(func() { stop(); <-stopped })
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.StatusPageSubscribe(w, r, sp.ID) }))
 	defer srv.Close()
@@ -179,11 +180,13 @@ func TestSubscribeConfirmationEmailOutlivesRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if !strings.Contains(resp.Header.Get("Location"), "Check+your+email") {
+		if !strings.Contains(resp.Header.Get("Location"), "msg=confirm") {
 			t.Fatalf("precondition: expected confirmation redirect, got %q", resp.Header.Get("Location"))
 		}
 	}
-	time.Sleep(1500 * time.Millisecond)
+	for deadline := time.Now().Add(15 * time.Second); smtpSrv.messages.Load() < n && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
 	got := smtpSrv.messages.Load()
 	cancelled := strings.Count(logs.String(), "canceled")
 	t.Logf("%d subscriptions: smtp accepted=%d messages=%d, cancelled-dial errors logged=%d", n, smtpSrv.accepted.Load(), got, cancelled)
@@ -193,7 +196,7 @@ func TestSubscribeConfirmationEmailOutlivesRequest(t *testing.T) {
 }
 
 type failingSessionStore struct {
-	*storage.SQLiteStore
+	*storage.SQLStore
 }
 
 func (s *failingSessionStore) GetSessionByTokenHash(context.Context, string) (*storage.Session, error) {
@@ -203,7 +206,7 @@ func (s *failingSessionStore) GetSessionByTokenHash(context.Context, string) (*s
 // Regression: transient session-lookup DB error clears the cookie.
 func TestTransientSessionErrorKeepsCookie(t *testing.T) {
 	h, store := storeHandler(t)
-	h.store = &failingSessionStore{SQLiteStore: store}
+	h.useStore(&failingSessionStore{SQLStore: store})
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 
 	r := httptest.NewRequest("GET", "/", nil)
@@ -232,7 +235,7 @@ func postLogin(t *testing.T, h *Handler, rawKey string) (*httptest.ResponseRecor
 	form := url.Values{"api_key": {rawKey}}
 	r := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Origin", "http://example.com")
+	r.Header.Set("Origin", "https://example.com")
 	w := httptest.NewRecorder()
 	h.LoginPost(w, r)
 	for _, c := range w.Result().Cookies() {

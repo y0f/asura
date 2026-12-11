@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -14,10 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/y0f/asura/v3/internal/api"
-	"github.com/y0f/asura/v3/internal/config"
-	"github.com/y0f/asura/v3/internal/httputil"
-	"github.com/y0f/asura/v3/internal/storage"
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
+	"github.com/y0f/asura/v4/internal/storage"
 )
 
 func TestMonitorUpdatePreservesHiddenRelationsAndPauseStateAPI(t *testing.T) {
@@ -142,7 +139,7 @@ func TestMonitorHandlersEnforceActionScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := &cfg.Auth.APIKeys[0]
-	h := api.New(cfg, env.store, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h := newHandler(cfg, env.store, nil, nil)
 	do := func(handler http.HandlerFunc, method string, id int64, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/v1/monitors/"+strconv.FormatInt(id, 10), strings.NewReader(body))
@@ -260,7 +257,8 @@ func TestMonitorNestedReadsRejectGroupRevocationAfterLookup(t *testing.T) {
 			if err := env.store.InsertCheckResult(ctx, &storage.CheckResult{MonitorID: monitor.ID, Status: "up", Message: "private-check", ResponseTime: 123}); err != nil {
 				t.Fatal(err)
 			}
-			if err := env.store.InsertContentChange(ctx, &storage.ContentChange{MonitorID: monitor.ID, OldHash: "old", NewHash: "new", Diff: "private-change"}); err != nil {
+			if err := env.store.RecordMonitorCheck(ctx, monitor, &storage.CheckResult{MonitorID: monitor.ID, Status: "up", Message: "private-check"}, nil,
+				&storage.CheckEffects{ContentChange: &storage.ContentChange{OldHash: "old", NewHash: "new", Diff: "private-change"}}); err != nil {
 				t.Fatal(err)
 			}
 			cfg := config.Defaults()
@@ -270,7 +268,7 @@ func TestMonitorNestedReadsRejectGroupRevocationAfterLookup(t *testing.T) {
 				t.Fatal(err)
 			}
 			held := heldMonitorReadStore{Store: env.store, read: make(chan struct{}), resume: make(chan struct{})}
-			h := api.New(cfg, held, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+			h := newHandler(cfg, held, nil, nil)
 			handler := map[string]http.HandlerFunc{"monitor": h.GetMonitor, "checks": h.ListChecks, "changes": h.ListChanges, "metrics": h.MonitorMetrics, "chart": h.MonitorChart}[endpoint]
 			requestCtx, cancel := context.WithTimeout(context.WithValue(ctx, httputil.CtxKeyAPIKey, &cfg.Auth.APIKeys[0]), 5*time.Second)
 			defer cancel()

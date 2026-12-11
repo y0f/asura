@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -31,7 +32,7 @@ type StatusPageAccess struct {
 // SaveStatusPage atomically validates the current publication boundary and
 // commits metadata, password and membership. A concurrent group move cannot
 // turn a scoped read grant into publication authority over another monitor.
-func (s *SQLiteStore) SaveStatusPage(ctx context.Context, id int64, prepare StatusPagePrepare, permissions StatusPageAccess) (*StatusPage, error) {
+func (s *SQLStore) SaveStatusPage(ctx context.Context, id int64, prepare StatusPagePrepare, permissions StatusPageAccess) (*StatusPage, error) {
 	if prepare == nil || id < 0 {
 		return nil, fmt.Errorf("invalid status-page save")
 	}
@@ -93,7 +94,7 @@ func (s *SQLiteStore) SaveStatusPage(ctx context.Context, id int64, prepare Stat
 			return nil, ErrInvalidStatusPageMonitors
 		}
 		for _, member := range *members {
-			if member.MonitorID <= 0 || seen[member.MonitorID] || member.SortOrder < 0 || len(member.GroupName) > 255 {
+			if member.MonitorID <= 0 || seen[member.MonitorID] || member.SortOrder < 0 || utf8.RuneCountInString(member.GroupName) > 255 {
 				return nil, ErrInvalidStatusPageMonitors
 			}
 			seen[member.MonitorID] = true
@@ -134,13 +135,8 @@ func (s *SQLiteStore) SaveStatusPage(ctx context.Context, id int64, prepare Stat
 		if _, err := tx.ExecContext(ctx, "DELETE FROM status_page_monitors WHERE page_id=?", saved.ID); err != nil {
 			return nil, err
 		}
-		stmt, err := tx.PrepareContext(ctx, "INSERT INTO status_page_monitors (page_id,monitor_id,sort_order,group_name) VALUES (?,?,?,?)")
-		if err != nil {
-			return nil, err
-		}
-		defer stmt.Close()
 		for _, member := range *members {
-			if _, err := stmt.ExecContext(ctx, saved.ID, member.MonitorID, member.SortOrder, member.GroupName); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO status_page_monitors (page_id,monitor_id,sort_order,group_name) VALUES (?,?,?,?)", saved.ID, member.MonitorID, member.SortOrder, member.GroupName); err != nil {
 				return nil, err
 			}
 		}

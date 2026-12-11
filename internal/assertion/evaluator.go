@@ -2,11 +2,14 @@ package assertion
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func Evaluate(assertionsJSON json.RawMessage, statusCode int, body string,
@@ -197,7 +200,7 @@ func evalJSONPath(a Assertion, body string) AssertionDetail {
 		}
 	}
 
-	actual := fmt.Sprintf("%v", val)
+	actual := jsonText(val)
 
 	if a.Operator == "exists" {
 		return AssertionDetail{Assertion: a, Pass: true, Actual: actual}
@@ -313,11 +316,66 @@ func evalDNSRecord(a Assertion, dnsRecords []string) AssertionDetail {
 	}
 }
 
+// DecodeJSON decodes a document, keeping its numbers as written: a float64
+// cannot hold every identifier beyond 2^53.
+func DecodeJSON(text string) (any, error) {
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("more than one JSON value")
+	}
+	return value, nil
+}
+
+// FormatNumber returns an integer as it was written, and any other number
+// without an exponent or trailing zeros.
+func FormatNumber(n json.Number) string {
+	if !strings.ContainsAny(n.String(), ".eE") {
+		return n.String()
+	}
+	f, err := n.Float64()
+	if err != nil {
+		return n.String()
+	}
+	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
+func jsonText(value any) string {
+	if n, ok := value.(json.Number); ok {
+		return FormatNumber(n)
+	}
+	return fmt.Sprintf("%v", withFloats(value))
+}
+
+// withFloats keeps the text of objects and arrays, which existing conditions
+// compare with, the way it was before numbers were decoded exactly.
+func withFloats(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		if f, err := v.Float64(); err == nil {
+			return f
+		}
+	case map[string]any:
+		for key, member := range v {
+			v[key] = withFloats(member)
+		}
+	case []any:
+		for i, member := range v {
+			v[i] = withFloats(member)
+		}
+	}
+	return value
+}
+
 // walkJSONPath walks a JSON document using dot notation with array indexing.
 // Examples: "status", "data.name", "items[0].id", "nested.list[2].value"
 func walkJSONPath(jsonStr string, path string) (any, error) {
-	var root any
-	if err := json.Unmarshal([]byte(jsonStr), &root); err != nil {
+	root, err := DecodeJSON(jsonStr)
+	if err != nil {
 		return nil, fmt.Errorf("invalid JSON body")
 	}
 
@@ -457,6 +515,11 @@ func compareString(actual, expected, op string) bool {
 	case "not_contains":
 		return !strings.Contains(actual, expected)
 	case "gt", "lt", "gte", "lte":
+		if a, err := strconv.ParseInt(actual, 10, 64); err == nil {
+			if e, err := strconv.ParseInt(expected, 10, 64); err == nil {
+				return compareInt64(a, e, op)
+			}
+		}
 		a, aErr := strconv.ParseFloat(actual, 64)
 		e, eErr := strconv.ParseFloat(expected, 64)
 		if aErr != nil || eErr != nil || math.IsNaN(a) || math.IsNaN(e) || math.IsInf(a, 0) || math.IsInf(e, 0) {
@@ -480,6 +543,9 @@ func compareString(actual, expected, op string) bool {
 func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
 	}
 	return s[:max] + "..."
 }

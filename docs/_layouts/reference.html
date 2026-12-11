@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="{{ site.lang | default: 'en' }}">
+  <head>
+{% include head.html %}
+    <link rel="stylesheet" href="{{ '/assets/api.css' | relative_url }}">
+    <script src="{{ '/assets/api.js' | relative_url }}" defer></script>
+  </head>
+  <body>
+{% include header.html %}
+    <main id="content" class="reference" tabindex="-1">
+{{ content }}
+    </main>
+{% include footer.html %}
+  </body>
+</html>

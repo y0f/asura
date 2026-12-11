@@ -11,28 +11,37 @@ import (
 	"testing"
 )
 
-// Exercise the production streaming batcher with a finite collection.
-func postResults(ctx context.Context, client *http.Client, server, token string, results []result) error {
-	_, err := postResultsBatched(ctx, client, server, token, results)
-	return err
-}
-
-func postResultsBatched(ctx context.Context, client *http.Client, server, token string, results []result) ([]bool, error) {
-	acknowledged := make([]bool, len(results))
-	batch := newResultBatches(ctx, client, server, token, func(receipt resultReceipt) {
-		acknowledged[receipt.index] = true
-	})
-	var err error
-	for i, r := range results {
-		if err = batch.add(r, i); err != nil {
-			break
+// deliver runs finished checks through the agent's batching and reports which
+// of them the server acknowledged.
+func deliver(t *testing.T, srv *httptest.Server, results []result) map[int64]bool {
+	t.Helper()
+	a := newAgent(srv.Client(), srv.URL, "fixture", nil, testLogger)
+	var work sync.WaitGroup
+	for _, r := range results {
+		a.running++
+		a.runs[r.MonitorID] = checkRun{pending: true}
+		a.collect(r)
+		a.startPost(context.Background(), &work)
+		if a.posting {
+			a.settle(<-a.posted)
 		}
 	}
-	return acknowledged, batch.finish(err)
+	for !a.batch.empty() {
+		a.startPost(context.Background(), &work)
+		a.settle(<-a.posted)
+	}
+	acknowledged := make(map[int64]bool)
+	for id, run := range a.runs {
+		if run.pending {
+			t.Errorf("monitor %d never settled", id)
+		}
+		acknowledged[id] = run.acknowledged
+	}
+	return acknowledged
 }
 
 func TestAgentBatchAcknowledgementsAndOversizedIsolation(t *testing.T) {
-	for _, scenario := range []string{"complete", "http failure", "partial acceptance", "oversized"} {
+	for _, scenario := range []string{"complete", "http failure", "partial acceptance", "server error", "oversized"} {
 		t.Run(scenario, func(t *testing.T) {
 			var mu sync.Mutex
 			var received []int64
@@ -56,28 +65,38 @@ func TestAgentBatchAcknowledgementsAndOversizedIsolation(t *testing.T) {
 					case "partial acceptance":
 						json.NewEncoder(w).Encode(map[string]int{"accepted": 0})
 						return
+					case "server error":
+						json.NewEncoder(w).Encode(map[string]any{"accepted": 0, "failed_monitors": []int64{2}})
+						return
 					}
 				}
 				json.NewEncoder(w).Encode(map[string]int{"accepted": len(batch)})
 			}))
 			defer srv.Close()
+			// Two messages of 4 MiB exceed a batch, so each result is posted alone.
 			message := strings.Repeat("x", 4<<20)
 			results := []result{{MonitorID: 1, Message: message}, {MonitorID: 2, Message: message}, {MonitorID: 3, Message: message}}
-			wantAck := []bool{true, true, true}
-			wantIDs := []int64{1, 2, 3}
+			want := map[int64]bool{1: true, 2: true, 3: true}
 			switch scenario {
-			case "http failure", "partial acceptance":
-				wantAck, wantIDs = []bool{true, false, false}, []int64{1, 2}
+			case "http failure", "server error":
+				want[2] = false
 			case "oversized":
 				// Raw text fits the limit, but escaped JSON exceeds it.
 				results[1].Message = strings.Repeat("\x00", 2<<20)
-				wantAck, wantIDs = []bool{true, false, true}, []int64{1, 3}
+				want[2] = false
 			}
-			ack, err := postResultsBatched(context.Background(), srv.Client(), srv.URL, "fixture", results)
+			got := deliver(t, srv, results)
 			mu.Lock()
 			defer mu.Unlock()
-			if (err == nil) != (scenario == "complete") || !reflect.DeepEqual(ack, wantAck) || !reflect.DeepEqual(received, wantIDs) {
-				t.Fatalf("ack=%v received=%v err=%v; want ack=%v received=%v", ack, received, err, wantAck, wantIDs)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("acknowledged %v after posting %v, want %v", got, received, want)
+			}
+			wantPosted := []int64{1, 2, 3}
+			if scenario == "oversized" {
+				wantPosted = []int64{1, 3}
+			}
+			if !reflect.DeepEqual(received, wantPosted) {
+				t.Fatalf("posted %v, want %v", received, wantPosted)
 			}
 		})
 	}
