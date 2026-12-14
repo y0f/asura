@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/a-h/templ v0.3.1118
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/jackc/pgx/v5 v5.13.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
