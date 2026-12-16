@@ -27,6 +27,6 @@
     "modernc.org/libc": "v1.80.1",
     "modernc.org/mathutil": "v1.7.1",
     "modernc.org/memory": "v1.12.1",
-    "modernc.org/sqlite": "v1.63.0"
+    "modernc.org/sqlite": "v1.64.0"
   }
 }
