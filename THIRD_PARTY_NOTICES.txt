@@ -21,7 +21,7 @@ library/compiler notices and the referenced exception texts.
 
 Audited modules:
   github.com/a-h/templ v0.3.1118
-  github.com/coder/websocket v1.8.15
+  github.com/coder/websocket v1.8.16
   github.com/dustin/go-humanize v1.1.0
   github.com/google/uuid v1.6.0
   github.com/jackc/pgpassfile v1.0.0
@@ -373,8 +373,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-github.com/coder/websocket v1.8.15 / LICENSE.txt
-Source: github.com/coder/websocket@v1.8.15/LICENSE.txt
+github.com/coder/websocket v1.8.16 / LICENSE.txt
+Source: github.com/coder/websocket@v1.8.16/LICENSE.txt
 ========================================================================
 
 Copyright (c) 2025 Coder
