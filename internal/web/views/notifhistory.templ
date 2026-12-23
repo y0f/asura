@@ -95,12 +95,12 @@ templ NotificationHistoryPage(p NotificationHistoryParams) {
 								<td class="text-muted whitespace-nowrap">@RelTime(e.SentAt)</td>
 								<td>
 									if p.Can("notifications.read") && e.ChannelName != "" {
-										<div class="text-sm text-white">{ e.ChannelName }</div>
+										<span class="text-white">{ e.ChannelName }</span>
 									} else {
-										<div class="text-sm text-white">{ fmt.Sprintf("Channel #%d", e.ChannelID) }</div>
+										<span class="text-white">{ fmt.Sprintf("Channel #%d", e.ChannelID) }</span>
 									}
 									if p.Can("notifications.read") && e.ChannelType != "" {
-										<div class="text-xs text-muted">{ channelTypeLabel(e.ChannelType) }</div>
+										<span class="text-muted">{ channelTypeLabel(e.ChannelType) }</span>
 									}
 								</td>
 								<td class="whitespace-nowrap">{ eventLabel(e.EventType) }</td>
@@ -122,7 +122,7 @@ templ NotificationHistoryPage(p NotificationHistoryParams) {
 					</tbody>
 				</table>
 				if p.Result != nil && p.Result.TotalPages > 1 {
-					@Pager(p.Result.Page, p.Result.TotalPages, fmt.Sprintf("Page %d of %d · %d entries", p.Result.Page, p.Result.TotalPages, p.Result.Total), p.pageHref(p.Result.Page-1), p.pageHref(p.Result.Page+1))
+					@Pager(p.Result.Page, p.Result.TotalPages, pageOf(p.Result)+" · "+Count(p.Result.Total, "notification", "notifications"), p.pageHref(p.Result.Page-1), p.pageHref(p.Result.Page+1))
 				}
 			</div>
 		} else if p.Filter.ChannelID != 0 || p.Filter.Status != "" || p.Filter.EventType != "" {

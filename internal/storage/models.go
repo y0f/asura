@@ -27,10 +27,12 @@ type (
 	UDPSettings        = model.UDPSettings
 )
 
-// SparklinePoint holds a single data point for sparkline rendering.
-type SparklinePoint struct {
-	Status       string
-	ResponseTime int64
+// MonitorHour sums up the checks of one monitor in one hour. ResponseTime is the
+// average of the checks that were not down, and nil without any.
+type MonitorHour struct {
+	Hour         time.Time
+	Total, Up    int64
+	ResponseTime *int64
 }
 
 // Observation provenance is assigned by the server when it persists evidence.
@@ -112,6 +114,7 @@ type Incident struct {
 	MonitorID           int64      `json:"monitor_id"`
 	MonitorName         string     `json:"monitor_name,omitempty"`
 	MonitorGroupID      *int64     `json:"-"`
+	MonitorStatus       string     `json:"-"`        // only in lists, for who may read the monitor
 	Status              string     `json:"status"`   // open, acknowledged, resolved
 	Severity            string     `json:"severity"` // critical, major, minor, warning
 	Cause               string     `json:"cause"`

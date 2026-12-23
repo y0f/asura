@@ -15,7 +15,11 @@ import (
 	"github.com/y0f/asura/v4/internal/web/views"
 )
 
-const detailRowsPerPage = 10
+const (
+	detailRowsPerPage = 10
+	// detailIncidents is how many incidents the chart can mark.
+	detailIncidents = 100
+)
 
 func (h *Handler) MonitorDetail(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.pathID(w, r)
@@ -30,7 +34,7 @@ func (h *Handler) MonitorDetail(w http.ResponseWriter, r *http.Request) {
 	for _, load := range []func(context.Context) error{
 		detail.loadChecks, detail.loadChanges, detail.loadLatestCheck,
 		detail.loadMetrics, detail.loadSLA, detail.loadHeartbeat,
-		detail.loadOpenIncident, detail.loadTags,
+		detail.loadOpenIncident, detail.loadIncidents, detail.loadTags,
 	} {
 		if err := load(r.Context()); err != nil {
 			h.failRead(w, r, err, "failed to load monitor")
@@ -56,7 +60,7 @@ type monitorDetail struct {
 
 func (h *Handler) newMonitorDetail(r *http.Request, m *storage.Monitor) *monitorDetail {
 	history, diagnostics := httputil.DiagnosticReadAccess(r.Context(), "monitors.read", m.ID, m.GroupID)
-	return &monitorDetail{
+	detail := &monitorDetail{
 		store:       h.store,
 		actor:       actor(r),
 		monitor:     m,
@@ -71,6 +75,10 @@ func (h *Handler) newMonitorDetail(r *http.Request, m *storage.Monitor) *monitor
 			ChangesPage:  httputil.PageNumber(r, "changes_page"),
 		},
 	}
+	if diagnostics {
+		detail.params.ResponseLimit = responseLimit(m)
+	}
+	return detail
 }
 
 func (d *monitorDetail) loadChecks(ctx context.Context) error {
@@ -135,15 +143,10 @@ func (d *monitorDetail) loadMetrics(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	year, err := d.dailyUptime(ctx, d.now.AddDate(-1, 0, 0))
-	if err != nil {
+	if d.params.Days, err = d.dailyUptime(ctx, d.now.AddDate(-1, 0, 0)); err != nil {
 		return err
 	}
-	var weekSamples, monthSamples int64
-	d.params.Uptime7d, weekSamples = storage.SummarizeUptime(week)
-	d.params.Uptime30d, monthSamples = storage.SummarizeUptime(month)
-	d.params.Uptime7dHasData, d.params.Uptime30dHasData = weekSamples > 0, monthSamples > 0
-	d.params.Heatmap = buildHeatmap(year, d.now.AddDate(-1, 0, 0), d.now)
+	d.params.Uptime7d, d.params.Uptime30d = views.SumUptime(week), views.SumUptime(month)
 	return nil
 }
 
@@ -152,11 +155,7 @@ func (d *monitorDetail) loadDayMetrics(ctx context.Context) error {
 	if err != nil || !metrics.Sampled {
 		return err
 	}
-	d.params.TotalChecks, d.params.UpChecks, d.params.DownChecks = metrics.Total, metrics.Up, metrics.Down
-	d.params.Uptime24hHasData = metrics.Total > 0
-	if metrics.UptimePercent != nil {
-		d.params.Uptime24h = *metrics.UptimePercent
-	}
+	d.params.Uptime24h = views.Uptime{Checks: metrics.Total, Up: metrics.Up, Failed: metrics.Down}
 	if response := metrics.Response; response != nil {
 		d.params.P50, d.params.P95, d.params.P99 = response.P50, response.P95, response.P99
 		d.params.ResponseSamples = response.Samples
@@ -220,6 +219,26 @@ func (d *monitorDetail) loadOpenIncident(ctx context.Context) error {
 	return nil
 }
 
+func (d *monitorDetail) loadIncidents(ctx context.Context) error {
+	if !d.actor.Key.AllowsMonitor("incidents.read", d.monitor.ID, d.monitor.GroupID) {
+		return nil
+	}
+	result, err := d.store.ListIncidentsFiltered(ctx, storage.IncidentListFilter{
+		MonitorID:             d.monitor.ID,
+		Access:                d.actor.MonitorAccess("incidents.read"),
+		MonitorReadAccess:     d.read,
+		DiagnosticsReadAccess: d.actor.MonitorAccess("diagnostics.read"),
+	}, storage.Pagination{Page: 1, PerPage: detailIncidents})
+	if err == nil {
+		result, err = httputil.IncidentListResponse(ctx, result)
+	}
+	if err != nil {
+		return err
+	}
+	d.params.Incidents, err = httputil.PageRows[*storage.Incident](result)
+	return err
+}
+
 func (d *monitorDetail) loadTags(ctx context.Context) error {
 	if !d.actor.Can("tags.read") {
 		return nil
@@ -234,29 +253,4 @@ func ignoreMissing(err error) error {
 		return nil
 	}
 	return err
-}
-
-// buildHeatmap returns a cell per day, starting on the Sunday on or before
-// from.
-func buildHeatmap(daily []*storage.DailyUptime, from, now time.Time) []views.HeatmapDay {
-	byDate := make(map[string]*storage.DailyUptime, len(daily))
-	for _, d := range daily {
-		byDate[d.Date] = d
-	}
-	var days []views.HeatmapDay
-	day := from.AddDate(0, 0, -int(from.Weekday()))
-	for i := 0; !day.After(now); i++ {
-		cell := views.HeatmapDay{
-			Date:    day.Format(time.DateOnly),
-			Label:   day.Format("Jan 2, 2006"),
-			Weekday: i % 7,
-			Week:    i / 7,
-		}
-		if d, ok := byDate[cell.Date]; ok {
-			cell.UptimePct, cell.HasData = d.UptimePct, true
-		}
-		days = append(days, cell)
-		day = day.AddDate(0, 0, 1)
-	}
-	return days
 }

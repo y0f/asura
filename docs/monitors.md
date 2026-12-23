@@ -1,6 +1,5 @@
 ---
 title: "Monitors"
-nav_title: "Monitors"
 description: "Monitor websites, APIs and network services with Asura. Configure HTTP, DNS, TLS, heartbeat and other checks, assertions and remote probes."
 permalink: "/monitors.html"
 ---
@@ -10,16 +9,6 @@ permalink: "/monitors.html"
 A monitor is one thing Asura watches. Click **New monitor**, choose a type and enter a target. This page lists the types and their settings, under the names the [API](api.html) uses.
 
 To watch something on your own network, first set [`allow_private_targets`](configuration.html#monitor-settings).
-
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
 
 ## Types {#types}
 
@@ -57,7 +46,7 @@ To watch something on your own network, first set [`allow_private_targets`](conf
 
 An incident opens after `failure_threshold` checks in a row that are not up, and resolves itself after `success_threshold` checks that are. Its severity starts as `critical` when the monitor is down and `warning` when it is degraded. You can change it to `major` or `minor`.
 
-**Acknowledge** an incident to stop its reminders and escalation. **Resolve** closes it, but if the monitor is still failing, a new one opens.
+**Acknowledge** stops an incident's reminders and escalation. **Resolve** closes the incident, but if the monitor is still failing, a new one opens.
 
 ## Options {#monitor-fields}
 
@@ -86,7 +75,7 @@ These go in `settings`. Every setting is optional unless marked otherwise.
 
 ### HTTP {#http}
 
-Without an expected status, any 2xx or 3xx response is up. A [`status_code` condition](#condition-types) takes over from that rule.
+Without an expected status, any 2xx or 3xx response is up. A [`status_code` condition](#condition-types) replaces that rule.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -174,7 +163,7 @@ Up to five requests in order, such as signing in and then fetching a page. The c
 
 `extract_var` names a value for later steps to use as `{% raw %}{{name}}{% endraw %}` in a URL, header or body. Take it from the response with `extract_json`, a path such as `data.token` that cannot point into an array, or with the first group of `extract_regex`.
 
-Of the [conditions](#assertions), only `response_time` and `status_code` work here. The latter looks at the last step.
+Of the [conditions](#assertions), only `response_time` and `status_code` work here. `status_code` looks at the last step.
 
 ### TCP {#tcp}
 
@@ -190,7 +179,8 @@ Sends the text and looks for the expected text in the first 4 KiB of the reply. 
 {"send_data": "ping", "expect_data": "pong"}
 ```
 
-**Set `expect_data`.** Without it, the check is up as soon as the datagram is sent, even when nothing listens.
+Set `expect_data`. Without it, the check is up as soon as the datagram is sent, even when nothing listens.
+{: .note}
 
 ### DNS {#dns}
 
@@ -286,7 +276,10 @@ Up while the container runs. With `check_health` it must also be healthy; a cont
 
 Only a [super administrator](access-control.html#privileged-configuration-and-credentials) can create or edit these monitors. `socket_path` chooses a socket other than `/var/run/docker.sock`, which must be listed in [`monitor.docker_sockets`](configuration.html#monitor-settings).
 
-**Access to the Docker socket is root access to the host.** Prefer a socket proxy that only allows inspecting containers. To accept the risk on a Linux service:
+Access to the Docker socket is root access to the host. Prefer a socket proxy that only allows inspecting containers.
+{: .warning}
+
+To accept the risk on a Linux service:
 
 ```sh
 sudo usermod -aG docker asura
@@ -301,7 +294,10 @@ sudo systemctl restart asura
 
 Runs a program on the server, without a shell. Exit code 0 is up.
 
-Only a [super administrator](access-control.html#privileged-configuration-and-credentials) can create or edit these monitors, and the program must be listed in [`monitor.command_allowlist`](configuration.html#monitor-settings). Never list a program that can run other programs or write files.
+Only a [super administrator](access-control.html#privileged-configuration-and-credentials) can create or edit these monitors, and the program must be listed in [`monitor.command_allowlist`](configuration.html#monitor-settings).
+
+Never list a program that can run other programs or write files.
+{: .warning}
 
 ## Heartbeats {#heartbeat-monitoring}
 
@@ -403,9 +399,10 @@ With an anomaly sensitivity, a check that passes but is far slower than usual is
 
 ## Checking from several places {#agents}
 
-An [agent](api-guide.html#agents) runs checks from another location. Create one under **Agents**, then select it on the monitor. The server keeps checking too. The monitor shows the worst status of all locations. A location that has been silent for three intervals, and at least two minutes, is left out.
+An [agent](api-guide.html#agents) runs checks from another location. Create one under **Agents**, then select it on the monitor. The server keeps checking too, and the monitor shows the worst status of all locations. A location that has been silent for three intervals, and for at least two minutes, is left out.
 
-**Trust the agents you select.** They receive the monitor's target, headers and request bodies.
+Select only agents you trust. They receive the monitor's target, headers and request bodies.
+{: .warning}
 
 Of the [conditions](#assertions), only `status_code`, `response_time` and `dns_record` apply to an agent's results.
 

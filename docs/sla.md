@@ -1,6 +1,5 @@
 ---
 title: "SLA reports"
-nav_title: "SLA reports"
 description: "Review monthly uptime and error budgets in Asura. Learn how SLA targets, check samples, reports and budget alerts are calculated."
 permalink: "/sla.html"
 ---

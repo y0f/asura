@@ -9,8 +9,10 @@ import (
 
 // PageHeaderParams describes the heading block at the top of every page.
 type PageHeaderParams struct {
-	Title     string
-	Subtitle  string
+	Title    string
+	Subtitle string
+	// Detail replaces a Subtitle that needs markup.
+	Detail    templ.Component
 	BackHref  string
 	BackLabel string
 	// Status, when set, is shown beside the title.
@@ -34,7 +36,9 @@ templ PageHeader(h PageHeaderParams) {
 					@StatusPill(h.Status)
 				}
 			</div>
-			if h.Subtitle != "" {
+			if h.Detail != nil {
+				<p>@h.Detail</p>
+			} else if h.Subtitle != "" {
 				<p>{ h.Subtitle }</p>
 			}
 		</div>
@@ -72,9 +76,10 @@ templ postButton(action, label string) {
 	</form>
 }
 
+// toneText colours a value. Only a problem gets a colour.
 func toneText(tone string) string {
 	switch tone {
-	case "ok", "warn", "crit", "major", "info":
+	case "warn", "major", "crit":
 		return "text-" + tone
 	case "muted":
 		return "text-muted"
@@ -93,7 +98,7 @@ templ DeleteButton(name, action, message string) {
 
 // DeleteTextButton is the page-level delete action shown in a page header.
 templ DeleteTextButton(name, action, message string) {
-	<button type="button" class="btn-danger" { deletion(name, action, message)... }>Delete</button>
+	<button type="button" class="btn-secondary" { deletion(name, action, message)... }>Delete</button>
 }
 
 // Confirmation is what the confirmation dialog says before it POSTs to URL.
@@ -133,10 +138,11 @@ templ noCheckData() {
 	<span class="text-muted"><span aria-hidden="true">—</span><span class="sr-only">No check data</span></span>
 }
 
-// StateDot is an on/off state: a tone dot beside its wording.
-templ StateDot(label, tone string) {
+// State is a state other than a status, such as "Enabled": its tone's symbol
+// beside its wording.
+templ State(label, tone string) {
 	<span class={ "state", toneTextClass(tone) }>
-		<span class={ "dot", toneDotClass(tone) }></span>
+		@toneSymbol(tone)
 		{ label }
 	</span>
 }
@@ -177,25 +183,19 @@ templ StatusPill(status string) {
 	</span>
 }
 
-// SeverityPill renders an incident severity as a badge.
-templ SeverityPill(severity string) {
-	<span class={ "badge", SeverityBg(severity) }>{ capitalize(severity) }</span>
+// SeverityPill renders an incident's severity as a badge, in colour until it is resolved.
+templ SeverityPill(inc *storage.Incident) {
+	<span class={ "badge", templ.KV(SeverityBg(inc.Severity), inc.Status != "resolved") }>{ capitalize(inc.Severity) }</span>
 }
 
 // ToolbarNewButton is the page-header "New X" primary action link.
 templ ToolbarNewButton(href, label string) {
-	<a href={ templ.SafeURL(href) } class="btn-primary">
-		@Icon("plus")
-		{ label }
-	</a>
+	<a href={ templ.SafeURL(href) } class="btn-primary">{ label }</a>
 }
 
 // ToolbarNewButtonClick is ToolbarNewButton for create flows that open a dialog.
 templ ToolbarNewButtonClick(clickExpr, label string) {
-	<button type="button" @click={ clickExpr } class="btn-primary">
-		@Icon("plus")
-		{ label }
-	</button>
+	<button type="button" @click={ clickExpr } class="btn-primary">{ label }</button>
 }
 
 // SearchInput renders the standard search field with a leading magnifier icon.
@@ -204,18 +204,6 @@ templ SearchInput(name, value, placeholder string) {
 		@Icon("search")
 		<input type="search" name={ name } value={ value } placeholder={ placeholder } aria-label={ placeholder } class="form-input"/>
 	</div>
-}
-
-// IncidentRow renders an active-incident summary row linking to the incident.
-templ IncidentRow(p LayoutParams, inc *storage.Incident) {
-	<a href={ templ.SafeURL(fmt.Sprintf("%s/incidents/%d", p.BasePath, inc.ID)) } class="dashboard-incident">
-		<div class="section-heading">
-			<span class="row-title truncate">{ p.MonitorLabel(inc.MonitorName, inc.MonitorID, inc.MonitorGroupID) }</span>
-			@StatusPill(inc.Status)
-		</div>
-		<div class="row-detail">{ p.incidentCause(inc) }</div>
-		<div class="row-detail">@RelTime(inc.StartedAt)</div>
-	</a>
 }
 
 // MonitorRowActions checks each action against this monitor's current scope.
@@ -278,7 +266,7 @@ templ Pager(page, totalPages int, summary, prevHref, nextHref string) {
 
 // StepLink is a bordered icon link to the neighbouring page or period.
 templ StepLink(href, label, icon string) {
-	<a href={ templ.SafeURL(href) } aria-label={ label } title={ label } class="icon-btn border border-line-light">
+	<a href={ templ.SafeURL(href) } aria-label={ label } title={ label } class="icon-btn border border-line">
 		@Icon(icon)
 	</a>
 }
@@ -286,39 +274,4 @@ templ StepLink(href, label, icon string) {
 // LiveUpdates subscribes the page to server events that refresh targetID.
 templ LiveUpdates(basePath, targetID string) {
 	<div hidden data-sse-url={ basePath + "/events" } data-sse-target={ targetID }></div>
-}
-
-// DailyUptimeData provides exact chart values without requiring hover or
-// adding a keyboard stop for every SVG cell. Native details works without JS.
-templ DailyUptimeData(label string, days []DailyBar) {
-	if len(days) > 0 {
-		<details class="daily-uptime">
-			<summary>Daily uptime data</summary>
-			<div class="table-scroll">
-				<table class="data-table">
-					<caption class="sr-only">{ label }</caption>
-					<thead>
-						<tr>
-							<th scope="col">Day</th>
-							<th scope="col">Uptime</th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, day := range days {
-							<tr>
-								<th scope="row">{ day.Label }</th>
-								<td class="num">
-									if day.HasData {
-										{ fmt.Sprintf("%.2f%%", day.UptimePct) }
-									} else {
-										No checks
-									}
-								</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		</details>
-	}
 }

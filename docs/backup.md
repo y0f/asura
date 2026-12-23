@@ -1,6 +1,5 @@
 ---
 title: "Backup and restore"
-nav_title: "Backup and restore"
 description: "Back up and restore Asura safely. Preserve the database, configuration and encryption key, and understand configuration export limits."
 permalink: "/backup.html"
 ---
@@ -19,16 +18,6 @@ Back up three things:
 
 Note the Asura version too: restore with the same one.
 
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
-
 ## Back up SQLite {#back-up-the-database-and-configuration}
 
 Use SQLite's own backup, which is safe while Asura runs. On a Linux service, with `sqlite3` installed:
@@ -46,7 +35,8 @@ docker compose cp asura:/app/data/. ./asura-backup
 docker compose start asura
 ```
 
-**Do not just copy the file while Asura runs.** Recent changes are in a second file next to it.
+Do not copy the database file itself while Asura runs. Recent changes are in a second file next to it.
+{: .warning}
 
 ## Back up PostgreSQL {#postgresql-backups}
 
@@ -91,7 +81,8 @@ docker compose start asura    # only if this version made the backup
 
 Alerts that were waiting when the backup was made, and are less than a day old, are sent after a restore.
 
-Test this before you need it, on a machine that cannot reach your services: a restored copy runs checks and sends real alerts.
+Practise a restore before you need one, on a machine that cannot reach your services: a restored copy runs checks and sends real alerts.
+{: .warning}
 
 <span id="export"></span>
 
@@ -108,7 +99,10 @@ Test this before you need it, on a machine that cannot reach your services: a re
 
 Exporting and importing need a [super administrator](access-control.html#privileged-configuration-and-credentials).
 
-**An export contains passwords and tokens.** A redacted export leaves them out and is for sharing, so it cannot be imported. Read through it first: names and descriptions stay in.
+An export contains passwords and tokens.
+{: .warning}
+
+A redacted export leaves them out. It is for sharing and cannot be imported. Read through it before you share it, because names and descriptions stay in.
 
 <span id="import"></span>
 

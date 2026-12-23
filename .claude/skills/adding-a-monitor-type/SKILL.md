@@ -1,6 +1,6 @@
 ---
 name: adding-a-monitor-type
-description: Adds or changes a monitor type (check protocol) or a notification channel in Asura. Use when editing internal/checker, internal/notifier, or the settings of a monitor or channel.
+description: Adds or changes a monitor type (check protocol) or a notification channel in Asura, from the protocol to the form and the docs. Use when editing internal/checker, internal/notifier, or the settings of a monitor or channel.
 ---
 
 # Adding a Monitor Type
@@ -22,29 +22,14 @@ description: Adds or changes a monitor type (check protocol) or a notification c
 | `web/static/monitors.js` | An example target in `TARGET_EXAMPLES` |
 | `internal/apidocs/openapi.yaml` | The type and its settings |
 | `docs/monitors.md` | What it checks, its settings and an example |
+| `cmd/readmeart/facts.go` | Its group in the README picture. Run `make readme-art`, then correct the count in `README.md` and `docs/index.md`, and the picture's alt text |
 
 ## Checkers
 
-```go
-func (c *EchoChecker) Check(ctx context.Context, monitor *model.Monitor) (*Result, error) {
-	settings, err := decodeSettings[model.EchoSettings](monitor)
-	if err != nil {
-		return invalidSettings(err), nil
-	}
-	start := time.Now()
-	conn, err := monitorDialer(monitor, c.AllowPrivate)(ctx, "tcp", withDefaultPort(monitor.Target, "7"))
-	if err != nil {
-		return &Result{Status: "down", Message: fmt.Sprintf("connection failed: %v", err)}, nil
-	}
-	defer closeConnOnCancel(ctx, conn)()
-	conn.SetDeadline(start.Add(time.Duration(monitor.Timeout) * time.Second))
-	// Send settings.Text and read a bounded reply.
-	return &Result{Status: "up", ResponseTime: time.Since(start).Milliseconds()}, nil
-}
-```
+`internal/checker/redis.go` shows the shape.
 
-- Dial through `monitorDialer`, which refuses private addresses, or `internal/safenet`.
-- The target is hostile: bound every read, and never trust a length it sends.
+- Dial through `monitorDialer`, which refuses private addresses and follows the monitor's proxy, or through `internal/safenet`.
+- The target is hostile: bound every read, set a deadline, and never trust a length it sends.
 - A target that fails is a `Result` with status `down` and a message. An `error` means that Asura could not run the check.
 - Messages are stored and shown. Leave out credentials and response bodies.
 
@@ -55,6 +40,7 @@ Follow `gotify` the same way: `git grep -nil gotify -- internal web/static docs`
 - `internal/notifier`: a sender that uses `postJSON`, registered in `notifier.go`. Return `permanent(err)` for a failure that a retry cannot fix. Pass on the delivery ID if the provider accepts one, because an alert can be sent twice.
 - `internal/validate`: the list of types in `validate.go` and a `case` in `settings.go`.
 - `internal/redact`: `NotificationSecretKeys`, and `notification_destination.go` for where the credential goes.
+- `internal/apidocs/openapi.yaml`: the type in `ChannelInput`. Run `make readme-art`, then correct the count in `README.md` and `docs/index.md`.
 
 ## Verify
 

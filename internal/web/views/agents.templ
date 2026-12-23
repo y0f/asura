@@ -80,11 +80,11 @@ templ AgentListPage(p AgentListParams) {
 										</td>
 										<td>
 											if agentOnline(a) {
-												@StateDot("Online", "ok")
+												@State("Online", "ok")
 											} else if a.LastHeartbeat != nil {
-												@StateDot("Offline", "crit")
+												@State("Offline", "crit")
 											} else {
-												@StateDot("Never connected", "muted")
+												@State("Never connected", "muted")
 											}
 										</td>
 										<td class="text-muted" data-label="Last seen">

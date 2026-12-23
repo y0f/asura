@@ -12,7 +12,7 @@ templ ConfirmModal() {
 			aria-labelledby="confirm-title"
 			aria-describedby="confirm-msg confirm-unsaved"
 		>
-			<div class="glass-popover modal-panel modal-body">
+			<div class="popover modal-panel modal-body">
 				<h2 id="confirm-title" x-text="title"></h2>
 				<p id="confirm-msg" x-show="message" x-text="message"></p>
 				<p id="confirm-unsaved" x-show="unsaved">Your unsaved changes on this page will be lost.</p>
@@ -38,7 +38,7 @@ templ ConfirmModal() {
 // scope of a form with a Rejection also holds the boolean rejected.
 templ FormModal(show, maxWidth, titleExpr string) {
 	<dialog x-cloak x-dialog={ show } aria-labelledby={ show + "-title" } class={ "modal-dialog", maxWidth }>
-		<div class="glass-popover modal-panel">
+		<div class="popover modal-panel">
 			<header>
 				<h2 id={ show + "-title" } x-text={ titleExpr }></h2>
 				<button type="button" data-dismiss aria-label="Close" class="icon-btn">
@@ -64,7 +64,7 @@ templ Toast(kind, msg string) {
 		} else {
 			role="status"
 		}
-		class="toast glass-popover"
+		class="toast popover"
 	>
 		<span class={ templ.KV("text-ok", kind == "success"), templ.KV("text-crit", kind == "error"), templ.KV("text-warn", kind == "warning") }>
 			@StatusIcon(kind)

@@ -10,9 +10,10 @@ import (
 
 type IncidentListParams struct {
 	LayoutParams
-	Result *storage.PaginatedResult
-	Filter string
-	Search string
+	Result  *storage.PaginatedResult
+	Monitor *storage.Monitor // whose incidents are shown, or nil for all
+	Filter  string
+	Search  string
 }
 
 type IncidentDetailParams struct {
@@ -29,30 +30,37 @@ func (p IncidentListParams) incidents() []*storage.Incident {
 	return incs
 }
 
-func (p IncidentListParams) filterHref(status string) string {
+func (p IncidentListParams) query(status string) url.Values {
 	q := url.Values{}
+	if p.Monitor != nil {
+		q.Set("monitor", strconv.FormatInt(p.Monitor.ID, 10))
+	}
 	if status != "" {
 		q.Set("status", status)
 	}
 	if p.Search != "" {
 		q.Set("q", p.Search)
 	}
-	if len(q) == 0 {
-		return p.BasePath + "/incidents"
+	return q
+}
+
+func (p IncidentListParams) filterHref(status string) string {
+	if q := p.query(status); len(q) > 0 {
+		return p.BasePath + "/incidents?" + q.Encode()
 	}
-	return p.BasePath + "/incidents?" + q.Encode()
+	return p.BasePath + "/incidents"
 }
 
 func (p IncidentListParams) pageHref(page int) string {
-	q := url.Values{}
+	q := p.query(p.Filter)
 	q.Set("page", strconv.Itoa(page))
-	if p.Filter != "" {
-		q.Set("status", p.Filter)
-	}
-	if p.Search != "" {
-		q.Set("q", p.Search)
-	}
 	return p.BasePath + "/incidents?" + q.Encode()
+}
+
+// everyMonitorHref keeps the other filters.
+func (p IncidentListParams) everyMonitorHref() string {
+	p.Monitor = nil
+	return p.filterHref(p.Filter)
 }
 
 templ IncidentListPage(p IncidentListParams) {
@@ -65,7 +73,16 @@ templ IncidentListPage(p IncidentListParams) {
 					@FilterTab(p.filterHref(status), StatusLabel(status), p.Filter == status)
 				}
 			</nav>
+			if p.Monitor != nil {
+				<a href={ templ.SafeURL(p.everyMonitorHref()) } class="chip" aria-label={ "Only " + p.Monitor.Name + ". Show every monitor" }>
+					{ p.Monitor.Name }
+					@Icon("x")
+				</a>
+			}
 			<form method="GET" action={ templ.SafeURL(p.BasePath + "/incidents") }>
+				if p.Monitor != nil {
+					<input type="hidden" name="monitor" value={ fmt.Sprint(p.Monitor.ID) }/>
+				}
 				if p.Filter != "" {
 					<input type="hidden" name="status" value={ p.Filter }/>
 				}
@@ -95,7 +112,7 @@ templ IncidentListPage(p IncidentListParams) {
 										<a href={ templ.SafeURL(fmt.Sprintf("%s/incidents/%d", p.BasePath, inc.ID)) } class="row-title">{ p.MonitorLabel(inc.MonitorName, inc.MonitorID, inc.MonitorGroupID) }</a>
 									</td>
 									<td>@StatusPill(inc.Status)</td>
-									<td class="hidden lg:table-cell">@SeverityPill(inc.Severity)</td>
+									<td class="hidden lg:table-cell">@SeverityPill(inc)</td>
 									<td class="text-muted max-w-0 w-full truncate hidden xl:table-cell" title={ p.incidentCause(inc) }>{ p.incidentCause(inc) }</td>
 									<td class="num whitespace-nowrap" data-label="Duration">{ IncidentDuration(inc.StartedAt, inc.ResolvedAt) }</td>
 									<td class="text-muted whitespace-nowrap" data-label="Started">@RelTime(inc.StartedAt)</td>
@@ -109,12 +126,12 @@ templ IncidentListPage(p IncidentListParams) {
 						</tbody>
 					</table>
 					if p.Result != nil && p.Result.TotalPages > 1 {
-						@Pager(p.Result.Page, p.Result.TotalPages, fmt.Sprintf("Page %d of %d · %s", p.Result.Page, p.Result.TotalPages, Count(p.Result.Total, "incident", "incidents")), p.pageHref(p.Result.Page-1), p.pageHref(p.Result.Page+1))
+						@Pager(p.Result.Page, p.Result.TotalPages, pageOf(p.Result)+" · "+Count(p.Result.Total, "incident", "incidents"), p.pageHref(p.Result.Page-1), p.pageHref(p.Result.Page+1))
 					} else if p.Result != nil {
 						<div class="pager">{ Count(p.Result.Total, "incident", "incidents") }</div>
 					}
 				</div>
-			} else if p.Search != "" || p.Filter != "" {
+			} else if p.Search != "" || p.Filter != "" || p.Monitor != nil {
 				@EmptyState("No incidents match these filters.") {
 					<a href={ templ.SafeURL(p.BasePath + "/incidents") } class="btn-secondary">Clear filters</a>
 				}
@@ -165,7 +182,7 @@ templ IncidentDetailPage(p IncidentDetailParams) {
 					}
 					<dl class="facts">
 						@fact("Severity", "") {
-							@SeverityPill(p.Incident.Severity)
+							@SeverityPill(p.Incident)
 						}
 						@fact("Incident", fmt.Sprintf("#%d", p.Incident.ID))
 						@fact("Started", "") {
@@ -191,7 +208,7 @@ templ IncidentDetailPage(p IncidentDetailParams) {
 						<ol class="timeline">
 							for _, event := range p.Events {
 								<li>
-									<span class={ "dot", StatusDot(event.Type) }></span>
+									<span class="dot"></span>
 									<p class="wrap-break-word text-sm text-white">{ p.eventMessage(event) }</p>
 									<p class="text-xs text-muted">@RelTime(event.CreatedAt)</p>
 								</li>

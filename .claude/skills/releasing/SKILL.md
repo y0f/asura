@@ -1,25 +1,25 @@
 ---
 name: releasing
-description: Prepares an Asura release - changelog, version and tag. Use when asked to release or to write release notes.
+description: Prepares an Asura release, with its changelog, version and tag. Use when asked to release or to write release notes.
 ---
 
 # Releasing
 
-Pushing a tag publishes the release for everyone. Do it only when a maintainer asks.
+Pushing a tag publishes the release for everyone, so do it only when a maintainer asks for the release itself. Never move a tag: people may already have it.
 
 1. Check that CI is green on `main`.
-2. Add a `## vX.Y.Z` section to `CHANGELOG.md`. It becomes the release notes.
+2. Give the version a `## vX.Y.Z` section in `CHANGELOG.md`, from what is under `## Unreleased`. It becomes the release notes. A prerelease such as `v4.1.0-rc.1` uses the section of `v4.1.0`.
 3. If an upgrade can need action, add the version to "What changed" in `docs/upgrade.md`.
-4. For a new major version, change the module path in `go.mod` and every import, and the version in `scripts/test-release-tag.sh`. The tag must match it.
+4. For a new major version, change the module path in `go.mod` and every import, and the versions in `scripts/test-release-tag.sh`. The tag must match `go.mod`.
 5. Merge, then `git checkout main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`.
-6. Watch the run: `gh run watch`. If it fails for a reason outside the repository, rerun the failed jobs. Otherwise delete the draft, fix it on `main` and release the next patch version. Never move a tag.
+6. Watch the run with `gh run watch`. If it fails for a reason outside the repository, rerun the failed jobs. Otherwise delete the draft, fix it on `main` and release the next patch version.
 
 ## Changelog
 
-Write for someone who runs Asura and wonders whether to upgrade: what is new, then what was fixed. One short line per change, as the user notices it. No commit names, no internals. Anything that needs action goes in `docs/upgrade.md`.
+Write for someone who runs Asura and wonders whether to upgrade: what is new, then what was fixed. One short line per change, as the user notices it. No commit names, no internals.
 
 ```markdown
 - A slow or rate-limited channel no longer holds up the others
 ```
 
-Preview it with `bash scripts/release-notes.sh vX.Y.Z`. The script adds the logo.
+Preview the notes with `bash scripts/release-notes.sh vX.Y.Z`. The script adds the logo.

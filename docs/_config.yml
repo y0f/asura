@@ -7,8 +7,6 @@ lang: en
 logo: /assets/apple-touch-icon.png
 markdown: kramdown
 highlighter: rouge
-kramdown:
-  toc_levels: 2..3
 timezone: UTC
 strict_front_matter: true
 plugins:
@@ -24,8 +22,8 @@ defaults:
       layout: default
       image:
         path: /assets/social.png
-        width: 1200
-        height: 630
+        width: 1280
+        height: 640
         alt: Asura, self-hosted uptime monitoring
 exclude:
   - Gemfile

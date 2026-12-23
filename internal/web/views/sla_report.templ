@@ -69,7 +69,6 @@ templ SLAReportPage(p SLAReportParams) {
 				}
 			</div>
 			<a href={ templ.SafeURL(fmt.Sprintf("%s/sla/export?period=%s", p.BasePath, p.Period.Format("2006-01"))) } class="btn-secondary">
-				@Icon("download")
 				Export JSON
 			</a>
 		}
@@ -86,11 +85,11 @@ templ SLAReportPage(p SLAReportParams) {
 					<thead>
 						<tr>
 							<th scope="col">Monitor</th>
-							<th scope="col">Target</th>
-							<th scope="col">{ p.actualLabel() }</th>
 							<th scope="col">Status</th>
-							<th scope="col">Error budget left</th>
-							<th scope="col">Checks</th>
+							<th scope="col" class="text-right">Target</th>
+							<th scope="col" class="text-right">{ p.actualLabel() }</th>
+							<th scope="col" class="text-right">Error budget left</th>
+							<th scope="col" class="text-right">Checks</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -103,26 +102,26 @@ templ SLAReportPage(p SLAReportParams) {
 										<span class="text-sm text-white font-medium">{ fmt.Sprintf("Monitor #%d", entry.MonitorID) }</span>
 									}
 								</td>
-								<td class="num" data-label="Target">{ fmt.Sprintf("%.2f%%", entry.Target) }</td>
-								<td class={ "num font-medium", UptimeColor(entry.UptimePct) } data-label="Uptime">
+								<td>
+									{{ label, tone := slaState(entry.TotalChecks, entry.BudgetAtRisk, entry.Breached) }}
+									@State(label, tone)
+								</td>
+								<td class="num text-right" data-label="Target">{ fmt.Sprintf("%.2f%%", entry.Target) }</td>
+								<td class="num text-right text-white" data-label="Uptime">
 									if entry.TotalChecks > 0 {
 										{ UptimeFmt(entry.UptimePct) }
 									} else {
 										@noCheckData()
 									}
 								</td>
-								<td>
-									{{ label, tone := slaState(entry.TotalChecks, entry.BudgetAtRisk, entry.Breached) }}
-									@StateDot(label, tone)
+								<td class="num text-right" data-label="Budget left">
+									<span class="text-white">{ sla.FormatDuration(entry.RemainSecs) }</span>
+									<span class="text-muted">of { sla.FormatDuration(entry.BudgetSecs) }</span>
 								</td>
-								<td data-label="Budget left">
-									<span class="text-white num">{ sla.FormatDuration(entry.RemainSecs) }</span>
-									<span class="text-xs text-muted">of { sla.FormatDuration(entry.BudgetSecs) }</span>
-								</td>
-								<td class="num whitespace-nowrap" data-label="Checks">
-									{ fmt.Sprint(entry.TotalChecks) }
+								<td class="num text-right whitespace-nowrap" data-label="Checks">
+									{ formatInt(entry.TotalChecks) }
 									if entry.DownChecks > 0 {
-										<span class="text-crit">({ fmt.Sprint(entry.DownChecks) } failed)</span>
+										<span class="text-muted">({ formatInt(entry.DownChecks) } failed)</span>
 									}
 								</td>
 							</tr>

@@ -21,7 +21,7 @@ if [[ -z $notes ]]; then
     exit 1
 fi
 cat <<EOF
-<p align="center"><img src="https://raw.githubusercontent.com/y0f/asura/$tag/docs/assets/wordmark.svg" alt="Asura" width="318"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/y0f/asura/$tag/docs/assets/wordmark-dark.svg"><img src="https://raw.githubusercontent.com/y0f/asura/$tag/docs/assets/wordmark.svg" alt="Asura" width="208"></picture></p>
 
 $notes
 EOF

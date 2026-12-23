@@ -20,7 +20,7 @@ type SearchResultsParams struct {
 templ CommandPalette(p LayoutParams) {
 	<div x-data="commandPalette" @keydown.window="hotkey($event)" @cmdk-open.window="show()">
 		<dialog x-cloak x-dialog="open" class="modal-dialog palette max-w-xl" aria-label="Search">
-			<div class="glass-popover modal-panel">
+			<div class="popover modal-panel">
 				<div class="palette-input">
 					@Icon("search")
 					<input

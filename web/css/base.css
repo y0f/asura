@@ -19,24 +19,23 @@ html:has(dialog[open]), html.nav-open { overflow: hidden; }
 body {
   font-family: var(--font-sans);
   font-size: var(--text-sm);
-  font-weight: 450;
-  line-height: 1.5;
+  line-height: var(--text-sm--line-height);
   color: var(--color-muted-light);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-h1, h2, h3, h4 { color: var(--color-white); font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
-h1 { font-size: var(--text-3xl); line-height: 1.2; }
-h2 { font-size: var(--text-md); }
-strong { color: var(--color-white); font-weight: 650; }
+h1, h2, h3, h4 { color: var(--color-white); font-weight: 600; overflow-wrap: anywhere; }
+h1 { font-size: var(--text-xl); line-height: var(--text-xl--line-height); letter-spacing: -0.02em; }
+h2 { font-size: var(--text-md); line-height: var(--text-md--line-height); }
+strong { color: var(--color-white); font-weight: 600; }
 
 button:not(:disabled), label:has(input), summary { cursor: pointer; }
 fieldset { min-width: 0; }
 textarea { resize: vertical; }
 
 a, button, input, select, textarea {
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
 }
 
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
@@ -45,7 +44,6 @@ a, button, input, select, textarea {
 * { scrollbar-width: thin; scrollbar-color: var(--color-surface-300) transparent; }
 
 @keyframes fade-in { from { opacity: 0; } }
-@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -54,5 +52,4 @@ a, button, input, select, textarea {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  :active { transform: none !important; }
 }

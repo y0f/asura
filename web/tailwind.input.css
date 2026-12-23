@@ -1,21 +1,21 @@
 @import "tailwindcss" source(none);
 
 @font-face {
-  font-family: "Asura Sans";
+  font-family: "Geist";
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url("fonts/asura-sans.woff2") format("woff2");
+  src: url("fonts/geist.woff2") format("woff2");
 }
-/* size-adjust brings the mono in line with the sans, so figures can sit inside
-   any text without their own font size. */
+/* size-adjust brings the mono in line with the sans, so a target can sit inside
+   any text without its own font size. */
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "Geist Mono";
   font-style: normal;
-  font-weight: 400 500;
+  font-weight: 100 900;
   font-display: swap;
   size-adjust: 92%;
-  src: url("fonts/jetbrains-mono.woff2") format("woff2");
+  src: url("fonts/geist-mono.woff2") format("woff2");
 }
 
 /* Scan authored application views and helpers, not generated docs or assets. */
@@ -23,7 +23,7 @@
 
 /* Tones are composed at runtime in Go ("text-" + tone), so the scanner cannot
    see them. */
-@source inline("text-ok text-warn text-major text-crit text-info text-muted bg-ok bg-warn bg-major bg-crit bg-info bg-muted");
+@source inline("text-ok text-warn text-major text-crit text-muted");
 
 @import "./css/tokens.css";
 @import "./css/base.css" layer(base);

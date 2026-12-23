@@ -35,6 +35,7 @@ and stylesheet; commit the result. CI fails when they differ.
 | Anything | `make check`, then `make lint test` before opening a pull request |
 | SQL, migrations or storage | The [PostgreSQL tests](#postgresql) too |
 | Documentation or `openapi.yaml` | `make docs-check` ([setup](docs/README.md)) |
+| Check types, channels or the README pictures | `make readme-art` |
 | Scripts or the installer | `bash scripts/test-install.sh` and the other `scripts/test-*.sh` |
 | Dependencies | `make notices notices-check` ([details](licenses/README.md)) |
 
@@ -68,7 +69,7 @@ For maintainers.
 
 1. Add a `## vX.Y.Z` section to [CHANGELOG.md](CHANGELOG.md). It becomes the
    release notes: one line for each change that a user notices.
-2. Push a tag such as `v4.1.0` or `v4.1.0-rc.1`. Its major version must match
+2. Push a tag such as `v4.2.0` or `v4.2.0-rc.1`. Its major version must match
    `go.mod`.
 
 The release workflow runs every check, uploads the binaries, checksums, SBOMs

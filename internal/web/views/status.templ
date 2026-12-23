@@ -38,14 +38,14 @@ templ StatusPageListPage(p StatusPageListParams) {
 									} else {
 										<span class="row-title">{ sp.Title }</span>
 									}
-									<div class="row-detail num">{ p.BasePath }/{ sp.Slug }</div>
+									<div class="row-detail font-mono">{ p.BasePath }/{ sp.Slug }</div>
 								</td>
 								<td class="num" data-label="Monitors">{ fmt.Sprint(sp.MonitorCount) }</td>
 								<td>
 									if sp.Enabled {
-										@StateDot("Public", "ok")
+										@State("Public", "ok")
 									} else {
-										@StateDot("Not public", "muted")
+										@State("Not public", "muted")
 									}
 								</td>
 								<td>

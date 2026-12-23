@@ -93,8 +93,8 @@ func TestMonitorOwnedReadsCheckCurrentScope(t *testing.T) {
 			t.Errorf("%s denied current group authority: %v", operation.name, err)
 		}
 	}
-	if data, err := s.GetMonitorSparklines(ctx, []int64{m.ID}, 10, allowed); err != nil || len(data) != 0 {
-		t.Fatalf("sparkline leaked moved monitor: %+v %v", data, err)
+	if data, err := s.GetMonitorHours(ctx, []int64{m.ID}, before, after, allowed); err != nil || len(data) != 0 {
+		t.Fatalf("hours leaked moved monitor: %+v %v", data, err)
 	}
 	if data, err := s.GetMonitorTagsBatch(ctx, []int64{m.ID}, allowed); err != nil || len(data) != 0 {
 		t.Fatalf("tags leaked moved monitor: %+v %v", data, err)

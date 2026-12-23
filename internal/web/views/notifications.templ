@@ -130,9 +130,9 @@ templ NotificationListPage(p NotificationListParams) {
 									<td class="hidden lg:table-cell">{ eventSummary(ch.Events) }</td>
 									<td>
 										if ch.Enabled {
-											@StateDot("Enabled", "ok")
+											@State("Enabled", "ok")
 										} else {
-											@StateDot("Disabled", "muted")
+											@State("Disabled", "muted")
 										}
 									</td>
 									<td>

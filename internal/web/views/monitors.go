@@ -2,9 +2,9 @@ package views
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/y0f/asura/v4/internal/storage"
 )
@@ -25,31 +25,27 @@ type MonitorListParams struct {
 
 type MonitorDetailParams struct {
 	LayoutParams
-	Monitor          *storage.Monitor
-	Checks           *storage.PaginatedResult
-	Changes          *storage.PaginatedResult
-	ChecksPage       int
-	ChangesPage      int
-	Uptime24h        float64
-	Uptime7d         float64
-	Uptime30d        float64
-	Uptime24hHasData bool
-	Uptime7dHasData  bool
-	Uptime30dHasData bool
-	P50              float64
-	P95              float64
-	P99              float64
-	TotalChecks      int64
-	UpChecks         int64
-	ResponseSamples  int64
-	DownChecks       int64
-	LatestCheck      *storage.CheckResult
-	OpenIncident     *storage.Incident
-	Tags             []storage.MonitorTag
-	SLA              *SLAData
-	Heatmap          []HeatmapDay
-	CloneAllowed     bool
-	Heartbeat        *HeartbeatData
+	Monitor         *storage.Monitor
+	Checks          *storage.PaginatedResult
+	Changes         *storage.PaginatedResult
+	ChecksPage      int
+	ChangesPage     int
+	Uptime24h       Uptime
+	Uptime7d        Uptime
+	Uptime30d       Uptime
+	Days            []*storage.DailyUptime // the last year, oldest first
+	P50             float64
+	P95             float64
+	P99             float64
+	ResponseSamples int64
+	ResponseLimit   int64 // in milliseconds, or 0 without one
+	LatestCheck     *storage.CheckResult
+	OpenIncident    *storage.Incident
+	Incidents       []*storage.Incident // the latest, newest first
+	Tags            []storage.MonitorTag
+	SLA             *SLAData
+	CloneAllowed    bool
+	Heartbeat       *HeartbeatData
 }
 
 type SLAData struct {
@@ -177,15 +173,6 @@ func (p MonitorDetailParams) changesPageHref(page int) string {
 	return href
 }
 
-func (p MonitorDetailParams) heatmapHasData() bool {
-	for _, d := range p.Heatmap {
-		if d.HasData {
-			return true
-		}
-	}
-	return false
-}
-
 func (p MonitorDetailParams) showPercentiles() bool {
 	switch p.Monitor.Type {
 	case "http", "tcp", "dns", "icmp", "websocket":
@@ -198,10 +185,7 @@ func durationPercentile(value float64, samples int64) string {
 	if samples == 0 {
 		return "—"
 	}
-	if value == 0 {
-		return "0ms"
-	}
-	return FormatFloat(value)
+	return FormatMs(int64(math.Round(value)))
 }
 
 func (p MonitorDetailParams) canClone() bool {
@@ -209,17 +193,6 @@ func (p MonitorDetailParams) canClone() bool {
 		p.CanMonitor("monitors.clone", p.Monitor.ID, p.Monitor.GroupID) &&
 		p.CanMonitor("monitors.clone", 0, p.Monitor.GroupID) &&
 		(p.Access == nil || p.CloneAllowed)
-}
-
-func (p MonitorDetailParams) meta() string {
-	parts := []string{TypeLabel(p.Monitor.Type)}
-	if target := monitorTargetLabel(p.Monitor); target != "" {
-		parts = append(parts, target)
-	}
-	if p.Monitor.Type != "heartbeat" && p.Monitor.Type != "manual" {
-		parts = append(parts, fmt.Sprintf("every %ds", p.Monitor.Interval))
-	}
-	return strings.Join(parts, " · ")
 }
 
 func (p MonitorDetailParams) showsDiagnostics() bool {

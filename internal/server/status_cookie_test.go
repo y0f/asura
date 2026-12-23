@@ -105,7 +105,7 @@ func TestStatusPageCookieAuthorityAcrossPublicRoutes(t *testing.T) {
 			}
 			w = httptest.NewRecorder()
 			srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, base+"/"+page.Slug+"/auth", nil))
-			if w.Code != http.StatusOK || strings.Contains(w.Body.String(), page.Title) || !strings.Contains(w.Body.String(), "This status page is password protected.") {
+			if w.Code != http.StatusOK || strings.Contains(w.Body.String(), page.Title) || !strings.Contains(w.Body.String(), "Enter the password to open it.") {
 				t.Errorf("unauthenticated password form discloses private branding or fails: %d %s", w.Code, w.Body.String())
 			}
 		})

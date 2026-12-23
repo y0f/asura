@@ -1,7 +1,8 @@
 package views
 
 // Icon draws an icon by its Lucide name; the geometry is copied from Lucide
-// 1.90.0 and .icon sets the size and stroke. Icons are decorative: the label
+// 1.90.0, except for pause, whose hollow bars blur at 14px. .icon sets the size
+// and stroke. Icons are decorative: the label
 // beside them, or the control's aria-label, carries the meaning.
 templ Icon(name string) {
 	<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -11,6 +12,8 @@ templ Icon(name string) {
 			case "bell":
 				<path d="M10.268 21a2 2 0 0 0 3.464 0"></path>
 				<path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path>
+			case "check":
+				<path d="M20 6 9 17l-5-5"></path>
 			case "chevron-down":
 				<path d="m6 9 6 6 6-6"></path>
 			case "chevron-left":
@@ -25,17 +28,11 @@ templ Icon(name string) {
 			case "circle-check":
 				<circle cx="12" cy="12" r="10"></circle>
 				<path d="m16 9-5.5 5.5L8 12"></path>
-			case "circle-pause":
+			case "circle":
 				<circle cx="12" cy="12" r="10"></circle>
-				<line x1="10" x2="10" y1="15" y2="9"></line>
-				<line x1="14" x2="14" y1="15" y2="9"></line>
 			case "clock":
 				<circle cx="12" cy="12" r="10"></circle>
 				<path d="M12 6v6l4 2"></path>
-			case "download":
-				<path d="M12 15V3"></path>
-				<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-				<path d="m7 10 5 5 5-5"></path>
 			case "folder":
 				<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path>
 			case "layout-dashboard":
@@ -61,6 +58,8 @@ templ Icon(name string) {
 				<path d="M4 5h16"></path>
 				<path d="M4 12h16"></path>
 				<path d="M4 19h16"></path>
+			case "minus":
+				<path d="M5 12h14"></path>
 			case "monitor":
 				<rect width="20" height="14" x="2" y="3" rx="2"></rect>
 				<line x1="8" x2="16" y1="21" y2="21"></line>
@@ -76,8 +75,7 @@ templ Icon(name string) {
 				<path d="M3 9h18"></path>
 				<path d="M9 21V9"></path>
 			case "pause":
-				<rect x="14" y="3" width="5" height="18" rx="1"></rect>
-				<rect x="5" y="3" width="5" height="18" rx="1"></rect>
+				<path d="M8 5v14M16 5v14"></path>
 			case "pencil":
 				<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path>
 				<path d="m15 5 4 4"></path>
@@ -87,9 +85,6 @@ templ Icon(name string) {
 				<path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"></path>
 			case "play":
 				<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path>
-			case "plus":
-				<path d="M5 12h14"></path>
-				<path d="M12 5v14"></path>
 			case "radio-tower":
 				<path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9"></path>
 				<path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5"></path>
@@ -145,14 +140,8 @@ templ Icon(name string) {
 				<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path>
 				<path d="M3 6h18"></path>
 				<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-			case "triangle-exclamation-point":
-				<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path>
-				<path d="M12 9v4"></path>
-				<path d="M12 17h.01"></path>
-			case "upload":
-				<path d="M12 3v12"></path>
-				<path d="m17 8-5-5-5 5"></path>
-				<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+			case "triangle":
+				<path d="M13.73 4a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
 			case "waypoints":
 				<path d="m10.586 5.414-5.172 5.172"></path>
 				<path d="m18.586 13.414-5.172 5.172"></path>
@@ -179,13 +168,17 @@ templ StatusIcon(status string) {
 func statusIconName(status string) string {
 	switch status {
 	case "up", "resolved", "operational", "sent", "success":
+		return "check"
+	case "down", "major_outage", "failed", "error":
+		return "x"
+	case "degraded", "warning":
+		return "triangle"
+	case "open", "created":
+		return "circle"
+	case "acknowledged":
 		return "circle-check"
-	case "down", "open", "created", "major_outage", "failed", "error":
-		return "octagon-x"
-	case "degraded", "acknowledged", "warning":
-		return "triangle-exclamation-point"
 	case "paused":
-		return "circle-pause"
+		return "pause"
 	default:
 		return "clock"
 	}

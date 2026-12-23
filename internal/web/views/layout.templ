@@ -22,7 +22,7 @@ func (p LayoutParams) Can(perm string) bool {
 // preferencesScript applies the stored appearance before first paint, so it
 // blocks and comes before the stylesheet.
 templ preferencesScript(basePath string) {
-	<meta name="theme-color" content="#101010"/>
+	<meta name="theme-color" content="#0e0f12"/>
 	<script src={ Asset(basePath, "preferences.js") }></script>
 }
 
@@ -39,19 +39,19 @@ templ Layout(p LayoutParams) {
 			<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true}'/>
 			@preferencesScript(p.BasePath)
 			<title>{ p.Title } · Asura</title>
-			<link rel="icon" href={ p.BasePath + "/static/favicon.ico" }/>
-			<link rel="preload" href={ p.BasePath + "/static/fonts/asura-sans.woff2" } as="font" type="font/woff2" crossorigin/>
+			@favicons(p.BasePath)
+			<link rel="preload" href={ p.BasePath + "/static/fonts/geist.woff2" } as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href={ Asset(p.BasePath, "tailwind.css") }/>
 			<link rel="stylesheet" href={ Asset(p.BasePath, "uplot.min.css") }/>
 			for _, name := range shellScripts {
 				<script src={ Asset(p.BasePath, name) } defer></script>
 			}
 		</head>
-		<body class="backdrop">
+		<body>
 			<div x-data="shell" class="flex min-h-screen" @keydown.escape="closeNav()" @cmdk-open.window="nav = false">
 				<a href="#content" :inert="mobile && nav" class="skip-link">Skip to content</a>
 				@sidebar(p)
-				<div x-show="nav" x-cloak @click="nav = false" class="modal-backdrop fixed inset-0 z-30 bg-black/45 md:hidden"></div>
+				<div x-show="nav" x-cloak @click="nav = false" class="modal-backdrop fixed inset-0 z-30 bg-black/50 md:hidden"></div>
 				<div class="flex min-w-0 flex-1 flex-col" :inert="mobile && nav">
 					@topbar(p)
 					@CommandPalette(p)
@@ -84,4 +84,12 @@ var shellScripts = []string{
 	"resources.js",
 	"appearance.js",
 	"alpine.min.js",
+}
+
+// favicons links the logo. The SVG follows the browser's colour scheme; the ICO
+// is for browsers that cannot show it.
+templ favicons(basePath string) {
+	<link rel="icon" href={ Asset(basePath, "favicon.ico") } sizes="32x32"/>
+	<link rel="icon" href={ Asset(basePath, "favicon.svg") } type="image/svg+xml"/>
+	<link rel="apple-touch-icon" href={ Asset(basePath, "apple-touch-icon.png") }/>
 }

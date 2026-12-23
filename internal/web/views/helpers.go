@@ -4,9 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/a-h/templ"
-	"html"
 	"slices"
-	"strings"
+	"strconv"
 	"time"
 
 	"github.com/y0f/asura/v4/internal/storage"
@@ -60,18 +59,17 @@ func StatusLabel(status string) string {
 	}
 }
 
+// StatusColor is the text colour of a status. An incident's is neutral: its
+// severity and its monitor carry the colour.
 func StatusColor(status string) string {
+	switch status {
+	case "open", "acknowledged":
+		return "text-white"
+	}
 	if t := StatusTone(status); t != "neutral" {
 		return "text-" + t
 	}
 	return "text-muted"
-}
-
-func StatusDot(status string) string {
-	if t := StatusTone(status); t != "neutral" {
-		return "bg-" + t
-	}
-	return "bg-muted"
 }
 
 func TimeAgo(t any) string {
@@ -89,8 +87,10 @@ func TimeAgo(t any) string {
 	}
 	d := time.Since(tm)
 	switch {
-	case d < time.Minute:
+	case d < time.Second:
 		return "just now"
+	case d < time.Minute:
+		return fmt.Sprintf("%ds ago", int(d.Seconds()))
 	case d < time.Hour:
 		return fmt.Sprintf("%dm ago", int(d.Minutes()))
 	case d < 24*time.Hour:
@@ -100,11 +100,18 @@ func TimeAgo(t any) string {
 	}
 }
 
+// FormatMs keeps the unit, so that a column of response times compares at a glance.
 func FormatMs(ms int64) string {
-	if ms < 1000 {
-		return fmt.Sprintf("%dms", ms)
+	return formatInt(ms) + " ms"
+}
+
+// formatInt groups the digits of n by thousands.
+func formatInt(n int64) string {
+	digits := strconv.FormatInt(n, 10)
+	for i := len(digits) - 3; i > 0 && digits[i-1] != '-'; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
 	}
-	return fmt.Sprintf("%.1fs", float64(ms)/1000)
+	return digits
 }
 
 // responseTime is a dash for a check that got no response to time.
@@ -113,6 +120,14 @@ func responseTime(ms int64, status string) string {
 		return "—"
 	}
 	return FormatMs(ms)
+}
+
+// limitColor marks a response time that is over its limit.
+func limitColor(ms, limit int64) string {
+	if limit > 0 && ms > limit {
+		return "text-warn font-medium"
+	}
+	return ""
 }
 
 func IncidentDuration(started time.Time, resolved *time.Time) string {
@@ -140,68 +155,10 @@ func UptimeFmt(pct float64) string {
 	return fmt.Sprintf("%.2f%%", pct)
 }
 
-// UptimeTone is the single uptime threshold scale used by every chart,
-// legend and number: >=99.9 ok, >=99 warn, >=95 major, below that crit.
-func UptimeTone(pct float64) string {
-	switch {
-	case pct >= 99.9:
-		return "ok"
-	case pct >= 99:
-		return "warn"
-	case pct >= 95:
-		return "major"
-	default:
-		return "crit"
-	}
-}
-
-func UptimeColor(pct float64) string {
-	return "text-" + UptimeTone(pct)
-}
-
-func UptimeBarFill(pct float64, hasData bool) string {
-	if !hasData {
-		return "var(--color-chart-empty)"
-	}
-	return "var(--fill-" + UptimeTone(pct) + ")"
-}
-
-func UptimeBarsSVG(bars []DailyBar) string {
-	const (
-		barW  = 4
-		gap   = 1
-		h     = 28
-		total = 90
-	)
-	vw := total*barW + (total-1)*gap
-	var b strings.Builder
-	fmt.Fprintf(&b, `<svg aria-hidden="true" focusable="false" viewBox="0 0 %d %d" preserveAspectRatio="none" class="w-full" style="height:28px;display:block">`, vw, h)
-	for i, bar := range bars {
-		x := i * (barW + gap)
-		fill := UptimeBarFill(bar.UptimePct, bar.HasData)
-		tooltip := UptimeBarTooltip(bar.UptimePct, bar.HasData, bar.Label)
-		fmt.Fprintf(&b, `<rect x="%d" y="0" width="%d" height="%d" rx="1" fill="%s" opacity="0.85" data-label="%s"/>`, x, barW, h, fill, html.EscapeString(tooltip))
-	}
-	b.WriteString(`</svg>`)
-	return b.String()
-}
-
-func UptimeBarTooltip(pct float64, hasData bool, label string) string {
-	if !hasData {
-		return label + ": no data"
-	}
-	if pct >= 99.995 {
-		return label + ": 100% uptime"
-	}
-	return fmt.Sprintf("%s: %.2f%% uptime", label, pct)
-}
-
 func HttpStatusColor(code int) string {
 	switch {
 	case code >= 200 && code < 300:
 		return "text-ok"
-	case code >= 300 && code < 400:
-		return "text-info"
 	case code >= 400 && code < 500:
 		return "text-warn"
 	case code >= 500:
@@ -277,16 +234,6 @@ func TypeLabel(t string) string {
 	}
 }
 
-func FormatFloat(f float64) string {
-	if f == 0 {
-		return "-"
-	}
-	if f < 1000 {
-		return fmt.Sprintf("%.0fms", f)
-	}
-	return fmt.Sprintf("%.1fs", f/1000)
-}
-
 // ToJSON encodes v for a data attribute or a form field.
 func ToJSON(v any) string {
 	b, _ := json.Marshal(v)
@@ -317,63 +264,6 @@ func SeverityBg(severity string) string {
 	default:
 		return ""
 	}
-}
-
-type HeatmapDay struct {
-	Date      string
-	UptimePct float64
-	HasData   bool
-	Label     string
-	Weekday   int
-	Week      int
-}
-
-func heatmapColor(pct float64, hasData bool) string {
-	return UptimeBarFill(pct, hasData)
-}
-
-func heatmapDailyBars(days []HeatmapDay) []DailyBar {
-	bars := make([]DailyBar, len(days))
-	for i, day := range days {
-		bars[i] = DailyBar{Date: day.Date, Label: day.Label, UptimePct: day.UptimePct, HasData: day.HasData}
-	}
-	return bars
-}
-
-func HeatmapSVG(days []HeatmapDay) string {
-	if len(days) == 0 {
-		return ""
-	}
-	const cellSize = 11
-	const cellGap = 2
-	const step = cellSize + cellGap
-
-	maxWeek := 0
-	for _, d := range days {
-		if d.Week > maxWeek {
-			maxWeek = d.Week
-		}
-	}
-	w := (maxWeek + 1) * step
-	h := 7 * step
-
-	var b strings.Builder
-	fmt.Fprintf(&b, `<svg aria-hidden="true" focusable="false" viewBox="0 0 %d %d" preserveAspectRatio="xMidYMid meet" style="width:100%%;height:auto;display:block" xmlns="http://www.w3.org/2000/svg">`, w, h)
-	for _, d := range days {
-		x := d.Week * step
-		y := d.Weekday * step
-		color := heatmapColor(d.UptimePct, d.HasData)
-		tooltip := d.Label
-		if d.HasData {
-			tooltip += fmt.Sprintf(": %.2f%%", d.UptimePct)
-		} else {
-			tooltip += ": no data"
-		}
-		fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" rx="2" fill="%s"><title>%s</title></rect>`,
-			x, y, cellSize, cellSize, color, html.EscapeString(tooltip))
-	}
-	b.WriteString(`</svg>`)
-	return b.String()
 }
 
 func isoTime(t time.Time) string {
@@ -415,5 +305,5 @@ func Count(n int64, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
-	return fmt.Sprintf("%d %s", n, many)
+	return formatInt(n) + " " + many
 }

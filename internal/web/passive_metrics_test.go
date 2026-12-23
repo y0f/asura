@@ -49,7 +49,7 @@ func TestPassiveDetailUsesReportedStateWithoutSampleQueries(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.MonitorDetail(w, r)
 			body := w.Body.String()
-			if w.Code != 200 || strings.Contains(body, secret) || strings.Contains(body, "percentile-summary") || strings.Contains(body, "uptime-heatmap") {
+			if w.Code != 200 || strings.Contains(body, secret) || strings.Contains(body, "percentile-summary") || strings.Contains(body, "daily-uptime") {
 				t.Fatalf("passive detail failed safe state projection: HTTP%d", w.Code)
 			}
 			if kind == "heartbeat" && (!strings.Contains(body, "27 seconds") || strings.Contains(body, "No ping received")) {

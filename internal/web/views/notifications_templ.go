@@ -278,12 +278,12 @@ func NotificationListPage(p NotificationListParams) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					if ch.Enabled {
-						templ_7745c5c3_Err = StateDot("Enabled", "ok").Render(ctx, templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = State("Enabled", "ok").Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 					} else {
-						templ_7745c5c3_Err = StateDot("Disabled", "muted").Render(ctx, templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = State("Disabled", "muted").Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}

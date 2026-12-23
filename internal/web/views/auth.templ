@@ -20,14 +20,14 @@ templ authHead(basePath, title string) {
 	<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 	@preferencesScript(basePath)
 	<title>{ title } · Asura</title>
-	<link rel="icon" href={ basePath + "/static/favicon.ico" }/>
-	<link rel="preload" href={ basePath + "/static/fonts/asura-sans.woff2" } as="font" type="font/woff2" crossorigin/>
+	@favicons(basePath)
+	<link rel="preload" href={ basePath + "/static/fonts/geist.woff2" } as="font" type="font/woff2" crossorigin/>
 	<link rel="stylesheet" href={ Asset(basePath, "tailwind.css") }/>
 }
 
 // authShell centers a small form under the logo.
 templ authShell(basePath, heading, subtitle, errMsg string) {
-	<body class="backdrop auth-page">
+	<body class="auth-page">
 		<main>
 			<div class="card">
 				@Wordmark()

@@ -62,7 +62,7 @@ templ settingsSystem(p SettingsParams) {
 				@fact("Database size", formatBytes(p.DBSizeBytes))
 			}
 			if p.HasCapability("monitors.read") {
-				@fact("Visible monitors", fmt.Sprint(p.MonitorCount))
+				@fact("Visible monitors", formatInt(p.MonitorCount))
 			}
 			@fact("Check workers", fmt.Sprint(p.WorkerCount))
 			@fact("History retention", fmt.Sprintf("%d days", p.RetentionDays))
@@ -82,11 +82,9 @@ templ settingsExport(basePath string) {
 		<p>Transfers monitors and their relationships, groups, tags, proxies, notification channels, escalation policies, on-call rotations, maintenance windows and status pages.</p>
 		<div class="cluster">
 			<a href={ templ.SafeURL(basePath + "/settings/export?redact_secrets=false") } class="btn-secondary">
-				@Icon("download")
 				Full export
 			</a>
 			<a href={ templ.SafeURL(basePath + "/settings/export?redact_secrets=true") } class="btn-secondary">
-				@Icon("download")
 				Redacted export
 			</a>
 		</div>
@@ -116,7 +114,6 @@ templ settingsImport(basePath string) {
 			<p class="form-hint">Back up the database, server configuration and encryption key before replacing configuration.</p>
 			<div>
 				<button type="submit" class="btn-primary">
-					@Icon("upload")
 					Import
 				</button>
 			</div>

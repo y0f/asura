@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -89,10 +90,11 @@ func (s *SQLStore) ListIncidentsFiltered(ctx context.Context, f IncidentListFilt
 
 	offset := (p.Page - 1) * p.PerPage
 	args = append(args, p.PerPage, offset)
-	selectArgs := append(append([]any{}, nameArgs...), args...)
+	selectArgs := slices.Concat(nameArgs, nameArgs, args)
 	rows, err := s.readDB.QueryContext(ctx,
-		`SELECT `+incidentColumns+`, CASE WHEN (1=1`+nameClause+`) THEN COALESCE(m.name, '') ELSE '' END, m.group_id
-		 FROM incidents i LEFT JOIN monitors m ON m.id = i.monitor_id
+		`SELECT `+incidentColumns+`, CASE WHEN (1=1`+nameClause+`) THEN COALESCE(m.name, '') ELSE '' END, m.group_id,
+		        CASE WHEN m.id IS NULL OR NOT (1=1`+nameClause+`) THEN '' WHEN m.enabled=0 THEN 'paused' ELSE COALESCE(ms.status, 'pending') END
+		 FROM incidents i LEFT JOIN monitors m ON m.id = i.monitor_id LEFT JOIN monitor_status ms ON ms.monitor_id = m.id
 		 WHERE `+where+` ORDER BY i.started_at DESC, i.id DESC LIMIT ? OFFSET ?`, selectArgs...)
 	if err != nil {
 		return nil, err
@@ -101,10 +103,12 @@ func (s *SQLStore) ListIncidentsFiltered(ctx context.Context, f IncidentListFilt
 
 	var incidents []*Incident
 	for rows.Next() {
-		inc, err := scanIncident(rows.Scan, true)
+		var monitorStatus string
+		inc, err := scanIncident(func(dest ...any) error { return rows.Scan(append(dest, &monitorStatus)...) }, true)
 		if err != nil {
 			return nil, err
 		}
+		inc.MonitorStatus = monitorStatus
 		incidents = append(incidents, inc)
 	}
 	if err := rows.Err(); err != nil {

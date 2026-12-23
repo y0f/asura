@@ -2,13 +2,45 @@ package views
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/y0f/asura/v4/internal/storage"
 )
 
+templ monitorIncidents(p MonitorDetailParams) {
+	<section class="section" aria-labelledby="incidents-title">
+		<div class="section-heading">
+			<h2 id="incidents-title">Incidents</h2>
+			<a href={ templ.SafeURL(fmt.Sprintf("%s/incidents?monitor=%d", p.BasePath, p.Monitor.ID)) } class="text-link" aria-label={ "View all incidents for " + p.Monitor.Name }>View all</a>
+		</div>
+		<div class="panel">
+			<table class="data-table">
+				<thead>
+					<tr>
+						<th scope="col">Opened</th>
+						<th scope="col">Status</th>
+						<th scope="col">Cause</th>
+						<th scope="col" class="text-right">Duration</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, inc := range p.Incidents[:min(len(p.Incidents), shownIncidents)] {
+						<tr>
+							<th scope="row"><a href={ templ.SafeURL(fmt.Sprintf("%s/incidents/%d", p.BasePath, inc.ID)) } class="row-title">@Timestamp(inc.StartedAt, "minute")</a></th>
+							<td>@StatusPill(inc.Status)</td>
+							<td class="w-full max-w-80 truncate" title={ p.incidentCause(inc) }>{ p.incidentCause(inc) }</td>
+							<td class="num text-right whitespace-nowrap">{ IncidentDuration(inc.StartedAt, inc.ResolvedAt) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
+}
+
 templ monitorChecks(p MonitorDetailParams) {
-	<section class="panel" aria-labelledby="checks-title">
-		<div class="panel-heading">
+	<section class="section" aria-labelledby="checks-title">
+		<div class="section-heading">
 			<h2 id="checks-title">
 				if p.Monitor.HasSampledMetrics() {
 					Recent checks
@@ -17,116 +49,190 @@ templ monitorChecks(p MonitorDetailParams) {
 				}
 			</h2>
 			if p.Checks != nil && p.Checks.Total > 0 {
-				<span>{ fmt.Sprintf("%d total", p.Checks.Total) }</span>
+				<span class="text-muted">{ formatInt(p.Checks.Total) } total</span>
 			}
 		</div>
 		if !p.showsDiagnostics() {
-			<p class="panel-note">Detailed check output requires diagnostic access. Status and measured probe timings remain visible.</p>
+			<p class="form-hint">Detailed check output requires diagnostic access. Status and measured probe timings remain visible.</p>
 		}
-		if checks := p.checks(); len(checks) > 0 {
-			@monitorCheckTable(p, checks)
-			if p.Checks.TotalPages > 1 {
-				@Pager(p.Checks.Page, p.Checks.TotalPages, fmt.Sprintf("Page %d of %d", p.Checks.Page, p.Checks.TotalPages), p.checksPageHref(p.Checks.Page-1), p.checksPageHref(p.Checks.Page+1))
+		<div id="checks-panel" class="panel" role="region" aria-labelledby="checks-title" tabindex="0">
+			if checks := p.checks(); len(checks) > 0 {
+				@monitorCheckTable(p, checks)
+				if p.Checks.TotalPages > 1 {
+					@Pager(p.Checks.Page, p.Checks.TotalPages, pageOf(p.Checks), p.checksPageHref(p.Checks.Page-1), p.checksPageHref(p.Checks.Page+1))
+				}
+			} else if p.Monitor.HasSampledMetrics() {
+				@EmptyMessage("No checks yet.")
+			} else if p.Monitor.Type == "heartbeat" {
+				@EmptyMessage("Heartbeat pings update the current state; individual pings are not stored as checks.")
+			} else {
+				@EmptyMessage("No state changes recorded.")
 			}
-		} else if p.Monitor.HasSampledMetrics() {
-			@EmptyMessage("No checks yet.")
-		} else if p.Monitor.Type == "heartbeat" {
-			@EmptyMessage("Heartbeat pings update the current state; individual pings are not stored as checks.")
-		} else {
-			@EmptyMessage("No state changes recorded.")
-		}
+		</div>
 	</section>
+}
+
+func pageOf(result *storage.PaginatedResult) string {
+	return "Page " + formatInt(int64(result.Page)) + " of " + formatInt(int64(result.TotalPages))
 }
 
 templ monitorCheckTable(p MonitorDetailParams, checks []*storage.CheckResult) {
 	{{ columns := p.historyColumns() }}
-	<table class="data-table table-stacked">
+	<table class="data-table">
 		<thead>
 			<tr>
+				<th scope="col">Time</th>
 				<th scope="col">Status</th>
-				<th scope="col">Source</th>
 				if columns.Response {
-					<th scope="col">Response</th>
+					<th scope="col" class="text-right">Response</th>
 				}
 				if columns.Code {
-					<th scope="col">Code</th>
+					<th scope="col" class="text-right">Code</th>
 				}
 				if columns.Certificate {
-					<th scope="col">Cert</th>
+					<th scope="col" class="hidden text-right sm:table-cell">Cert</th>
 				}
 				if p.showsDiagnostics() {
 					<th scope="col">Message</th>
 				}
-				<th scope="col">Time</th>
+				<th scope="col" class="hidden sm:table-cell">Source</th>
 			</tr>
 		</thead>
 		<tbody>
 			for _, ck := range checks {
 				{{ probe := ck.ObservationKind == storage.ObservationProbe }}
 				<tr>
+					<th scope="row">@Timestamp(ck.CreatedAt, "second")</th>
 					<td>@StatusPill(ck.Status)</td>
-					<td class="whitespace-nowrap text-muted">{ checkSource(ck) }</td>
 					if columns.Response {
-						<td class="num">
-							if probe {
-								{ responseTime(ck.ResponseTime, ck.Status) }
-							} else {
-								—
-							}
-						</td>
+						if probe {
+							<td class={ "num text-right whitespace-nowrap", limitColor(ck.ResponseTime, p.ResponseLimit) }>{ responseTime(ck.ResponseTime, ck.Status) }</td>
+						} else {
+							<td class="text-right text-muted">—</td>
+						}
 					}
 					if columns.Code {
 						if probe && ck.StatusCode != 0 {
-							<td class={ "num", HttpStatusColor(ck.StatusCode) }>{ fmt.Sprint(ck.StatusCode) }</td>
+							<td class={ "num text-right", HttpStatusColor(ck.StatusCode) }>{ fmt.Sprint(ck.StatusCode) }</td>
 						} else {
-							<td class="text-muted">—</td>
+							<td class="text-right text-muted">—</td>
 						}
 					}
 					if columns.Certificate {
 						if probe && ck.CertExpiry != nil {
-							<td class={ "num", CertColor(ck.CertExpiry) }>{ fmt.Sprintf("%dd", CertDays(ck.CertExpiry)) }</td>
+							<td class={ "num hidden text-right sm:table-cell", CertColor(ck.CertExpiry) }>{ fmt.Sprintf("%dd", CertDays(ck.CertExpiry)) }</td>
 						} else {
-							<td class="text-muted">—</td>
+							<td class="hidden text-right text-muted sm:table-cell">—</td>
 						}
 					}
 					if p.showsDiagnostics() {
-						<td class="max-w-65 truncate text-muted" title={ ck.Message }>
+						<td class="w-full max-w-65 truncate" title={ ck.Message }>
 							if ck.Message != "" {
 								{ ck.Message }
 							} else {
-								—
+								<span class="text-muted">—</span>
 							}
 						</td>
 					}
-					<td class="whitespace-nowrap text-muted">@RelTime(ck.CreatedAt)</td>
+					<td class="hidden whitespace-nowrap text-muted sm:table-cell">{ checkSource(ck) }</td>
 				</tr>
 			}
 		</tbody>
 	</table>
 }
 
-templ monitorChanges(p MonitorDetailParams, changes []*storage.ContentChange) {
-	<section class="panel" aria-labelledby="changes-title">
-		<div class="panel-heading">
-			<h2 id="changes-title">Content changes</h2>
-			<span>{ fmt.Sprintf("%d total", p.Changes.Total) }</span>
-		</div>
-		<ul class="rows">
-			for _, change := range changes {
-				<li class="list-row">
-					<span class="text-muted">@RelTime(change.CreatedAt)</span>
-					if !p.showsDiagnostics() {
-						<span class="text-muted">Change recorded; details require diagnostic access.</span>
-					} else if change.Diff != "" {
-						<code class="truncate font-mono text-xs" title={ change.Diff }>{ change.Diff }</code>
-					} else {
-						<span class="text-muted">—</span>
+templ monitorUptime(m *storage.Monitor, days []dayUptime) {
+	<section class="section" aria-labelledby="uptime-title">
+		<h2 id="uptime-title">Uptime by month</h2>
+		<div class="panel">
+			<table class="data-table">
+				<thead>
+					<tr>
+						<th scope="col">Month</th>
+						<th scope="col" class="text-right">Uptime</th>
+						<th scope="col" class="text-right">Lowest day</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, month := range monthlyUptimes(days) {
+						<tr>
+							<th scope="row" class="whitespace-nowrap">{ month.label(days[0].Day) }</th>
+							<td class="num text-right">{ month.percent() }</td>
+							<td class="num text-right whitespace-nowrap">
+								if month.Up < month.Checks {
+									<span class="text-muted">{ month.Lowest.Day.Format("Jan 2") }&nbsp;</span>
+								}
+								{ month.Lowest.percent() }
+							</td>
+						</tr>
 					}
-				</li>
+				</tbody>
+			</table>
+		</div>
+		<details id={ fmt.Sprintf("daily-uptime-%d", m.ID) } class="daily-uptime">
+			<summary>Daily uptime</summary>
+			<div class="panel max-h-72" role="region" aria-label={ m.Name + ": daily uptime" } tabindex="0">
+				<table class="data-table">
+					<thead>
+						<tr>
+							<th scope="col">Day</th>
+							<th scope="col" class="text-right">Uptime</th>
+							<th scope="col" class="text-right">Failed</th>
+							<th scope="col" class="text-right">Degraded</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, day := range days {
+							<tr>
+								<th scope="row" class="num whitespace-nowrap"><time datetime={ day.Day.Format(time.DateOnly) }>{ day.Day.Format("Jan 2, 2006") }</time></th>
+								if day.Checks > 0 {
+									<td class="num text-right">{ day.percent() }</td>
+									<td class="num text-right">{ formatInt(day.Failed) }</td>
+									<td class="num text-right">{ formatInt(day.degraded()) }</td>
+								} else {
+									<td colspan="3" class="text-right text-muted">No checks</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</details>
+	</section>
+}
+
+templ monitorChanges(p MonitorDetailParams, changes []*storage.ContentChange) {
+	<section class="section" aria-labelledby="changes-title">
+		<div class="section-heading">
+			<h2 id="changes-title">Content changes</h2>
+			<span class="text-muted">{ formatInt(p.Changes.Total) } total</span>
+		</div>
+		<div class="panel">
+			<table class="data-table">
+				<thead>
+					<tr>
+						<th scope="col">Time</th>
+						<th scope="col">Change</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, change := range changes {
+						<tr>
+							<th scope="row">@Timestamp(change.CreatedAt, "minute")</th>
+							if !p.showsDiagnostics() {
+								<td class="w-full text-muted">Change recorded; details require diagnostic access.</td>
+							} else if change.Diff != "" {
+								<td class="w-full max-w-0 truncate font-mono" title={ change.Diff }>{ change.Diff }</td>
+							} else {
+								<td class="w-full text-muted">—</td>
+							}
+						</tr>
+					}
+				</tbody>
+			</table>
+			if p.Changes.TotalPages > 1 {
+				@Pager(p.Changes.Page, p.Changes.TotalPages, pageOf(p.Changes), p.changesPageHref(p.Changes.Page-1), p.changesPageHref(p.Changes.Page+1))
 			}
-		</ul>
-		if p.Changes.TotalPages > 1 {
-			@Pager(p.Changes.Page, p.Changes.TotalPages, fmt.Sprintf("Page %d of %d", p.Changes.Page, p.Changes.TotalPages), p.changesPageHref(p.Changes.Page-1), p.changesPageHref(p.Changes.Page+1))
-		}
+		</div>
 	</section>
 }

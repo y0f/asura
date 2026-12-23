@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/y0f/asura/v4/internal/sla"
 	"github.com/y0f/asura/v4/internal/storage"
@@ -10,38 +11,51 @@ import (
 templ MonitorDetailPage(p MonitorDetailParams) {
 	@Layout(p.LayoutParams) {
 		<div class="stack" { refreshAttrs("monitor-detail", "")... }>
-			@PageHeader(PageHeaderParams{Title: p.Monitor.Name, Subtitle: p.meta(), BackHref: p.BasePath + "/monitors", BackLabel: "Monitors", Status: p.Monitor.Status}) {
+			@PageHeader(PageHeaderParams{Title: p.Monitor.Name, Detail: p.meta(), BackHref: p.BasePath + "/monitors", BackLabel: "Monitors", Status: p.Monitor.Status}) {
 				@monitorActions(p)
 			}
 			<p x-show="refreshError" x-cloak role="status" class="refresh-error">Refresh failed, retrying.</p>
-			if p.OpenIncident != nil && p.CanMonitor("incidents.read", p.Monitor.ID, p.Monitor.GroupID) {
+			if p.Monitor.HasSampledMetrics() {
+				<div class="section">
+					@monitorOpenIncident(p)
+					@monitorSummary(p)
+				</div>
+			} else {
 				@monitorOpenIncident(p)
 			}
 			if p.Monitor.Type == "manual" && p.CanMonitor("monitors.status", p.Monitor.ID, p.Monitor.GroupID) {
 				@manualStatusForm(p)
 			}
 			if p.Monitor.HasSampledMetrics() {
-				@monitorUptimeSummary(p)
 				@monitorResponseChart(p)
-				if p.SLA != nil && p.CanMonitor("sla.read", p.Monitor.ID, p.Monitor.GroupID) {
-					@monitorSLA(p)
-				}
-				if len(p.Heatmap) > 0 {
-					@monitorHeatmap(p)
-				}
 			} else {
 				@monitorReportedState(p)
 			}
-			if p.probed("tls") && p.LatestCheck.CertExpiry != nil {
-				@monitorCertificate(p.LatestCheck)
-			}
-			if p.probed("dns") && p.showsDiagnostics() {
-				@monitorDNSRecords(p.LatestCheck)
-			}
 			<div class={ "detail-grid", templ.KV("detail-grid-split", p.hasConfiguration()) }>
-				@monitorChecks(p)
+				<div class="stack">
+					if len(p.Incidents) > 0 {
+						@monitorIncidents(p)
+					}
+					@monitorChecks(p)
+				</div>
 				if p.hasConfiguration() {
-					@monitorConfiguration(p)
+					<div class="stack">
+						if p.Monitor.HasSampledMetrics() {
+							if p.SLA != nil && p.CanMonitor("sla.read", p.Monitor.ID, p.Monitor.GroupID) {
+								@monitorSLA(p.SLA)
+							}
+							if days := dailyUptimes(p.Days); len(days) > 0 {
+								@monitorUptime(p.Monitor, days)
+							}
+						}
+						if p.probed("tls") && p.LatestCheck.CertExpiry != nil {
+							@monitorCertificate(p.LatestCheck)
+						}
+						if p.probed("dns") && p.showsDiagnostics() {
+							@monitorDNSRecords(p.LatestCheck)
+						}
+						@monitorConfiguration(p)
+					</div>
 				}
 			</div>
 			if changes := p.changes(); len(changes) > 0 {
@@ -70,12 +84,29 @@ templ monitorActions(p MonitorDetailParams) {
 	}
 }
 
+templ (p MonitorDetailParams) meta() {
+	{ TypeLabel(p.Monitor.Type) }
+	if target := monitorTargetLabel(p.Monitor); target != "" {
+		<span class="font-mono text-muted-light">{ target }</span>
+	}
+	if p.Monitor.HasSampledMetrics() {
+		{ fmt.Sprintf("every %d s", p.Monitor.Interval) }
+	}
+}
+
 templ monitorOpenIncident(p MonitorDetailParams) {
-	<div role="status" class="notice notice-crit">
-		@StatusIcon("down")
-		<p class="flex-1"><strong>Open incident.</strong> { p.incidentCause(p.OpenIncident) }</p>
-		<a href={ templ.SafeURL(fmt.Sprintf("%s/incidents/%d", p.BasePath, p.OpenIncident.ID)) } class="text-link">View incident</a>
-	</div>
+	if p.OpenIncident != nil && p.CanMonitor("incidents.read", p.Monitor.ID, p.Monitor.GroupID) {
+		{{ status := incidentStatus(p.OpenIncident) }}
+		<div role="status" class="notice">
+			<span class={ StatusColor(status) }>@StatusIcon(status)</span>
+			<p class="min-w-0 flex-1">
+				<strong>{ StatusLabel(p.OpenIncident.Status) } incident</strong>
+				{ p.incidentCause(p.OpenIncident) }
+				<span class="text-muted">@RelTime(p.OpenIncident.StartedAt)</span>
+			</p>
+			<a href={ templ.SafeURL(fmt.Sprintf("%s/incidents/%d", p.BasePath, p.OpenIncident.ID)) } class="font-medium text-brand hover:underline">View incident</a>
+		</div>
+	}
 }
 
 // manualStatusForm survives live refreshes so a half-typed message is kept.
@@ -96,25 +127,44 @@ templ manualStatusForm(p MonitorDetailParams) {
 	</form>
 }
 
-templ monitorUptimeSummary(p MonitorDetailParams) {
+templ monitorSummary(p MonitorDetailParams) {
 	<div class="summary-strip">
-		@uptimeStat("Uptime 24h", p.Uptime24h, p.Uptime24hHasData)
-		@uptimeStat("Uptime 7d", p.Uptime7d, p.Uptime7dHasData)
-		@uptimeStat("Uptime 30d", p.Uptime30d, p.Uptime30dHasData)
-		@StatCard("Checks 24h", fmt.Sprint(p.TotalChecks), "") {
-			if p.DownChecks > 0 {
-				<div class="text-xs text-crit">{ fmt.Sprintf("%d failed", p.DownChecks) }</div>
+		if p.Monitor.LastCheckAt != nil {
+			@StatCard("Last check", TimeAgo(p.Monitor.LastCheckAt), "") {
+				<div class="num text-xs text-muted">@Timestamp(*p.Monitor.LastCheckAt, "second")</div>
+			}
+		} else {
+			@StatCard("Last check", "—", "muted")
+		}
+		if check := p.LatestCheck; check != nil && check.ObservationKind == storage.ObservationProbe {
+			@StatCard("Response", responseTime(check.ResponseTime, check.Status), toneIf(limitColor(check.ResponseTime, p.ResponseLimit) != "", "warn")) {
+				@responseLimitNote(p.ResponseLimit)
+			}
+		} else {
+			@StatCard("Response", "—", "muted") {
+				@responseLimitNote(p.ResponseLimit)
 			}
 		}
+		@uptimeStat("Uptime 24h", p.Uptime24h)
+		@uptimeStat("Uptime 7d", p.Uptime7d)
+		@uptimeStat("Uptime 30d", p.Uptime30d)
 	</div>
 }
 
-templ uptimeStat(label string, percent float64, hasData bool) {
-	if hasData {
-		@StatCard(label, UptimeFmt(percent), UptimeTone(percent))
+templ responseLimitNote(limit int64) {
+	if limit > 0 {
+		<div class="num text-xs text-muted">Limit { FormatMs(limit) }</div>
+	}
+}
+
+templ uptimeStat(label string, uptime Uptime) {
+	if uptime.Checks > 0 {
+		@StatCard(label, uptime.percent(), "") {
+			<div class="num text-xs text-muted">{ uptime.problems() }</div>
+		}
 	} else {
 		@StatCard(label, "—", "muted") {
-			<div class="text-xs text-muted">No check data</div>
+			<div class="num text-xs text-muted">No check data</div>
 		}
 	}
 }
@@ -157,118 +207,104 @@ templ monitorReportedState(p MonitorDetailParams) {
 	</section>
 }
 
-// monitorResponseChart survives live refreshes; monitor-chart.js updates it.
+// monitorResponseChart keeps the chart itself through live refreshes, and what
+// monitor-chart.js reads from data attributes around it.
 templ monitorResponseChart(p MonitorDetailParams) {
 	<section
-		id={ fmt.Sprintf("response-chart-%d", p.Monitor.ID) }
-		hx-preserve="true"
-		data-chart-url={ fmt.Sprintf("%s/monitors/%d/chart", p.BasePath, p.Monitor.ID) }
-		class="card"
-		x-data="monitorChart"
-		x-cloak
+		class="panel"
 		aria-labelledby="response-title"
+		data-chart-incidents={ chartIncidents(p.Incidents) }
+		data-chart-limit={ fmt.Sprint(p.ResponseLimit) }
 	>
-		<div class="section-heading">
-			<h2 id="response-title">Response time</h2>
-			<div class="segmented" role="group" aria-label="Time range">
-				for _, r := range []string{"1h", "6h", "24h", "7d", "30d"} {
-					<button type="button" data-range={ r } @click="range = $el.dataset.range; fetchData()" :aria-pressed="range === $el.dataset.range">{ r }</button>
-				}
+		<div
+			id={ fmt.Sprintf("response-chart-%d", p.Monitor.ID) }
+			hx-preserve="true"
+			data-chart-url={ fmt.Sprintf("%s/monitors/%d/chart", p.BasePath, p.Monitor.ID) }
+			class="chart"
+			x-data="monitorChart"
+		>
+			<div class="section-heading">
+				<h2 id="response-title">Response time</h2>
+				<div class="segmented" role="group" aria-label="Time range">
+					for _, r := range []string{"1h", "6h", "24h", "7d", "30d"} {
+						<button type="button" data-range={ r } @click="range = $el.dataset.range; fetchData()" :aria-pressed="range === $el.dataset.range">{ r }</button>
+					}
+				</div>
 			</div>
+			<div role="status" x-show="error" x-cloak class="form-error">
+				<span x-text="error"></span>
+				<span x-show="points.length" x-text="'Showing the last loaded ' + loadedRange + ' range.'"></span>
+				<button type="button" @click="fetchData()" class="text-link">Retry</button>
+			</div>
+			<p x-show="!points.length" class="chart-placeholder" x-text="loading ? 'Loading…' : error ? 'Chart unavailable.' : 'No data for this range.'">Loading…</p>
+			<div x-show="points.length" x-cloak class="relative">
+				<div x-ref="chart" class="chart-plot" role="img" :aria-label="summary"></div>
+				<div x-ref="labels" class="chart-labels" aria-hidden="true"></div>
+				<div x-ref="tooltip" class="chart-tip" hidden>
+					<div class="tip-date"></div>
+					<div class="tip-value"></div>
+					<div class="tip-status"></div>
+					<div class="tip-incident"></div>
+				</div>
+			</div>
+			for _, status := range []string{"down", "degraded"} {
+				<template data-status={ status }>@StatusPill(status)</template>
+			}
 		</div>
-		<div role="status" x-show="error" class="form-error">
-			<span x-text="error"></span>
-			<span x-show="points.length" x-text="'Showing the last loaded ' + loadedRange + ' range.'"></span>
-			<button type="button" @click="fetchData()" class="text-link">Retry</button>
-		</div>
-		<p x-show="!points.length" class="chart-placeholder" x-text="loading ? 'Loading…' : error ? 'Chart unavailable.' : 'No data for this range.'"></p>
-		<div x-show="points.length" class="relative">
-			<div x-ref="chart" role="img" :aria-label="summary"></div>
-			<div x-ref="tooltip" class="chart-tip" hidden>
-				<div class="tip-date"></div>
-				<div class="tip-value"></div>
-				<div class="tip-status"></div>
-			</div>
-		</div>
-		if p.showPercentiles() {
-			<dl class="percentile-summary">
-				<div><dt>Median 24h</dt><dd>{ durationPercentile(p.P50, p.ResponseSamples) }</dd></div>
-				<div><dt>p95 24h</dt><dd>{ durationPercentile(p.P95, p.ResponseSamples) }</dd></div>
-				<div><dt>p99 24h</dt><dd>{ durationPercentile(p.P99, p.ResponseSamples) }</dd></div>
-			</dl>
-		}
-	</section>
-}
-
-templ monitorSLA(p MonitorDetailParams) {
-	{{ label, tone := slaState(p.SLA.TotalChecks, p.SLA.BudgetAtRisk, p.SLA.Breached) }}
-	<section class="card" aria-labelledby="sla-title">
-		<div class="section-heading">
-			<h2 id="sla-title">{ fmt.Sprintf("SLA target %.2f%%", p.SLA.Target) }</h2>
-			@StateDot(label, tone)
-		</div>
-		<dl class="figures">
-			<div>
-				<dt class="stat-label">This month</dt>
-				if p.SLA.TotalChecks > 0 {
-					<dd class={ "figure", UptimeColor(p.SLA.UptimeMonth) }>{ UptimeFmt(p.SLA.UptimeMonth) }</dd>
-				} else {
-					<dd class="figure">@noCheckData()</dd>
-				}
-			</div>
-			<div>
-				<dt class="stat-label">Error budget used</dt>
-				<dd class="figure">{ sla.FormatDuration(p.SLA.BudgetTotalSecs - p.SLA.BudgetRemainSecs) }</dd>
-			</div>
-			<div>
-				<dt class="stat-label">Budget remaining</dt>
-				<dd class={ "figure", templ.KV("text-crit", p.SLA.Breached) }>{ p.SLA.BudgetRemainHuman }</dd>
-			</div>
+		<dl class="percentile-summary">
+			if p.showPercentiles() {
+				<div><dt>Up checks 24h, median</dt><dd>{ durationPercentile(p.P50, p.ResponseSamples) }</dd></div>
+				<div><dt>p95</dt><dd>{ durationPercentile(p.P95, p.ResponseSamples) }</dd></div>
+				<div><dt>p99</dt><dd>{ durationPercentile(p.P99, p.ResponseSamples) }</dd></div>
+			}
+			<div><dt>Checks 24h</dt><dd>{ formatInt(p.Uptime24h.Checks) }<span>, { formatInt(p.Uptime24h.Up) } up</span></dd></div>
 		</dl>
 	</section>
 }
 
-templ monitorHeatmap(p MonitorDetailParams) {
-	<section class="card" aria-labelledby="heatmap-title">
+templ monitorSLA(data *SLAData) {
+	{{ label, tone := slaState(data.TotalChecks, data.BudgetAtRisk, data.Breached) }}
+	<section class="section" aria-labelledby="sla-title">
 		<div class="section-heading">
-			<h2 id="heatmap-title">Uptime, last 365 days</h2>
-			if p.heatmapHasData() {
-				<ul class="legend">
-					<li><span class="bg-ok"></span>≥ 99.9%</li>
-					<li><span class="bg-warn"></span>≥ 99%</li>
-					<li><span class="bg-major"></span>≥ 95%</li>
-					<li><span class="bg-crit"></span>&lt; 95%</li>
-				</ul>
+			<h2 id="sla-title">SLA this month</h2>
+			@State(label, tone)
+		</div>
+		<dl class="panel facts">
+			@fact("Target", fmt.Sprintf("%.2f%%", data.Target))
+			if data.TotalChecks > 0 {
+				@fact("Uptime", UptimeFmt(data.UptimeMonth))
+			} else {
+				@fact("Uptime", "") {
+					@noCheckData()
+				}
 			}
-		</div>
-		<div class="table-scroll">
-			@templ.Raw(HeatmapSVG(p.Heatmap))
-		</div>
-		@DailyUptimeData(p.Monitor.Name+": daily uptime", heatmapDailyBars(p.Heatmap))
+			@fact("Budget used", sla.FormatDuration(data.BudgetTotalSecs-data.BudgetRemainSecs))
+			@fact("Budget remaining", data.BudgetRemainHuman+" of "+sla.FormatDuration(data.BudgetTotalSecs))
+		</dl>
 	</section>
 }
 
 templ monitorCertificate(check *storage.CheckResult) {
-	<section class="card" aria-labelledby="cert-title">
+	<section class="section" aria-labelledby="cert-title">
 		<h2 id="cert-title">TLS certificate</h2>
-		<dl class="facts">
-			<div>
-				<dt>Expires</dt>
-				<dd>@Timestamp(*check.CertExpiry, "date")</dd>
-			</div>
-			<div>
-				<dt>Remaining</dt>
-				<dd class={ CertColor(check.CertExpiry) }>{ Count(int64(CertDays(check.CertExpiry)), "day", "days") }</dd>
-			</div>
+		<dl class="panel facts">
+			@certificateFact("Expires", check.CertExpiry)
 		</dl>
 	</section>
 }
 
+templ certificateFact(label string, expiry *time.Time) {
+	@fact(label, "") {
+		<span class={ templ.KV(CertColor(expiry), CertDays(expiry) < 30) }>{ Count(int64(CertDays(expiry)), "day", "days") }, </span>
+		@Timestamp(*expiry, "date")
+	}
+}
+
 templ monitorDNSRecords(check *storage.CheckResult) {
 	if records := ParseDNS(check.DNSRecords); len(records) > 0 {
-		<section class="card" aria-labelledby="dns-title">
+		<section class="section" aria-labelledby="dns-title">
 			<h2 id="dns-title">DNS records</h2>
-			<ul class="num">
+			<ul class="card font-mono">
 				for _, record := range records {
 					<li>{ record }</li>
 				}
@@ -278,40 +314,47 @@ templ monitorDNSRecords(check *storage.CheckResult) {
 }
 
 templ monitorConfiguration(p MonitorDetailParams) {
-	<section class="card" aria-labelledby="config-title">
+	<section class="section" aria-labelledby="config-title">
 		<h2 id="config-title">Configuration</h2>
-		<dl class="facts">
-			if p.Monitor.HasSampledMetrics() {
-				@fact("Interval", fmt.Sprintf("%ds", p.Monitor.Interval))
-				@fact("Timeout", fmt.Sprintf("%ds", p.Monitor.Timeout))
-				@fact("Failures before alert", fmt.Sprint(p.Monitor.FailureThreshold))
-				@fact("Successes to recover", fmt.Sprint(p.Monitor.SuccessThreshold))
-				if p.Monitor.TrackChanges {
-					@fact("Track changes", "Yes")
+		<div class="panel">
+			<dl class="facts">
+				if p.Monitor.HasSampledMetrics() {
+					@fact("Interval", fmt.Sprintf("%d s", p.Monitor.Interval))
+					@fact("Timeout", fmt.Sprintf("%d s", p.Monitor.Timeout))
+					@fact("Failures before alert", fmt.Sprint(p.Monitor.FailureThreshold))
+					@fact("Successes to recover", fmt.Sprint(p.Monitor.SuccessThreshold))
+					if p.Monitor.TrackChanges {
+						@fact("Track changes", "Yes")
+					}
+					if p.Monitor.UpsideDown {
+						@fact("Upside-down mode", "Yes")
+					}
+					if p.probed(p.Monitor.Type) && p.Monitor.Type != "tls" && p.LatestCheck.CertExpiry != nil {
+						@certificateFact("Certificate", p.LatestCheck.CertExpiry)
+					}
 				}
-				if p.Monitor.UpsideDown {
-					@fact("Upside-down mode", "Yes")
+				if p.Monitor.ResendInterval > 0 {
+					@fact("Resend every", durationText(p.Monitor.ResendInterval))
 				}
+				if len(p.Tags) > 0 {
+					@fact("Tags", "") {
+						<div class="cluster justify-end">
+							for _, tag := range p.Tags {
+								<span class="badge">
+									@tagDot(tag.Color)
+									{ tag.Name }
+									if tag.Value != "" {
+										<span class="text-muted">{ tag.Value }</span>
+									}
+								</span>
+							}
+						</div>
+					}
+				}
+			</dl>
+			if p.Monitor.Description != "" {
+				<div class="prose">@templ.Raw(RenderMarkdown(p.Monitor.Description))</div>
 			}
-			if p.Monitor.ResendInterval > 0 {
-				@fact("Resend every", durationText(p.Monitor.ResendInterval))
-			}
-		</dl>
-		if len(p.Tags) > 0 {
-			<div class="cluster">
-				for _, tag := range p.Tags {
-					<span class="badge">
-						@tagDot(tag.Color)
-						{ tag.Name }
-						if tag.Value != "" {
-							<span class="text-muted">{ tag.Value }</span>
-						}
-					</span>
-				}
-			</div>
-		}
-		if p.Monitor.Description != "" {
-			<div class="prose">@templ.Raw(RenderMarkdown(p.Monitor.Description))</div>
-		}
+		</div>
 	</section>
 }

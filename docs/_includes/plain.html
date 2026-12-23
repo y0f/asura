@@ -1,0 +1,1 @@
+{{ include.text | strip_html | replace: '&lt;', '<' | replace: '&gt;', '>' | replace: '&quot;', '"' | replace: '&#34;', '"' | replace: '&#39;', "'" | replace: '&amp;', '&' | normalize_whitespace | strip | jsonify }}

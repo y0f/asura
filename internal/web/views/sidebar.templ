@@ -15,38 +15,29 @@ templ sidebar(p LayoutParams) {
 		aria-label="Main navigation"
 	>
 		<div class="sidebar-brand">
-			<a href={ templ.SafeURL(p.HomePath()) } class="brand" x-show="!navCollapsed">
+			<a href={ templ.SafeURL(p.HomePath()) } x-show="!navCollapsed" aria-label="Asura home">
 				@Wordmark()
-				if p.Version != "" {
-					<span class="brand-version">{ p.Version }</span>
-				}
 			</a>
 			<a href={ templ.SafeURL(p.HomePath()) } x-cloak x-show="navCollapsed" class="hidden md:flex items-center justify-center" aria-label="Asura home">
-				<img src={ Asset(p.BasePath, "favicon.svg") } alt="" class="size-8"/>
+				@Mark()
 			</a>
 			<button type="button" x-ref="navClose" @click="nav = false" class="md:hidden icon-btn" aria-label="Close navigation">
 				@Icon("x")
 			</button>
 		</div>
-		<div class="sidebar-search">
-			<button
-				type="button"
-				@click="openSearch()"
-				class="sidebar-search-btn"
-				:title="collapsed ? 'Search (Ctrl K)' : null"
-				aria-label="Search"
-			>
-				@Icon("search")
-				<span class="flex-1 text-left" x-show="!navCollapsed">Search…</span>
-				<kbd
-					x-data="{ mac: /Mac|iPhone|iPad/i.test(navigator.userAgent) }"
-					x-show="!navCollapsed"
-					class="kbd"
-				>
-					<span x-show="!mac">Ctrl&nbsp;</span><span x-cloak x-show="mac">⌘</span><span>K</span>
-				</kbd>
-			</button>
-		</div>
+		<button
+			type="button"
+			@click="openSearch()"
+			class="sidebar-search-btn"
+			:title="collapsed ? 'Search (Ctrl K)' : null"
+			aria-label="Search"
+		>
+			@Icon("search")
+			<span x-show="!navCollapsed">Search</span>
+			<kbd x-data="{ mac: /Mac|iPhone|iPad/i.test(navigator.userAgent) }" x-show="!navCollapsed">
+				<span x-show="!mac">Ctrl&nbsp;</span><span x-cloak x-show="mac">⌘</span><span>K</span>
+			</kbd>
+		</button>
 		<nav id="sidenav" aria-label="Pages" hx-boost="true" hx-target="#content" hx-select="#content" hx-swap="outerHTML show:window:top" hx-sync="this:replace" class="nav-list">
 			for _, section := range navigation {
 				if items := p.sidebarItems(section); len(items) > 0 {
@@ -110,7 +101,8 @@ templ sidebarUser(p LayoutParams) {
 		>
 			<span class="avatar">{ initial(p.Username) }</span>
 			<span class="account-name" x-show="!navCollapsed">{ username(p.Username) }</span>
-			<span x-show="!navCollapsed" class="text-muted">
+			<span class="num" x-show="!navCollapsed">{ p.Version }</span>
+			<span x-show="!navCollapsed">
 				@Icon("chevrons-up-down")
 			</span>
 		</button>
@@ -119,9 +111,9 @@ templ sidebarUser(p LayoutParams) {
 			x-show="open"
 			x-cloak
 			@click.outside="open = false"
-			class="account-menu glass-popover"
+			class="account-menu popover"
 		>
-			<p class="menu-label">Signed in as <strong>{ username(p.Username) }</strong></p>
+			<p class="menu-label">{ "Signed in as " + username(p.Username) }</p>
 			<div class="menu-label">
 				<span id="theme-label">Theme</span>
 				<div class="segmented" role="group" aria-labelledby="theme-label">
@@ -146,7 +138,6 @@ templ themeButton(theme, label, icon string) {
 		data-theme-choice={ theme }
 		@click="$store.preferences.theme = $el.dataset.themeChoice"
 		:aria-pressed="$store.preferences.theme === $el.dataset.themeChoice"
-		class="theme-choice"
 		title={ label }
 		aria-label={ label + " theme" }
 	>

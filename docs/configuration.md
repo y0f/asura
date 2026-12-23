@@ -1,6 +1,5 @@
 ---
 title: "Configuration"
-nav_title: "Configuration"
 description: "Configure Asura's server, SQLite or optional PostgreSQL storage, API keys, sessions and monitoring settings. Includes environment variables and deployment options."
 permalink: "/configuration.html"
 ---
@@ -8,16 +7,6 @@ permalink: "/configuration.html"
 # Configuration {#configuration}
 
 Asura reads `config.yaml` when it starts, so restart it after a change. Monitors, channels and status pages are not in this file: you manage them in the web interface or through the API. The smallest working file is in [getting started](getting-started.html#build-and-run-locally), and a commented one is [config.example.yaml](https://github.com/y0f/asura/blob/main/config.example.yaml).
-
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
 
 ## Environment variables {#environment-variables}
 
@@ -81,7 +70,10 @@ For a PostgreSQL server on another machine, verify its certificate with `sslmode
 
 With an `encryption_key`, Asura encrypts monitor settings, channel settings, proxy passwords and two-factor secrets with AES-256-GCM. The rest of the database is not encrypted. Generate a key with `asura --setup`; Asura warns when it is missing or shorter than 32 characters.
 
-**Back up the key apart from the database.** Without it, the encrypted values are lost. A value saved before you set the key is encrypted the next time it is saved.
+Back up the key apart from the database. Without it, the encrypted values are lost.
+{: .warning}
+
+A value saved before you set the key is encrypted the next time it is saved.
 
 ### History {#data-rollup}
 
@@ -175,7 +167,8 @@ Under `monitor`:
 | `command_allowlist` | none | Programs [command checks](monitors.html#command) may run |
 | `docker_sockets` | `/var/run/docker.sock` | Sockets [container checks](monitors.html#docker) may use |
 
-**To monitor your own network, set `allow_private_targets: true`.** It is off so that someone who can add monitors cannot use Asura to probe the network it runs in.
+To monitor your own network, set `allow_private_targets: true`. It is off so that someone who can add monitors cannot use Asura to probe the network it runs in.
+{: .note}
 
 If the log says that checks are running late, raise `workers`.
 

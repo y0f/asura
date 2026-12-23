@@ -11,7 +11,7 @@ Test what a user or an API client can observe, through the real store. Do not mo
 
 | Testing | Package | Start from |
 | --- | --- | --- |
-| API status codes, bodies, permissions | `internal/server` | `newContract`, which also checks each response against `openapi.yaml` |
+| API status codes, bodies, permissions | `internal/server` | `newContract`, whose `call` also checks each response against `openapi.yaml` |
 | A web handler or form | `internal/web` | `testWebHandler` |
 | A page's markup | `internal/web/views` | `render_test.go` |
 | A shared operation | `internal/app` | `newTestApp` |
@@ -27,22 +27,10 @@ Test what a user or an API client can observe, through the real store. Do not mo
 - Bad input: 400 with the right `code`.
 - Success: the response, and what the database holds afterwards.
 
-```go
-func TestUnknownTagIsNotFound(t *testing.T) {
-	c, _ := newContract(t)
-	c.call("deleteTag", "/api/v1/tags/99", "", contractKey, http.StatusNotFound)
-}
-```
-
-`call` takes the operation ID, path, body, API key and expected status.
-
 ## Time and concurrency
 
-Never sleep to wait for something. Use `testing/synctest` for timers, and a channel for work in another goroutine. Give every wait a deadline.
+Never sleep to wait for something. Use `testing/synctest` for timers, and a channel for work in another goroutine. Give every wait a deadline. A test that blocks or races has found something: do not lengthen its timeout or turn off the race detector.
 
 ## Run
 
-```sh
-go test ./internal/storage -run TestName -count=1
-make test
-```
+While you work, run one test with `go test ./internal/storage -run TestName -count=1`. Before you finish, run `make check lint`, and `make test` for the race detector, which needs a C compiler.

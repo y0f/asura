@@ -29,8 +29,8 @@ func TestPassiveMonitorDetailsOmitResponseMeasurements(t *testing.T) {
 func TestResponsePercentilesRequireRetainedDurationSamples(t *testing.T) {
 	for _, samples := range []int64{0, 1} {
 		p := MonitorDetailParams{
-			Monitor:  &storage.Monitor{ID: 7, Type: "http"},
-			UpChecks: 40, ResponseSamples: samples,
+			Monitor:   &storage.Monitor{ID: 7, Type: "http"},
+			Uptime24h: Uptime{Checks: 40, Up: 40}, ResponseSamples: samples,
 		}
 		doc := render(t, MonitorDetailPage(p))
 		var summary string
@@ -47,10 +47,10 @@ func TestResponsePercentilesRequireRetainedDurationSamples(t *testing.T) {
 		if summary == "" {
 			t.Fatal("percentile summary missing")
 		}
-		if samples == 0 && (strings.Contains(summary, "0ms") || strings.Count(summary, "—") != 3) {
+		if samples == 0 && (strings.Contains(summary, "0 ms") || strings.Count(summary, "—") != 3) {
 			t.Fatalf("retained uptime counts fabricated duration measurements: %s", summary)
 		}
-		if samples == 1 && strings.Count(summary, "0ms") != 3 {
+		if samples == 1 && strings.Count(summary, "0 ms") != 3 {
 			t.Fatalf("measured zero duration was hidden: %s", summary)
 		}
 	}
@@ -58,15 +58,14 @@ func TestResponsePercentilesRequireRetainedDurationSamples(t *testing.T) {
 
 func TestMonitorUptimeWindowsKeepIndependentEvidence(t *testing.T) {
 	p := MonitorDetailParams{
-		Monitor:   &storage.Monitor{ID: 7, Type: "http"},
-		Uptime24h: 100, Uptime7d: 87.5, Uptime30d: 100,
-		Uptime7dHasData: true,
+		Monitor:  &storage.Monitor{ID: 7, Type: "http"},
+		Uptime7d: Uptime{Checks: 8, Up: 7},
 	}
 	text := textOf(render(t, MonitorDetailPage(p)))
 	if strings.Count(text, "No check data") != 2 || !strings.Contains(text, "87.50%") || strings.Contains(text, "100.00%") {
 		t.Fatal("empty windows must not appear healthy or hide another window's real measurements")
 	}
-	if durationPercentile(0, 0) != "—" || durationPercentile(0, 1) != "0ms" {
+	if durationPercentile(0, 0) != "—" || durationPercentile(0, 1) != "0 ms" {
 		t.Fatal("missing duration samples and a measured zero must remain distinguishable")
 	}
 }

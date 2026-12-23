@@ -37,7 +37,7 @@ var navigation = []navSection{
 	}},
 	{"Monitoring", []navItem{
 		{Path: "/monitors", Label: "Monitors", Description: "All monitors and their status", Icon: "activity", Permission: "monitors.read"},
-		{Path: "/monitors/new", Label: "New monitor", Description: "Create a new monitor", Icon: "plus", Permission: "monitors.create", PaletteOnly: true},
+		{Path: "/monitors/new", Label: "New monitor", Description: "Create a new monitor", Permission: "monitors.create", PaletteOnly: true},
 		{Path: "/groups", Label: "Groups", Description: "Monitor groups", Icon: "folder", Permission: "groups.read"},
 		{Path: "/tags", Label: "Tags", Description: "Monitor tags", Icon: "tag", Permission: "tags.read"},
 	}},

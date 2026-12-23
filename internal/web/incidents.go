@@ -20,11 +20,19 @@ func (h *Handler) Incidents(w http.ResponseWriter, r *http.Request) {
 		status = ""
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	monitor, err := h.incidentMonitor(r)
+	if err != nil {
+		h.failRead(w, r, err, "failed to load incidents")
+		return
+	}
 	filter := storage.IncidentListFilter{
 		Status: status, Search: q,
 		Access:                actor(r).MonitorAccess("incidents.read"),
 		MonitorReadAccess:     actor(r).MonitorAccess("monitors.read"),
 		DiagnosticsReadAccess: actor(r).MonitorAccess("diagnostics.read"),
+	}
+	if monitor != nil {
+		filter.MonitorID = monitor.ID
 	}
 	result, err := lastPage(p, func(page storage.Pagination) (*storage.PaginatedResult, error) {
 		return h.store.ListIncidentsFiltered(r.Context(), filter, page)
@@ -38,8 +46,19 @@ func (h *Handler) Incidents(w http.ResponseWriter, r *http.Request) {
 	}
 	h.renderComponent(w, r, views.IncidentListPage(views.IncidentListParams{
 		LayoutParams: h.newLayoutParams(w, r, "Incidents", "incidents"),
-		Result:       result, Filter: status, Search: q,
+		Result:       result, Monitor: monitor, Filter: status, Search: q,
 	}))
+}
+
+// incidentMonitor is the monitor the list is limited to. It ignores one that
+// does not exist or that the key may not read, like the other list filters.
+func (h *Handler) incidentMonitor(r *http.Request) (*storage.Monitor, error) {
+	id := optionalID(r.URL.Query().Get("monitor"))
+	if id == nil {
+		return nil, nil
+	}
+	monitor, err := h.store.GetMonitor(r.Context(), *id, actor(r).MonitorAccess("monitors.read")...)
+	return monitor, ignoreMissing(err)
 }
 
 func (h *Handler) IncidentDetail(w http.ResponseWriter, r *http.Request) {

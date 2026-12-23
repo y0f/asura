@@ -127,7 +127,7 @@ templ GroupDetailPage(p GroupDetailParams) {
 							<tr>
 								<td>
 									<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, m.ID)) } class="row-title">{ m.Name }</a>
-									<div class="row-detail num">{ monitorTargetLabel(m) }</div>
+									<div class="row-detail font-mono">{ monitorTargetLabel(m) }</div>
 								</td>
 								<td class="whitespace-nowrap">{ TypeLabel(m.Type) }</td>
 								<td>@StatusPill(m.Status)</td>
@@ -142,7 +142,7 @@ templ GroupDetailPage(p GroupDetailParams) {
 					</tbody>
 				</table>
 				if p.Monitors != nil && p.Monitors.TotalPages > 1 {
-					@Pager(p.Monitors.Page, p.Monitors.TotalPages, fmt.Sprintf("Page %d of %d", p.Monitors.Page, p.Monitors.TotalPages), p.pageHref(p.Monitors.Page-1), p.pageHref(p.Monitors.Page+1))
+					@Pager(p.Monitors.Page, p.Monitors.TotalPages, pageOf(p.Monitors), p.pageHref(p.Monitors.Page-1), p.pageHref(p.Monitors.Page+1))
 				}
 			} else {
 				@EmptyMessage("No monitors visible in this group.") {

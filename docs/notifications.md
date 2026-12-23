@@ -1,6 +1,5 @@
 ---
 title: "Notifications"
-nav_title: "Notifications"
 description: "Send Asura uptime alerts through email, webhooks and messaging services. Configure notification channels, event filters and delivery settings."
 permalink: "/notifications.html"
 ---
@@ -8,16 +7,6 @@ permalink: "/notifications.html"
 # Notifications {#notifications}
 
 A channel is a place Asura sends alerts to, such as a mailbox or a chat room. Add one under **Notifications** and test it.
-
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
 
 ## Choose what a channel receives {#events}
 
@@ -43,9 +32,27 @@ A monitor alerts every enabled channel, or only the ones you select on it (`noti
 
 ## Channel settings {#channels}
 
-In the API, these go in `settings` next to the channel's `name` and `type`. An address on a private network is refused unless [`allow_private_targets`](configuration.html#monitor-settings) is on.
+In the API, these go in `settings` next to the channel's `name` and `type`:
 
-### Email: `email` {#email-smtp}
+| Channel | `type` |
+| --- | --- |
+| [Email](#email-smtp) | `email` |
+| [Webhook](#webhook) | `webhook` |
+| [Slack](#slack) | `slack` |
+| [Discord](#discord) | `discord` |
+| [Microsoft Teams](#microsoft-teams) | `teams` |
+| [Google Chat](#google-chat) | `googlechat` |
+| [Telegram](#telegram) | `telegram` |
+| [Matrix](#matrix) | `matrix` |
+| [ntfy](#ntfy) | `ntfy` |
+| [Gotify](#gotify) | `gotify` |
+| [Pushover](#pushover) | `pushover` |
+| [PagerDuty](#pagerduty) | `pagerduty` |
+| [Opsgenie](#opsgenie) | `opsgenie` |
+
+An address on a private network is refused unless [`allow_private_targets`](configuration.html#monitor-settings) is on.
+
+### Email {#email-smtp}
 
 ```json
 {
@@ -70,7 +77,7 @@ In the API, these go in `settings` next to the channel's `name` and `type`. An a
 
 For a mail server on a private address, list its name in [`private_smtp_hosts`](configuration.html#monitor-settings).
 
-### Webhook: `webhook` {#webhook}
+### Webhook {#webhook}
 
 ```json
 {"url": "https://example.com/hook", "secret": "a-long-random-string"}
@@ -108,7 +115,7 @@ def is_from_asura(body: bytes, header: str, secret: str) -> bool:
 
 A webhook can arrive twice. Remember the `X-Asura-Delivery` header, which equals `delivery_id`, and ignore one you have seen.
 
-### Slack: `slack` {#slack}
+### Slack {#slack}
 
 ```json
 {"webhook_url": "https://hooks.slack.com/services/...", "channel": "#alerts"}
@@ -116,37 +123,37 @@ A webhook can arrive twice. Remember the `X-Asura-Delivery` header, which equals
 
 `channel` is optional.
 
-### Discord: `discord` {#discord}
+### Discord {#discord}
 
 ```json
 {"webhook_url": "https://discord.com/api/webhooks/..."}
 ```
 
-### Microsoft Teams: `teams` {#microsoft-teams}
+### Microsoft Teams {#microsoft-teams}
 
 ```json
 {"webhook_url": "https://example.webhook.office.com/..."}
 ```
 
-### Google Chat: `googlechat` {#google-chat}
+### Google Chat {#google-chat}
 
 ```json
 {"webhook_url": "https://chat.googleapis.com/v1/spaces/..."}
 ```
 
-### Telegram: `telegram` {#telegram}
+### Telegram {#telegram}
 
 ```json
 {"bot_token": "123456:ABC-DEF...", "chat_id": "-1001234567890"}
 ```
 
-### Matrix: `matrix` {#matrix}
+### Matrix {#matrix}
 
 ```json
 {"homeserver": "https://matrix.example.com", "access_token": "syt_...", "room_id": "!room:example.com"}
 ```
 
-### ntfy: `ntfy` {#ntfy}
+### ntfy {#ntfy}
 
 ```json
 {"topic": "my-alerts", "server_url": "https://ntfy.sh", "priority": 4, "tags": "warning"}
@@ -154,13 +161,13 @@ A webhook can arrive twice. Remember the `X-Asura-Delivery` header, which equals
 
 Only `topic` is required. `priority` goes from 1 to 5, and `click_url` sets the link to open.
 
-### Gotify: `gotify` {#gotify}
+### Gotify {#gotify}
 
 ```json
 {"server_url": "https://gotify.example.com", "app_token": "secret", "priority": 5}
 ```
 
-### Pushover: `pushover` {#pushover}
+### Pushover {#pushover}
 
 ```json
 {"user_key": "your-user-key", "app_token": "your-app-token", "priority": 0, "sound": "pushover"}
@@ -168,7 +175,7 @@ Only `topic` is required. `priority` goes from 1 to 5, and `click_url` sets the 
 
 `priority` goes from -2 to 2; `0` picks one to suit the event. `sound` and `device` are optional.
 
-### PagerDuty: `pagerduty` {#pagerduty}
+### PagerDuty {#pagerduty}
 
 ```json
 {"routing_key": "your-events-api-v2-key"}
@@ -176,7 +183,7 @@ Only `topic` is required. `priority` goes from 1 to 5, and `click_url` sets the 
 
 An incident triggers, acknowledges and resolves one PagerDuty alert.
 
-### Opsgenie: `opsgenie` {#opsgenie}
+### Opsgenie {#opsgenie}
 
 ```json
 {"api_key": "your-api-key", "region": "eu"}

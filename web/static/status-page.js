@@ -1,24 +1,6 @@
-// A public status page's hover details and subscription form.
+// A public status page's subscription form.
 (function () {
     'use strict';
-
-    function uptimeHistory() {
-        return {
-            label: '',
-            left: 0,
-            top: 0,
-            inspect(event) {
-                this.label = event.target.dataset.label || '';
-                if (!this.label) return;
-                const bar = event.target.getBoundingClientRect();
-                this.$nextTick(() => {
-                    const width = this.$refs.tooltip.offsetWidth;
-                    this.left = Math.max(8, Math.min(bar.left + bar.width / 2 - width / 2, document.documentElement.clientWidth - width - 8));
-                    this.top = bar.top - 40;
-                });
-            },
-        };
-    }
 
     function subscription() {
         const { type, rejected } = this.$el.dataset;
@@ -34,8 +16,5 @@
         };
     }
 
-    document.addEventListener('alpine:init', () => {
-        Alpine.data('uptimeHistory', uptimeHistory);
-        Alpine.data('subscription', subscription);
-    });
+    document.addEventListener('alpine:init', () => Alpine.data('subscription', subscription));
 })();

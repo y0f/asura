@@ -15,7 +15,7 @@
             // Accepts a typed or pasted theme code.
             applyCode() {
                 const applied = preferences.set('colors', this.code.replace(/\s/g, '').toLowerCase());
-                this.error = applied ? '' : 'Enter four colours like #181818,#242424,#005fcc,#101010.';
+                this.error = applied ? '' : 'Enter four colours like #0b0c0e,#1b1d22,#1f62e0,#0e0f12.';
             },
             init() {
                 this.$watch('$store.preferences.colors', colors => {

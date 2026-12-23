@@ -38,13 +38,6 @@ func TestCheckResultsWithSameTimestamp(t *testing.T) {
 			t.Errorf("page %d = %+v, want ID %d", page, rows, ids[2-page])
 		}
 	}
-	sparks, err := s.GetMonitorSparklines(ctx, []int64{m.ID}, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := sparks[m.ID]; len(got) != 2 || got[0].ResponseTime != 100 || got[1].ResponseTime != 200 {
-		t.Errorf("sparkline must retain insertion order: %+v", got)
-	}
 	points, err := s.GetResponseTimeSeries(ctx, m.ID, at, at.Add(time.Second), 10)
 	if err != nil {
 		t.Fatal(err)

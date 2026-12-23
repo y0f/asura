@@ -180,7 +180,7 @@ func TestReferencePage(t *testing.T) {
 }
 
 func TestAssetsAreEmbedded(t *testing.T) {
-	for _, name := range []string{"site.css", "api.css", "api.js", "favicon.svg", "dither.png", "fonts/asura-sans.woff2", "fonts/jetbrains-mono.woff2"} {
+	for _, name := range []string{"site.css", "api.css", "api.js", "site.js", "favicon.svg", "wordmark.svg", "wordmark-dark.svg", "fonts/geist.woff2", "fonts/geist-mono.woff2"} {
 		recorder := httptest.NewRecorder()
 		Assets().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/"+name, nil))
 		if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {

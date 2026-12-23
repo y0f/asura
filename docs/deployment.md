@@ -1,6 +1,5 @@
 ---
 title: "Deployment"
-nav_title: "Deployment"
 description: "Deploy Asura with Docker or systemd. Configure HTTPS, reverse proxies, trusted headers, subpaths and persistent storage."
 permalink: "/deployment.html"
 ---
@@ -9,19 +8,9 @@ permalink: "/deployment.html"
 
 To reach an [installed Asura](getting-started.html) from elsewhere, keep it on its private address and put an HTTPS reverse proxy in front.
 
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
-
 ## Configure the public address {#configure-the-public-address}
 
-Add this to `config.yaml`, then restart Asura:
+Add this to `config.yaml`, then [restart Asura](#restart):
 
 ```yaml
 server:
@@ -40,9 +29,14 @@ server:
   external_url: "https://example.com/asura"
 ```
 
-`trusted_proxies` holds the addresses your proxy connects from. Asura believes the client address and HTTPS headers of these only, so never list more than your own proxies.
+`trusted_proxies` holds the addresses your proxy connects from. Asura believes the client address and HTTPS headers from these addresses, so list only your own proxies.
+{: .warning}
 
-In Docker, keep the `listen` address and database path of the example. A proxy on the host arrives from the address of the Docker network's gateway, not `127.0.0.1`, so list that one. With a `base_path`, add it to the health check URL in `docker-compose.yml` too.
+### In Docker {#docker}
+
+Keep the `listen` address and database path of the example. A proxy on the host connects from the gateway address of the Docker network, not from `127.0.0.1`, so list the gateway. With a `base_path`, add it to the health check URL in `docker-compose.yml` too.
+
+### Restart {#restart}
 
 ```sh
 sudo systemctl restart asura    # Linux service
@@ -79,7 +73,7 @@ sudo ln -s /etc/nginx/sites-available/asura /etc/nginx/sites-enabled/asura
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Keep the proxy headers, and do not add a path to `proxy_pass`: Asura expects the full path. Live updates need response buffering off, which Asura asks for with `X-Accel-Buffering: no`. Do not make nginx ignore that header.
+Keep the proxy headers and do not add a path to `proxy_pass`: Asura expects the full path. Live updates need response buffering off, which Asura asks for with `X-Accel-Buffering: no`. Do not configure nginx to ignore that header.
 
 ## Use your own interface {#api-only}
 
@@ -124,7 +118,7 @@ Include your base path if you have one. Then sign in and make a change.
 
 To install a new version, follow [Upgrade](upgrade.html).
 
-Keep the SQLite file on a local disk, not a network share. The systemd service can only write below `/var/lib/asura`; to move the database, change the unit too.
+Keep the SQLite file on a local disk, not on a network share. The systemd service can only write below `/var/lib/asura`; to move the database, change the unit too.
 
 ## PostgreSQL {#optional-postgresql-build}
 
@@ -139,6 +133,6 @@ make build-postgres
 2. Set the [driver and connection string](configuration.html#database-backend).
 3. Connect directly, not through a transaction-pooling proxy.
 
-Run one Asura per database: a second one refuses to start. Asura opens up to `max_read_conns + 2` connections, and stops if it loses the one it writes with, so let your service manager restart it.
+Run one Asura for each database: a second one refuses to start. Asura opens up to `max_read_conns + 2` connections, and stops if it loses the one it writes with, so let your service manager restart it.
 
 Changing the driver does not move your data. An [export and import](backup.html#json-configuration-export) moves the configuration, but not history, sessions or subscribers.

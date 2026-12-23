@@ -149,13 +149,19 @@ func (s *failingMonitorDetail) GetMonitorTags(ctx context.Context, id int64, a .
 }
 func (s *failingMonitorDetail) GetDailyUptime(ctx context.Context, id int64, from, to time.Time, a ...storage.MonitorAccess) ([]*storage.DailyUptime, error) {
 	s.dailyCalls++
-	if s.stage == "daily" || (s.stage == "heatmap" && s.dailyCalls == 3) {
+	if s.stage == "daily" || (s.stage == "year" && s.dailyCalls == 3) {
 		return nil, errors.New("uptime failure")
 	}
 	return s.Store.GetDailyUptime(ctx, id, from, to, a...)
 }
+func (s *failingMonitorDetail) ListIncidentsFiltered(ctx context.Context, f storage.IncidentListFilter, p storage.Pagination) (*storage.PaginatedResult, error) {
+	if s.stage == "incidents" {
+		return nil, errors.New("incidents failure")
+	}
+	return s.Store.ListIncidentsFiltered(ctx, f, p)
+}
 func TestMonitorDetailReportsReadFailures(t *testing.T) {
-	for _, stage := range []string{"checks", "changes", "metrics", "latest", "tags", "daily", "heatmap", "sla"} {
+	for _, stage := range []string{"incidents", "checks", "changes", "metrics", "latest", "tags", "daily", "year", "sla"} {
 		t.Run(stage, func(t *testing.T) {
 			h, store := storeHandler(t)
 			m := &storage.Monitor{Name: "monitor", Type: "http", Target: "https://example.test", Enabled: true, Interval: 60, Timeout: 10}

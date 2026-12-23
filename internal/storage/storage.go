@@ -40,7 +40,7 @@ type Store interface {
 	GetLatestCheckResult(ctx context.Context, monitorID int64, access ...MonitorAccess) (*CheckResult, error)
 	GetCheckBody(ctx context.Context, monitorID int64, hash string) (string, error)
 	GetLatestCheckSummary(ctx context.Context, monitorID int64, access ...MonitorAccess) (*CheckResult, error)
-	GetMonitorSparklines(ctx context.Context, monitorIDs []int64, n int, access ...MonitorAccess) (map[int64][]*SparklinePoint, error)
+	GetMonitorHours(ctx context.Context, monitorIDs []int64, from, to time.Time, access ...MonitorAccess) (map[int64][]*MonitorHour, error)
 
 	// Incidents
 	TransitionIncident(ctx context.Context, id int64, change IncidentTransition, access ...MonitorAccess) (*Incident, error)

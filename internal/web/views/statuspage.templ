@@ -1,11 +1,18 @@
 package views
 
+import (
+	"fmt"
+	"time"
+
+	"github.com/y0f/asura/v4/internal/storage"
+)
+
 templ publicHead(basePath, title string) {
 	<meta charset="UTF-8"/>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 	<script>(function(){try{var d=window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}})();</script>
 	<title>{ title }</title>
-	<link rel="preload" href={ basePath + "/static/fonts/asura-sans.woff2" } as="font" type="font/woff2" crossorigin/>
+	<link rel="preload" href={ basePath + "/static/fonts/geist.woff2" } as="font" type="font/woff2" crossorigin/>
 	<link rel="stylesheet" href={ Asset(basePath, "tailwind.css") }/>
 	{ children... }
 }
@@ -18,7 +25,7 @@ templ PublicStatusPage(p PublicStatusPageParams) {
 				if p.Config != nil && p.Config.FaviconURL != "" {
 					<link rel="icon" href={ p.Config.FaviconURL }/>
 				} else {
-					<link rel="icon" href={ p.BasePath + "/static/favicon.ico" }/>
+					@favicons(p.BasePath)
 				}
 				if p.Config != nil {
 					<link rel="alternate" type="application/rss+xml" title={ p.Title + " RSS" } href={ p.BasePath + "/" + p.Config.Slug + "/rss" }/>
@@ -30,7 +37,7 @@ templ PublicStatusPage(p PublicStatusPageParams) {
 				}
 			}
 		</head>
-		<body class="backdrop">
+		<body>
 			<main class="status-container">
 				<header class="status-header">
 					<div class="min-w-0">
@@ -47,7 +54,9 @@ templ PublicStatusPage(p PublicStatusPageParams) {
 					}
 				</header>
 				if p.Config != nil && p.Config.CustomHeaderHTML != "" {
-					@templ.Raw(p.Config.CustomHeaderHTML)
+					<div class="prose">
+						@templ.Raw(p.Config.CustomHeaderHTML)
+					</div>
 				}
 				if p.Message != "" {
 					<div role="status" class="notice">{ p.Message }</div>
@@ -56,7 +65,9 @@ templ PublicStatusPage(p PublicStatusPageParams) {
 				<section aria-labelledby="services-title">
 					<div class="status-section-heading">
 						<h2 id="services-title">Services</h2>
-						<p>Availability over the last 90 days</p>
+						if p.measured() {
+							<p>{ fmt.Sprintf("Uptime over 7, 30 and %d days", publicDays) }</p>
+						}
 					</div>
 					if p.HasGroups {
 						for _, g := range p.Groups {
@@ -64,49 +75,20 @@ templ PublicStatusPage(p PublicStatusPageParams) {
 								if g.Name != "" {
 									<h3>{ g.Name }</h3>
 								}
-								<div class="panel">
-									for _, mwu := range g.Monitors {
-										@statusMonitorRow(mwu)
-									}
-								</div>
+								@statusServices(g.Monitors, p.Now)
 							</section>
 						}
 					} else if len(p.Monitors) > 0 {
-						<div class="panel">
-							for _, mwu := range p.Monitors {
-								@statusMonitorRow(mwu)
-							}
-						</div>
+						@statusServices(p.Monitors, p.Now)
 					} else {
 						<div class="status-empty">No services have been published on this page.</div>
 					}
 				</section>
 				if p.Config != nil && p.Config.ShowIncidents && p.HasIncidents {
-					<section class="status-incidents" aria-labelledby="incidents-title">
-						<div class="status-section-heading">
-							<h2 id="incidents-title">Recent incidents</h2>
-							<p>All times UTC</p>
-						</div>
-						<div class="panel">
-							for _, inc := range p.Incidents {
-								<article class="status-incident">
-									<div class="status-incident-heading">
-										<h3>{ inc.MonitorName }</h3>
-										<span class="status-state" data-tone={ StatusTone(inc.Status) }>
-											@toneSymbol(StatusTone(inc.Status))
-											<span>{ publicIncidentStatus(inc.Status) }</span>
-										</span>
-									</div>
-									<div class="status-incident-meta">
-										@Timestamp(inc.StartedAt, "minute")
-										if inc.ResolvedAt != nil {
-											<span>Resolved after { IncidentDuration(inc.StartedAt, inc.ResolvedAt) }</span>
-										}
-									</div>
-								</article>
-							}
-						</div>
-					</section>
+					@statusIncidents(p.Incidents)
+				}
+				if p.measured() {
+					@statusHistory(p.problemDays())
 				}
 				if p.SubscriptionsEnabled {
 					@statusSubscribeWidget(p)
@@ -115,7 +97,7 @@ templ PublicStatusPage(p PublicStatusPageParams) {
 					if p.Config != nil {
 						<a href={ templ.SafeURL(p.BasePath + "/" + p.Config.Slug + "/rss") }>RSS feed</a>
 					}
-					<a href="https://github.com/y0f/asura" target="_blank" rel="noopener">Powered by @Wordmark()</a>
+					<a href="https://github.com/y0f/asura" target="_blank" rel="noopener">Powered by @WordmarkSmall()</a>
 				</footer>
 			</main>
 			if p.Config != nil && p.Config.AnalyticsScript != "" {
@@ -134,7 +116,7 @@ templ statusSubscribeWidget(p PublicStatusPageParams) {
 					<h2 id="subscribe-title">Get updates</h2>
 					<p class="card-intro">Be notified when an incident is opened or resolved.</p>
 				</div>
-				<button type="button" @click="open = !open" :aria-expanded="open" class="btn-secondary">Subscribe</button>
+				<button type="button" x-show="!open" @click="show()" class="btn-secondary">Subscribe</button>
 			</div>
 			<form x-show="open" x-cloak method="POST" action={ templ.SafeURL(p.BasePath + "/" + p.Config.Slug + "/subscribe") } class="fields">
 				<div class="segmented" role="group" aria-label="Delivery method">
@@ -161,18 +143,24 @@ templ statusSubscribeWidget(p PublicStatusPageParams) {
 	</section>
 }
 
+templ publicHeading(title, intro string) {
+	<div>
+		<h1>{ title }</h1>
+		<p class="card-intro">{ intro }</p>
+	</div>
+}
+
 templ SubscriberPage(p SubscriberPageParams) {
 	<!DOCTYPE html>
 	<html lang="en" data-theme="dark">
 		<head>
 			@publicHead(p.BasePath, p.Heading) {
-				<link rel="icon" href={ p.BasePath + "/static/favicon.ico" }/>
+				@favicons(p.BasePath)
 			}
 		</head>
-		<body class="backdrop auth-page">
+		<body class="auth-page">
 			<main class="card">
-				<h1>{ p.Heading }</h1>
-				<p class="card-intro">{ p.Message }</p>
+				@publicHeading(p.Heading, p.Message)
 				if p.Action != "" {
 					<form method="POST" class="fields">
 						<button type="submit" class="btn-primary">{ p.Action }</button>
@@ -188,13 +176,12 @@ templ StatusPageAuthPage(p StatusPageAuthParams) {
 	<html lang="en" data-theme="dark">
 		<head>
 			@publicHead(p.BasePath, p.Title) {
-				<link rel="icon" href={ p.BasePath + "/static/favicon.ico" }/>
+				@favicons(p.BasePath)
 			}
 		</head>
-		<body class="backdrop auth-page">
+		<body class="auth-page">
 			<main class="card">
-				<h1>{ p.Title }</h1>
-				<p class="card-intro">This status page is password protected.</p>
+				@publicHeading(p.Title, "Enter the password to open it.")
 				<form method="POST" action={ templ.SafeURL(p.BasePath + "/" + p.Slug + "/auth") } class="fields">
 					<div class="field">
 						<label class="form-label" for="sp-password">Password</label>
@@ -214,11 +201,13 @@ templ StatusPageAuthPage(p StatusPageAuthParams) {
 templ toneSymbol(tone string) {
 	switch tone {
 		case "ok":
-			@Icon("circle-check")
+			@Icon("check")
 		case "warn":
-			@Icon("triangle-exclamation-point")
+			@Icon("triangle")
 		case "crit", "major":
-			@Icon("octagon-x")
+			@Icon("x")
+		case "muted":
+			@Icon("minus")
 		default:
 			@Icon("clock")
 	}
@@ -235,28 +224,141 @@ templ statusOverallBanner(p PublicStatusPageParams) {
 	</div>
 }
 
-templ statusMonitorRow(mwu MonitorWithUptime) {
-	{{ label, tone := publicStatus(mwu.Monitor.Status) }}
-	<div class="status-service">
-		<div class="status-service-heading">
-			<span class="status-service-name">{ mwu.Monitor.Name }</span>
+templ statusServices(monitors []MonitorWithUptime, now time.Time) {
+	<div class="panel">
+		<table class="data-table table-stacked">
+			<thead>
+				<tr>
+					<th scope="col">Service</th>
+					<th scope="col" class="w-36">Status</th>
+					<th scope="col" class="w-24 text-right">7 days</th>
+					<th scope="col" class="w-24 text-right">30 days</th>
+					<th scope="col" class="w-24 text-right">90 days</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, m := range monitors {
+					@statusMonitorRow(m, now)
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ statusMonitorRow(m MonitorWithUptime, now time.Time) {
+	{{ label, tone := publicStatus(m.Monitor.Status) }}
+	<tr class="status-service">
+		<th scope="row">
+			<span class="status-service-name">{ m.Monitor.Name }</span>
+			if first := m.firstDay(now); first != "" {
+				<div class="row-detail">Data since { first }</div>
+			}
+		</th>
+		<td>
 			<span class="status-state" data-tone={ tone }>
 				@toneSymbol(tone)
 				<span>{ label }</span>
 			</span>
-		</div>
-		if mwu.Monitor.HasSampledMetrics() {
-			<div class="status-history" x-data="uptimeHistory" @mouseover="inspect($event)" @mouseleave="label = ''">
-				<div aria-hidden="true">
-					@templ.Raw(UptimeBarsSVG(mwu.DailyBars))
-				</div>
-				<p class="sr-only">{ uptimeSummary(mwu) }</p>
-				<div x-ref="tooltip" x-show="label" x-cloak class="chart-tip fixed" :style="`top: ${top}px; left: ${left}px`" x-text="label"></div>
-				<div class="status-history-labels"><span>90 days ago</span><span><span class="num">{ mwu.UptimeLabel }</span> uptime</span><span>Today</span></div>
-				@DailyUptimeData(mwu.Monitor.Name+": daily uptime", mwu.DailyBars)
-			</div>
+		</td>
+		if m.Monitor.HasSampledMetrics() {
+			for _, days := range []int{7, 30, publicDays} {
+				<td class="num text-right" data-label={ fmt.Sprintf("%d days", days) }>
+					if uptime := SumUptime(m.daysSince(now, days)); uptime.Checks > 0 {
+						{ uptime.percent() }
+					} else {
+						@noCheckData()
+					}
+				</td>
+			}
 		} else {
-			<p class="status-reported">Reported status</p>
+			<td colspan="3" class="text-right text-muted">Reported status</td>
 		}
+	</tr>
+}
+
+templ statusIncidents(incidents []*storage.Incident) {
+	<section class="status-incidents" aria-labelledby="incidents-title">
+		<div class="status-section-heading">
+			<h2 id="incidents-title">Recent incidents</h2>
+			<p>All times UTC</p>
+		</div>
+		<div class="panel">
+			<table class="data-table table-stacked">
+				<thead>
+					<tr>
+						<th scope="col">Service</th>
+						<th scope="col" class="w-36">Status</th>
+						<th scope="col" class="w-48">Started</th>
+						<th scope="col" class="w-24 text-right">Duration</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, inc := range incidents {
+						<tr class="status-incident">
+							<th scope="row"><span class="status-service-name">{ inc.MonitorName }</span></th>
+							<td>
+								<span class={ "status-state", StatusColor(inc.Status) }>
+									@StatusIcon(inc.Status)
+									<span>{ publicIncidentStatus(inc.Status) }</span>
+								</span>
+							</td>
+							<td data-label="Started">@Timestamp(inc.StartedAt, "minute")</td>
+							<td class="num text-right" data-label="Duration">{ IncidentDuration(inc.StartedAt, inc.ResolvedAt) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
+}
+
+// recentProblemDays are shown at once, and the earlier ones on request.
+const recentProblemDays = 7
+
+templ statusHistory(days []problemDay) {
+	{{ recent := min(len(days), recentProblemDays) }}
+	<section class="status-history" aria-labelledby="history-title">
+		<div class="status-section-heading">
+			<h2 id="history-title">Uptime history</h2>
+			<p>{ fmt.Sprintf("Days below 100%% in the last %d days", publicDays) }</p>
+		</div>
+		if len(days) == 0 {
+			<div class="status-empty">No service was below 100% on any day.</div>
+		} else {
+			@statusProblemDays(days[:recent])
+		}
+		if earlier := days[recent:]; len(earlier) > 0 {
+			<details class="daily-uptime">
+				<summary>{ Count(int64(len(earlier)), "earlier day", "earlier days") }</summary>
+				@statusProblemDays(earlier)
+			</details>
+		}
+	</section>
+}
+
+templ statusProblemDays(days []problemDay) {
+	<div class="panel">
+		<table class="data-table">
+			<thead>
+				<tr>
+					<th scope="col" class="w-36">Day</th>
+					<th scope="col">Uptime of affected services</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, day := range days {
+					<tr>
+						<th scope="row" class="whitespace-nowrap"><time datetime={ day.Date }>{ publicDay(day.Date) }</time></th>
+						<td>
+							<ul class="status-affected">
+								for _, service := range day.Services {
+									<li>{ service.Name } <span class="num text-white">{ service.Uptime }</span></li>
+								}
+							</ul>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
 	</div>
 }

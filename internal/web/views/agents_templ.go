@@ -206,17 +206,17 @@ func AgentListPage(p AgentListParams) templ.Component {
 							return templ_7745c5c3_Err
 						}
 						if agentOnline(a) {
-							templ_7745c5c3_Err = StateDot("Online", "ok").Render(ctx, templ_7745c5c3_Buffer)
+							templ_7745c5c3_Err = State("Online", "ok").Render(ctx, templ_7745c5c3_Buffer)
 							if templ_7745c5c3_Err != nil {
 								return templ_7745c5c3_Err
 							}
 						} else if a.LastHeartbeat != nil {
-							templ_7745c5c3_Err = StateDot("Offline", "crit").Render(ctx, templ_7745c5c3_Buffer)
+							templ_7745c5c3_Err = State("Offline", "crit").Render(ctx, templ_7745c5c3_Buffer)
 							if templ_7745c5c3_Err != nil {
 								return templ_7745c5c3_Err
 							}
 						} else {
-							templ_7745c5c3_Err = StateDot("Never connected", "muted").Render(ctx, templ_7745c5c3_Buffer)
+							templ_7745c5c3_Err = State("Never connected", "muted").Render(ctx, templ_7745c5c3_Buffer)
 							if templ_7745c5c3_Err != nil {
 								return templ_7745c5c3_Err
 							}

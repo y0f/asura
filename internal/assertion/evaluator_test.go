@@ -310,3 +310,34 @@ func TestTruncateKeepsCharactersWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestResponseLimit(t *testing.T) {
+	limit := func(operator, value string) Assertion {
+		return Assertion{Type: "response_time", Operator: operator, Value: value}
+	}
+	status := Assertion{Type: "status_code", Operator: "eq", Value: "200"}
+	for _, tc := range []struct {
+		name string
+		raw  json.RawMessage
+		want int64
+	}{
+		{"none", nil, 0},
+		{"other conditions", cs("and", group("and", status)), 0},
+		{"beside another condition", cs("and", group("and", status, limit("lt", "1500"))), 1500},
+		{"the lowest of several", cs("", group("", limit("lte", "5000")), group("", limit("lt", "1500"))), 1500},
+		{"a minimum", cs("and", group("and", limit("gt", "10"))), 0},
+		{"a single alternative", cs("or", group("or", limit("lt", "900"))), 900},
+		{"an alternative in its group", cs("and", group("or", status, limit("lt", "900"))), 0},
+		{"an alternative group", cs("or", group("and", status), group("and", limit("lt", "900"))), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			set, err := Parse(tc.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := set.ResponseLimit(); got != tc.want {
+				t.Errorf("limit = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}

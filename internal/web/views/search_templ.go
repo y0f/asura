@@ -43,7 +43,7 @@ func CommandPalette(p LayoutParams) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div x-data=\"commandPalette\" @keydown.window=\"hotkey($event)\" @cmdk-open.window=\"show()\"><dialog x-cloak x-dialog=\"open\" class=\"modal-dialog palette max-w-xl\" aria-label=\"Search\"><div class=\"glass-popover modal-panel\"><div class=\"palette-input\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div x-data=\"commandPalette\" @keydown.window=\"hotkey($event)\" @cmdk-open.window=\"show()\"><dialog x-cloak x-dialog=\"open\" class=\"modal-dialog palette max-w-xl\" aria-label=\"Search\"><div class=\"popover modal-panel\"><div class=\"palette-input\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

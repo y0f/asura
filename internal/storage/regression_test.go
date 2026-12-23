@@ -181,36 +181,6 @@ func TestUptimeUsesRollups(t *testing.T) {
 	}
 }
 
-func TestGetMonitorSparklinesNewestN(t *testing.T) {
-	s := testStore(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	a := newTestMonitor(t, s, "a")
-	b := newTestMonitor(t, s, "b")
-	var times []time.Time
-	for i := 0; i < 30; i++ {
-		times = append(times, now.Add(-time.Duration(i)*time.Minute)) // i=0 newest
-	}
-	seedChecks(t, s, a.ID, times, func(int) string { return "up" })
-	got, err := s.GetMonitorSparklines(ctx, []int64{a.ID, b.ID}, 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pts := got[a.ID]
-	if len(pts) != 20 {
-		t.Fatalf("expected 20 points, got %d", len(pts))
-	}
-	// The newest 20 rows have response_time 100..119 (newest first), so oldest-first is 119..100.
-	for k, p := range pts {
-		if want := int64(119 - k); p.ResponseTime != want {
-			t.Fatalf("point %d: response_time %d, want %d (oldest first)", k, p.ResponseTime, want)
-		}
-	}
-	if _, ok := got[b.ID]; ok {
-		t.Fatal("monitor without checks should have no entry")
-	}
-}
-
 func BenchmarkUptime90d(b *testing.B) {
 	s := benchStore(b)
 	m := newTestMonitor(b, s, "u")
@@ -237,9 +207,9 @@ func BenchmarkUptime90d(b *testing.B) {
 	}
 }
 
-func BenchmarkGetMonitorSparklines(b *testing.B) {
+func BenchmarkGetMonitorHours(b *testing.B) {
 	s := benchStore(b)
-	const monitors, rows = 10, 20000
+	const monitors, rows = 25, 20000
 	now := time.Now().UTC()
 	var ids []int64
 	for mi := 0; mi < monitors; mi++ {
@@ -254,7 +224,7 @@ func BenchmarkGetMonitorSparklines(b *testing.B) {
 	ctx := context.Background()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.GetMonitorSparklines(ctx, ids, 20); err != nil {
+		if _, err := s.GetMonitorHours(ctx, ids, now.Add(-24*time.Hour), now); err != nil {
 			b.Fatal(err)
 		}
 	}

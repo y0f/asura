@@ -50,20 +50,11 @@ func humanize(s string) string {
 	return capitalize(strings.ReplaceAll(s, "_", " "))
 }
 
-// auditBadgeVariant maps an audit action to a shared .badge-* variant by semantic
-// group (create/positive, destroy, mutate, auth-success, auth-failure, neutral) so
-// every action - including high-frequency ones like login_success/logout - gets an
-// intentional color instead of falling through to an un-themed default.
+// auditBadgeVariant marks what an auditor looks for: deletions and failed sign-ins.
 func auditBadgeVariant(action string) string {
 	switch action {
-	case "create", "clone", "resume", "resolve", "import", "login_success", "login_success_totp":
-		return "badge-blue"
 	case "delete", "login_failed", "login_totp_failed", "login_totp_replay", "login_rate_limited", "login_totp_rate_limited":
 		return "badge-red"
-	case "update", "export":
-		return "badge-blue"
-	case "pause", "acknowledge":
-		return "badge-yellow"
 	default:
 		return ""
 	}
@@ -134,8 +125,6 @@ templ AuditLogPage(p AuditLogParams) {
 								<td class="text-muted">
 									if e.Detail != "" {
 										<span class="block truncate max-w-80" title={ e.Detail }>{ e.Detail }</span>
-									} else {
-										—
 									}
 								</td>
 							</tr>
@@ -143,7 +132,7 @@ templ AuditLogPage(p AuditLogParams) {
 					</tbody>
 				</table>
 				if p.Result != nil && p.Result.TotalPages > 1 {
-					@Pager(p.Result.Page, p.Result.TotalPages, fmt.Sprintf("Page %d of %d", p.Result.Page, p.Result.TotalPages), p.href(p.TimeRange, p.Filter.Action, p.Filter.Entity, p.Result.Page-1), p.href(p.TimeRange, p.Filter.Action, p.Filter.Entity, p.Result.Page+1))
+					@Pager(p.Result.Page, p.Result.TotalPages, pageOf(p.Result), p.href(p.TimeRange, p.Filter.Action, p.Filter.Entity, p.Result.Page-1), p.href(p.TimeRange, p.Filter.Action, p.Filter.Entity, p.Result.Page+1))
 				}
 			</div>
 		} else {

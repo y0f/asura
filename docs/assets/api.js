@@ -2,8 +2,6 @@
   "use strict";
 
   const root = document.querySelector(".api");
-  if (!root) return;
-  document.documentElement.classList.add("js");
 
   const live = root.hasAttribute("data-live");
   const placeholder = "https://asura.example.com";
@@ -15,17 +13,10 @@
     for (const node of document.querySelectorAll("[data-origin]")) node.textContent = origin;
   }
 
-  const narrow = matchMedia("(max-width: 860px)");
-  const groups = root.querySelector(".api-nav-groups");
-  const fitNavigation = () => { groups.open = !narrow.matches; };
-  narrow.addEventListener("change", fitNavigation);
-  fitNavigation();
-
   const filter = document.getElementById("api-filter");
   filter.addEventListener("input", () => {
     const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
     let matches = 0;
-    if (words.length) groups.open = true;
     for (const group of root.querySelectorAll("[data-group]")) {
       let visible = 0;
       for (const entry of group.querySelectorAll("[data-entry]")) {
@@ -38,36 +29,7 @@
     root.querySelector(".api-nav-empty").hidden = matches > 0;
   });
 
-  const links = new Map();
-  for (const link of root.querySelectorAll(".api-nav a")) links.set(link.hash.slice(1), link);
-  let current;
-  const observer = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      current?.removeAttribute("aria-current");
-      current = links.get(entry.target.id);
-      current.setAttribute("aria-current", "location");
-      if (!narrow.matches) current.scrollIntoView({ block: "nearest" });
-    }
-  }, { rootMargin: "-15% 0px -80%" });
-  for (const id of links.keys()) {
-    const section = document.getElementById(id);
-    if (section && !section.classList.contains("api-group")) observer.observe(section);
-  }
-
-  root.addEventListener("click", async (event) => {
-    const copy = event.target.closest(".copy");
-    if (copy) {
-      let label = "Copied";
-      try {
-        await navigator.clipboard.writeText(copy.closest("figure").querySelector("code").textContent);
-      } catch {
-        label = "Copy failed";
-      }
-      copy.textContent = label;
-      setTimeout(() => { copy.textContent = "Copy"; }, 1500);
-      return;
-    }
+  root.addEventListener("click", (event) => {
     const attempt = event.target.closest(".try");
     if (attempt) openTester(attempt.dataset.operation);
   });
@@ -172,7 +134,7 @@
     tester.querySelector("h2").textContent = operation.summary;
     const method = tester.querySelector(".method");
     method.textContent = operation.method;
-    method.className = `method m-${operation.method.toLowerCase()}`;
+    method.classList.toggle("m-delete", operation.method === "DELETE");
     tester.querySelector(".tester-route code").textContent = operation.path;
     if (send) {
       send.hidden = Boolean(operation.stream);

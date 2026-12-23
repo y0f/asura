@@ -18,7 +18,7 @@ Look here before you write markup:
 
 | File in `internal/web/views` | Components |
 | --- | --- |
-| `components.templ` | `PageHeader`, `StatCard`, `StatusPill`, `SeverityPill`, `StateDot`, `Pager`, `RelTime`, `Timestamp`, `EmptyState`, `ToolbarNewButton`, `EditIconLink`, `DeleteButton` |
+| `components.templ` | `PageHeader`, `StatCard`, `StatusPill`, `SeverityPill`, `State`, `Pager`, `RelTime`, `Timestamp`, `EmptyState`, `ToolbarNewButton`, `EditIconLink`, `DeleteButton` |
 | `dialogs.templ` | `FormModal`, `ConfirmModal`, `Toast` |
 | `forms.templ` | `FormSection`, `FormActions`, `FormError`, `InputField`, `SelectField`, `TextAreaField`, `CodeField`, `SwitchField`, `SecretField`, `PayloadField`, `SecretURLField` |
 | `icons.templ` | `Icon` |
@@ -40,28 +40,36 @@ contrast of 4.5:1.
 
 | Token | Use |
 | --- | --- |
-| `surface`, `surface-50`, `-100`, `-200`, `-300` | The page, cards and inputs, dialogs, hover, strong controls |
+| `surface`, `surface-50`, `-100`, `-200`, `-300` | The page and its tiles, the sidebar, dialogs and menus, selection, strong controls |
 | `white`, `muted-light`, `muted` | Text, from strong to weak |
-| `line`, `line-light`, `control-line` | Borders. `control-line` is for controls |
-| `brand`, `brand-button` | Links, focus and selection; the filled button |
-| `ok`, `warn`, `major`, `crit` | Status: blue, amber, orange, red. Always with a word or shape |
+| `line`, `control-line` | Hairlines; the border of an input |
+| `brand`, `brand-button` | The logo, links, focus and chart lines; the filled button |
+| `ok`, `warn`, `major`, `crit` | Status: grey, amber, orange, red. Always with a word or shape |
 
-Status colours and words come from `StatusTone`, `StatusLabel` and `UptimeTone`, so that pages agree.
+Colour is for problems, and blue is the only accent: what works stays grey. Status colours and words
+come from `StatusTone`, `StatusColor` and `StatusLabel`, so that pages agree.
+
+**Surfaces.** Everything is flat: a tile is a hairline and an 8px radius on the page colour, a control
+has a 6px radius. Only what floats above the page, the class `popover`, has a shadow. No gradients,
+blur or background patterns.
+
+**Uptime.** Show it as a number or in a table, and response time as a line, never as a strip or grid of
+coloured bars. A percentage says nothing about now, so it has no status colour. A month shows its lowest day.
 
 **Space.** The parent sets the space between its children: `page` and `stack` between sections,
 `section` between a heading and its tile, `card` and `fields` inside them, `cluster` in a row of
 controls. Templates use no margin, padding or gap utilities.
 
-**Text.** Use the steps in `tokens.css`, from `text-2xs` to `text-3xl`; body text is `text-sm`.
-Numbers in a column, or that update, get the class `num`. Sizes are in `rem`, so that the size
-preference works.
-
-**Glass.** Only the sidebar, the top bar and popovers blur what is behind them. A blur on every tile
-makes long pages slow.
+**Text.** Geist, in the steps of `tokens.css`, from `text-xs` to `text-2xl`; body text is `text-sm`.
+Numbers in a column, or that update, get the class `num`. Targets, paths, addresses and code are in
+Geist Mono, with `font-mono`. Sizes are in `rem`, so that the size preference works.
 
 **Icons.** [Lucide](https://lucide.dev) icons, under their Lucide names. One icon stands for one
-thing, and none is decoration. The logo, `@Wordmark()`, is pixel art: show it at 53x11 or a whole
-multiple.
+thing, and none is decoration.
+
+**Logo.** `@Wordmark()` is the mark with the name, and `@Mark()` the mark alone. The mark is drawn on a
+32x32 grid: show it at 32px or a whole multiple. At smaller sizes use `@WordmarkSmall()`, which has a solid mark.
+The favicon files in `web/static` and `docs/assets` are copies; keep them the same.
 
 **Time.** Use `Timestamp` or `RelTime`, which show the visitor's time zone.
 
@@ -71,7 +79,7 @@ multiple.
 | --- | --- |
 | `preferences.js` | Theme and size. Loads before the stylesheet, so that the page does not flash |
 | `times.js` | Times in the visitor's zone |
-| `shell.js` | Sidebar and command palette |
+| `shell.js` | Sidebar and command palette. Keeps the focus and opened `details` through live updates |
 | `components.js` | Dialogs, confirmation, toasts and copying |
 | `forms.js` | Save bar, the warning before leaving, form errors and monitor pickers |
 | `monitors.js`, `monitor-chart.js` | Monitor list, form and chart |

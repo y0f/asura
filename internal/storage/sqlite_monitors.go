@@ -206,7 +206,8 @@ func (s *SQLStore) ListMonitors(ctx context.Context, f MonitorListFilter, p Pagi
 	orderBy := nameOrder
 	switch f.Sort {
 	case "status":
-		orderBy = "COALESCE(ms.status, 'pending') ASC, " + nameOrder
+		orderBy = `CASE WHEN m.enabled=0 THEN 4 WHEN ms.status='down' THEN 0 WHEN ms.status='degraded' THEN 1
+			WHEN ms.status='up' THEN 3 ELSE 2 END, ` + nameOrder
 	case "last_check":
 		orderBy = "ms.last_check_at DESC NULLS LAST, " + nameOrder
 	case "response_time":
@@ -582,54 +583,6 @@ func insertCheckResult(ctx context.Context, writer monitorWriteExecutor, r *Chec
 	r.CreatedAt = parseTime(now)
 	r.ObservationKind = ObservationProbe
 	return nil
-}
-
-func (s *SQLStore) GetMonitorSparklines(ctx context.Context, monitorIDs []int64, n int, access ...MonitorAccess) (map[int64][]*SparklinePoint, error) {
-	result := make(map[int64][]*SparklinePoint, len(monitorIDs))
-	if len(monitorIDs) == 0 || n <= 0 {
-		return result, nil
-	}
-
-	// One indexed LIMIT query per monitor reads only the n newest rows. A single
-	// ROW_NUMBER() query over all monitors would number every retained row.
-	clause, args := monitorOwnerAccessSQL("monitor_id", access)
-	stmt, err := s.readDB.PrepareContext(ctx,
-		`SELECT status, response_time FROM check_results
-		 WHERE monitor_id=? AND observation_kind='probe' AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=check_results.monitor_id AND m.type NOT IN ('manual','heartbeat'))`+clause+` ORDER BY created_at DESC, id DESC LIMIT ?`)
-	if err != nil {
-		return nil, err
-	}
-	defer stmt.Close()
-
-	for _, id := range monitorIDs {
-		if _, done := result[id]; done {
-			continue
-		}
-		rows, err := stmt.QueryContext(ctx, append(append([]any{id}, args...), n)...)
-		if err != nil {
-			return nil, err
-		}
-		var points []*SparklinePoint
-		for rows.Next() {
-			var p SparklinePoint
-			if err := rows.Scan(&p.Status, &p.ResponseTime); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			points = append(points, &p)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
-		if len(points) == 0 {
-			continue
-		}
-		slices.Reverse(points) // oldest first
-		result[id] = points
-	}
-	return result, nil
 }
 
 func (s *SQLStore) GetMonitorNotificationChannelIDs(ctx context.Context, monitorID int64, access ...MonitorAccess) ([]int64, error) {

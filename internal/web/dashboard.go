@@ -3,8 +3,10 @@ package web
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/assertion"
 	"github.com/y0f/asura/v4/internal/httputil"
 	"github.com/y0f/asura/v4/internal/incident"
 	"github.com/y0f/asura/v4/internal/redact"
@@ -14,9 +16,8 @@ import (
 )
 
 const (
-	dashboardMonitors  = 10
+	dashboardMonitors  = 25
 	dashboardIncidents = 10
-	sparklinePoints    = 20
 )
 
 func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
@@ -61,8 +62,24 @@ func (h *Handler) dashboard(r *http.Request) (views.DashboardParams, error) {
 	if params.ResponseTimes, err = h.store.GetLatestResponseTimes(ctx, access...); err != nil {
 		return params, err
 	}
-	params.Sparklines, err = h.store.GetMonitorSparklines(ctx, monitorIDs(rows), sparklinePoints, access...)
+	params.ResponseLimits = make(map[int64]int64)
+	for _, m := range rows {
+		if _, diagnostics := httputil.DiagnosticReadAccess(ctx, "monitors.read", m.ID, m.GroupID); diagnostics {
+			params.ResponseLimits[m.ID] = responseLimit(m)
+		}
+	}
+	now := time.Now().UTC()
+	params.Hours, err = h.store.GetMonitorHours(ctx, monitorIDs(rows), now.Add(-24*time.Hour), now, access...)
 	return params, err
+}
+
+// responseLimit is the response time above which a check of m is not up, or 0.
+func responseLimit(m *storage.Monitor) int64 {
+	conditions, err := assertion.Parse(m.Assertions)
+	if err != nil || m.UpsideDown {
+		return 0
+	}
+	return conditions.ResponseLimit()
 }
 
 // openIncidents returns the latest open incidents and how many there are.

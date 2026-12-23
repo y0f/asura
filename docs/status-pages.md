@@ -1,23 +1,12 @@
 ---
 title: "Status pages"
-nav_title: "Status pages"
 description: "Publish service availability with Asura status pages. Configure monitor groups, branding, password protection and subscriber notifications."
 permalink: "/status-pages.html"
 ---
 
 # Status pages {#status-pages}
 
-A status page shows your users which services work, 90 days of uptime and recent incidents. Visitors need no account.
-
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
+A status page shows your users which services work, their uptime over 7, 30 and 90 days, recent incidents and the days with problems. Visitors need no account.
 
 ## Create a page {#creating-a-status-page}
 
@@ -45,6 +34,31 @@ Under **Appearance**:
 | Logo URL, Favicon URL | An `https://` URL, or a path on your Asura server that starts with `/` |
 | Header HTML | Text, links and images, up to 5,000 characters. Scripts and forms are removed |
 | CSS | Up to 10,000 characters. Imports, at-rules and `url()` are removed |
+
+### Custom CSS {#custom-css}
+
+The page follows the visitor's light or dark setting, so give a background a colour for each:
+
+```css
+.status-overall { border-width: 2px; }
+html[data-theme="light"] .status-overall { background: #eff6ff; }
+html[data-theme="dark"] .status-overall { background: #172033; }
+```
+
+These classes name the parts of the page:
+
+| Class | Part |
+| --- | --- |
+| `status-container` | The whole page |
+| `status-header`, `status-logo` | Title, description and logo |
+| `status-overall` | The current state of all services |
+| `status-group` | A group of services |
+| `status-service`, `status-service-name` | The row and the name of a service |
+| `status-state` | The state of a service or incident |
+| `status-incidents`, `status-incident` | The incidents, and one of them |
+| `status-history` | The days with problems |
+| `status-subscribe` | The subscription form |
+| `status-footer` | The links at the bottom |
 
 ## Subscriptions {#subscriptions}
 

@@ -1,6 +1,5 @@
 ---
 title: "Architecture"
-nav_title: "Architecture"
 description: "Explore Asura's Go server, scheduler, probe agents, SQLite storage and embedded web interface. Understand its runtime and data flow."
 permalink: "/architecture.html"
 ---
@@ -8,16 +7,6 @@ permalink: "/architecture.html"
 # Architecture {#architecture}
 
 For contributors, and anyone who wants to know how Asura behaves under load or after a crash.
-
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
 
 ## From check to alert {#pipeline}
 
@@ -65,7 +54,7 @@ The [PostgreSQL build](deployment.html#optional-postgresql-build) has the same s
 | Path | Holds |
 | --- | --- |
 | `cmd/asura`, `cmd/asura-agent` | The server and the agent |
-| `cmd/apidocs`, `cmd/docscheck`, `cmd/notices` | Tools for the documentation and licences |
+| `cmd/apidocs`, `cmd/docscheck`, `cmd/notices`, `cmd/readmeart` | Tools for the documentation, licences and README pictures |
 | `internal/monitor`, `checker`, `assertion`, `incident` | Checking |
 | `internal/notifier`, `escalation`, `sla` | Alerting and reports |
 | `internal/storage` | SQL, schemas and migrations |

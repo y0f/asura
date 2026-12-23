@@ -1,24 +1,18 @@
 <!doctype html>
-<html lang="{{ site.lang | default: 'en' }}">
+<html lang="{{ site.lang }}">
   <head>
 {% include head.html %}
-    {% if page.url == '/' or page.url == '/index.html' %}<script src="{{ '/assets/bookmarks.js' | relative_url }}" defer></script>{% endif %}
   </head>
-  <body class="dither">
+  <body>
 {% include header.html %}
     <div class="site">
-      <nav class="site-nav" aria-label="Documentation pages">
-        <details>
-          <summary>Documentation</summary>
-          <ul>
-            {% for item in site.data.navigation %}
-            <li><a href="{{ item.url | relative_url }}"{% if page.url == item.url %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
-            {% endfor %}
-          </ul>
-        </details>
-      </nav>
-      <main id="content" class="prose" tabindex="-1">
+{% include menu.html %}
+      <main id="content" tabindex="-1">
+{% include toc.html %}
+        <article class="prose">
 {{ content }}
+        </article>
+{% include pager.html %}
       </main>
     </div>
 {% include footer.html %}

@@ -1,23 +1,12 @@
 ---
 title: "API guide"
-nav_title: "API guide"
 description: "How the Asura API treats saved credentials, private diagnostics, proxies, status badges, live events, metrics, remote agents and configuration transfer."
 permalink: "/api-guide.html"
 ---
 
 # API guide {#api-guide}
 
-The [API reference](api.html) lists every endpoint. This guide explains what they have in common.
-
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
+The [API reference](api.html) lists every endpoint. This guide covers what they have in common, and how to connect agents, Prometheus and other tools.
 
 ## First request {#permissions}
 
@@ -90,7 +79,8 @@ Sending hidden assertions back empty keeps them. To remove them, send `"clear_se
 
 When a proxy is off or unreachable the check fails; Asura never connects without it. Agents do not use proxies, so a monitor with one is checked by the server only.
 
-**A proxy can reach private addresses even when `allow_private_targets` is off.** Asura refuses names that it resolves to a private address, but the proxy looks them up itself. Restrict the proxy to prevent that.
+A proxy can reach private addresses even when `allow_private_targets` is off. Asura refuses names that it resolves to a private address, but the proxy looks them up itself. Restrict the proxy to prevent that.
+{: .warning}
 
 ## Badges {#status-badges}
 
@@ -157,7 +147,10 @@ Fetch jobs and post results with the token in `X-Agent-Token`; the [reference](a
 
 ## On-call rotations {#on-call-rotations}
 
-**A rotation does not route alerts.** It only tells your own tools who is on call, at `/api/v1/on-call/current`. Turns last 24 hours or seven days.
+A rotation tells your own tools who is on call, at `/api/v1/on-call/current`. Turns last 24 hours or seven days.
+
+A rotation does not route alerts.
+{: .note}
 
 ## Export and import {#export-import}
 

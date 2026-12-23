@@ -258,14 +258,22 @@
         const active = document.activeElement;
         return {
             id: region.id,
+            y: window.scrollY,
             focus: region !== active && region.contains(active) ? place(region, active) : null,
-            open: [...region.querySelectorAll('details[open]')].map(details => place(region, details)),
+            open: [...region.querySelectorAll('details[open]')].map(details => ({ ...place(region, details), scrollTop: details.lastElementChild.scrollTop })),
         };
     }
 
-    function restore(region, { focus, open }) {
+    function restore(region, { y, focus, open }) {
         const find = ({ tag, key, index }) => matches(region, tag, key)[index];
-        for (const details of open.map(find)) if (details) details.open = true;
+        for (const saved of open) {
+            const details = find(saved);
+            if (!details) continue;
+            details.open = true;
+            details.lastElementChild.scrollTop = saved.scrollTop;
+        }
+        // The page was shorter while they were closed, which can move it.
+        if (open.length) window.scrollTo({ top: y, behavior: 'instant' });
         if (focus && document.activeElement === document.body) find(focus)?.focus({ preventScroll: true });
     }
 
@@ -296,8 +304,8 @@
         }
     });
 
-    document.addEventListener('htmx:afterSettle', event => {
-        syncShell();
+    document.addEventListener('htmx:afterSettle', syncShell);
+    document.addEventListener('htmx:afterSwap', event => {
         if (event.target.id !== replaced?.id) return;
         restore(event.target, replaced);
         replaced = null;

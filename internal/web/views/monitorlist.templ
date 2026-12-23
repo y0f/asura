@@ -156,11 +156,11 @@ templ monitorTable(p MonitorListParams, monitors []*storage.Monitor) {
 							for _, tag := range p.TagMap[m.ID] {
 								<span class="badge hidden sm:inline-flex" title={ tagTooltip(tag) }>
 									@tagDot(tag.Color)
-									{ tag.Name }
+									<span class="truncate">{ tag.Name }</span>
 								</span>
 							}
 						</div>
-						<div class="row-detail num">{ monitorTargetLabel(m) }</div>
+						<div class="row-detail font-mono">{ monitorTargetLabel(m) }</div>
 						<div class="sm:hidden">@StatusPill(m.Status)</div>
 					</td>
 					<td class="hidden whitespace-nowrap lg:table-cell">{ TypeLabel(m.Type) }</td>
@@ -172,6 +172,6 @@ templ monitorTable(p MonitorListParams, monitors []*storage.Monitor) {
 		</tbody>
 	</table>
 	if p.Result.TotalPages > 1 {
-		@Pager(p.Result.Page, p.Result.TotalPages, fmt.Sprintf("Page %d of %d · %d monitors", p.Result.Page, p.Result.TotalPages, p.Result.Total), p.pageHref(p.Result.Page-1), p.pageHref(p.Result.Page+1))
+		@Pager(p.Result.Page, p.Result.TotalPages, pageOf(p.Result)+" · "+Count(p.Result.Total, "monitor", "monitors"), p.pageHref(p.Result.Page-1), p.pageHref(p.Result.Page+1))
 	}
 }

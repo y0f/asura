@@ -50,8 +50,8 @@ templ RequestLogListPage(p RequestLogParams) {
 		@PageHeader(PageHeaderParams{Title: "Request logs", Subtitle: "HTTP requests served by Asura: the UI, API, badges and status pages."})
 		if p.Stats != nil {
 			<div class="summary-strip">
-				@StatCard("Requests", fmt.Sprint(p.Stats.TotalRequests), "")
-				@StatCard("Unique visitors", fmt.Sprint(p.Stats.UniqueVisitors), "")
+				@StatCard("Requests", formatInt(p.Stats.TotalRequests), "")
+				@StatCard("Unique visitors", formatInt(p.Stats.UniqueVisitors), "")
 				@StatCard("Average latency", FormatMs(p.Stats.AvgLatencyMs), "")
 			</div>
 		}
@@ -92,7 +92,7 @@ templ RequestLogListPage(p RequestLogParams) {
 							<th scope="col">Method</th>
 							<th scope="col">Path</th>
 							<th scope="col">Status</th>
-							<th scope="col">Latency</th>
+							<th scope="col" class="text-right">Latency</th>
 							<th scope="col">Client</th>
 							<th scope="col">Group</th>
 						</tr>
@@ -101,11 +101,11 @@ templ RequestLogListPage(p RequestLogParams) {
 						for _, log := range logs {
 							<tr>
 								<td class="text-muted whitespace-nowrap">@Timestamp(log.CreatedAt, "second")</td>
-								<td class="num text-xs text-white">{ log.Method }</td>
-								<td class="num text-xs truncate max-w-70" title={ log.Path }>{ log.Path }</td>
+								<td class="font-mono text-white">{ log.Method }</td>
+								<td class="font-mono truncate max-w-70" title={ log.Path }>{ log.Path }</td>
 								<td class={ "num", HttpStatusColor(log.StatusCode) }>{ fmt.Sprint(log.StatusCode) }</td>
-								<td class="num text-muted">{ FormatMs(log.LatencyMs) }</td>
-								<td class="num text-xs">
+								<td class="num text-right text-muted">{ FormatMs(log.LatencyMs) }</td>
+								<td class="font-mono">
 									<a href={ templ.SafeURL(p.href(p.TimeRange, p.Filter, log.ClientIP, 1)) } class="text-muted-light hover:text-white hover:underline">{ log.ClientIP }</a>
 								</td>
 								<td class="text-muted">{ routeGroupLabel(log.RouteGroup) }</td>
@@ -114,7 +114,7 @@ templ RequestLogListPage(p RequestLogParams) {
 					</tbody>
 				</table>
 				if p.Result != nil && p.Result.TotalPages > 1 {
-					@Pager(p.Result.Page, p.Result.TotalPages, fmt.Sprintf("Page %d of %d · %d entries", p.Result.Page, p.Result.TotalPages, p.Result.Total), p.href(p.TimeRange, p.Filter, p.ClientIP, p.Result.Page-1), p.href(p.TimeRange, p.Filter, p.ClientIP, p.Result.Page+1))
+					@Pager(p.Result.Page, p.Result.TotalPages, pageOf(p.Result)+" · "+Count(p.Result.Total, "request", "requests"), p.href(p.TimeRange, p.Filter, p.ClientIP, p.Result.Page-1), p.href(p.TimeRange, p.Filter, p.ClientIP, p.Result.Page+1))
 				}
 			</div>
 		} else {

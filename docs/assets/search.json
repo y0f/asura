@@ -1,0 +1,37 @@
+---
+layout: null
+---
+{%- comment -%}
+One entry for each section of the guides and each endpoint of the API reference.
+A guide may not have been converted to HTML yet. If it has, markdownify leaves it as it is.
+{%- endcomment -%}
+{%- assign entries = site.data.navigation | where_exp: "item", "item.group" -%}
+[
+{%- for entry in entries -%}
+{%- if entry.url == '/api.html' -%}
+{%- capture source -%}{%- include api-reference.html -%}{%- endcapture -%}
+{%- assign parts = source | split: '<article class="api-op" id="' -%}
+{%- assign intro = "" -%}
+{%- else -%}
+{%- assign source = site.pages | where: "url", entry.url | first -%}
+{%- assign parts = source.content | markdownify | replace: '<h3 id="', '<h2 id="' | split: '<h2 id="' -%}
+{%- assign intro = parts[0] | split: '</h1>' | last -%}
+{%- endif -%}
+{%- unless forloop.first %},{% endunless %}
+{"page":{{ entry.title | jsonify }},"title":{{ entry.title | jsonify }},"url":{{ entry.url | relative_url | jsonify }},"text":{% include plain.html text=intro %}}
+{%- for part in parts offset: 1 -%}
+{%- assign id = part | split: '"' | first -%}
+{%- if entry.url == '/api.html' -%}
+{%- assign title = part | split: '<h3>' | last | split: '</h3>' | first -%}
+{%- assign text = part | split: '<p class="route">' | slice: 1 | first | split: '</p>' | first | replace: '</span>', ' ' -%}
+{%- else -%}
+{%- assign tag = part | split: '>' | first | append: '>' -%}
+{%- assign heading = part | remove_first: tag | split: '</h' | first -%}
+{%- assign title = heading -%}
+{%- assign text = part | remove_first: tag | remove_first: heading -%}
+{%- endif -%}
+,
+{"page":{{ entry.title | jsonify }},"title":{% include plain.html text=title %},"url":{{ entry.url | relative_url | append: '#' | append: id | jsonify }},"text":{% include plain.html text=text %}}
+{%- endfor -%}
+{%- endfor %}
+]

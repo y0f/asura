@@ -28,7 +28,7 @@ func TestHistoryFactsFollowObservationKindNotCurrentMonitorType(t *testing.T) {
 				if n.Data == "tr" && hasAncestor(n, "tbody") {
 					var row []string
 					for cell := n.FirstChild; cell != nil; cell = cell.NextSibling {
-						if cell.Data == "td" {
+						if cell.Data == "th" || cell.Data == "td" {
 							row = append(row, textOf(cell))
 						}
 					}
@@ -46,11 +46,11 @@ func TestHistoryFactsFollowObservationKindNotCurrentMonitorType(t *testing.T) {
 				if len(row) != 6 {
 					t.Fatalf("history columns=%v", row)
 				}
-				if row[1] != sources[i] {
+				if row[5] != sources[i] {
 					t.Errorf("wrong observation source: %v", row)
 				}
 				if i == 0 {
-					if row[2] != "0ms" || row[3] != "204" || !strings.HasSuffix(row[4], "d") {
+					if row[2] != "0 ms" || row[3] != "204" || !strings.HasSuffix(row[4], "d") {
 						t.Errorf("genuine historical facts lost: %v", row)
 					}
 				} else if row[2] != "—" || row[3] != "—" || row[4] != "—" {
@@ -67,7 +67,7 @@ func TestLegacyOnlyHistoryDoesNotAdvertiseLatency(t *testing.T) {
 		t.Fatal("unverified history enabled measured columns")
 	}
 	text := textOf(render(t, MonitorDetailPage(p)))
-	if !strings.Contains(text, "Legacy observation") || strings.Contains(text, "0ms") {
+	if !strings.Contains(text, "Legacy observation") || strings.Contains(text, "0 ms") {
 		t.Fatal("legacy data presented as measured zero")
 	}
 }

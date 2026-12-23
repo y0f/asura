@@ -80,7 +80,7 @@ func (h *Handler) renderStatusPage(w http.ResponseWriter, r *http.Request, pageI
 		return
 	}
 	page := snapshot.Page
-	monitors := publicMonitors(snapshot, now)
+	monitors := publicMonitors(snapshot)
 	groups := groupPublicMonitors(monitors)
 
 	branding, policy := h.publicStatusBranding(page)
@@ -91,6 +91,7 @@ func (h *Handler) renderStatusPage(w http.ResponseWriter, r *http.Request, pageI
 	h.renderComponentWithCSP(w, r, views.PublicStatusPage(views.PublicStatusPageParams{
 		Title:                page.Title,
 		BasePath:             h.cfg.Server.BasePath,
+		Now:                  now,
 		Config:               branding,
 		Monitors:             monitors,
 		Groups:               groups,
@@ -104,26 +105,14 @@ func (h *Handler) renderStatusPage(w http.ResponseWriter, r *http.Request, pageI
 	}), policy)
 }
 
-func publicMonitors(snapshot *storage.PublicStatusPageSnapshot, now time.Time) []views.MonitorWithUptime {
+func publicMonitors(snapshot *storage.PublicStatusPageSnapshot) []views.MonitorWithUptime {
 	groupNames := make(map[int64]string, len(snapshot.Members))
 	for _, member := range snapshot.Members {
 		groupNames[member.MonitorID] = member.GroupName
 	}
 	monitors := make([]views.MonitorWithUptime, len(snapshot.Monitors))
 	for i, m := range snapshot.Monitors {
-		daily := snapshot.DailyUptime[m.ID]
-		uptime, total := storage.SummarizeUptime(daily)
-		label := "\u2014"
-		if total > 0 {
-			label = views.UptimeFmt(uptime)
-		}
-		monitors[i] = views.MonitorWithUptime{
-			Monitor:     m,
-			DailyBars:   buildDailyBars(daily, now),
-			Uptime90d:   uptime,
-			UptimeLabel: label,
-			GroupName:   groupNames[m.ID],
-		}
+		monitors[i] = views.MonitorWithUptime{Monitor: m, Days: snapshot.DailyUptime[m.ID], GroupName: groupNames[m.ID]}
 	}
 	return monitors
 }
@@ -210,23 +199,4 @@ func (h *Handler) StatusPageAuthPost(w http.ResponseWriter, r *http.Request, pag
 		Secure:   h.cfg.Auth.Session.CookieSecure,
 	})
 	http.Redirect(w, r, pageURL, http.StatusSeeOther)
-}
-
-// buildDailyBars returns one bar for each of the last 90 days.
-func buildDailyBars(daily []*storage.DailyUptime, now time.Time) []views.DailyBar {
-	const days = 90
-	byDate := make(map[string]*storage.DailyUptime, len(daily))
-	for _, d := range daily {
-		byDate[d.Date] = d
-	}
-	bars := make([]views.DailyBar, days)
-	for i := range bars {
-		day := now.AddDate(0, 0, i-days+1)
-		bar := views.DailyBar{Date: day.Format(time.DateOnly), Label: day.Format("Jan 2, 2006")}
-		if d, ok := byDate[bar.Date]; ok && d.TotalChecks > 0 {
-			bar.UptimePct, bar.HasData = d.UptimePct, true
-		}
-		bars[i] = bar
-	}
-	return bars
 }

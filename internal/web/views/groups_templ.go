@@ -372,14 +372,14 @@ func GroupDetailPage(p GroupDetailParams) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</a><div class=\"row-detail num\">")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</a><div class=\"row-detail font-mono\">")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var15 string
 					templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(monitorTargetLabel(m))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/groups.templ`, Line: 130, Col: 60}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/groups.templ`, Line: 130, Col: 66}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 					if templ_7745c5c3_Err != nil {
@@ -432,7 +432,7 @@ func GroupDetailPage(p GroupDetailParams) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				if p.Monitors != nil && p.Monitors.TotalPages > 1 {
-					templ_7745c5c3_Err = Pager(p.Monitors.Page, p.Monitors.TotalPages, fmt.Sprintf("Page %d of %d", p.Monitors.Page, p.Monitors.TotalPages), p.pageHref(p.Monitors.Page-1), p.pageHref(p.Monitors.Page+1)).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = Pager(p.Monitors.Page, p.Monitors.TotalPages, pageOf(p.Monitors), p.pageHref(p.Monitors.Page-1), p.pageHref(p.Monitors.Page+1)).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

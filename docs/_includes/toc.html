@@ -1,0 +1,18 @@
+{% assign sections = content | split: '<h2 id="' %}
+{% if sections.size > 2 %}
+<nav class="toc" aria-label="On this page" data-track>
+  <details>
+    <summary>On this page</summary>
+    <ul>
+      {% for section in sections offset: 1 %}
+      {% assign parts = section | split: '<h3 id="' %}
+      {% for part in parts %}
+      {% assign id = part | split: '"' | first %}
+      {% assign title = part | split: '>' | first | append: '>' %}
+      <li{% unless forloop.first %} class="sub"{% endunless %}><a href="#{{ id }}">{{ part | remove_first: title | split: '</h' | first | strip_html }}</a></li>
+      {% endfor %}
+      {% endfor %}
+    </ul>
+  </details>
+</nav>
+{% endif %}

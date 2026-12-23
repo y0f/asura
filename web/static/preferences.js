@@ -16,12 +16,11 @@
     const PREFERENCES = {
         theme: oneOf('dark', 'light', 'system', 'custom'),
         colors: {
-            fallback: '#181818,#242424,#005fcc,#101010',
+            fallback: '#0b0c0e,#1b1d22,#1f62e0,#0e0f12',
             valid: value => /^#[0-9a-f]{6}(,#[0-9a-f]{6}){3}$/i.test(value),
         },
         scale: oneOf('100', '80', '90', '110'),
         width: oneOf('centered', 'full'),
-        nav: oneOf('floating', 'docked'),
         sidebar: oneOf('expanded', 'collapsed'),
         times: oneOf('local', 'utc'),
     };

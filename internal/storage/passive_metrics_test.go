@@ -39,8 +39,8 @@ func TestPassiveMetricsDoNotInterpretTransitionsAsSamples(t *testing.T) {
 			if data, err := s.GetMonitorSLASnapshot(ctx, m.ID, from, to, from); err != nil || data.Sampled || len(data.Period)+len(data.Rolling) != 0 {
 				t.Fatalf("passive SLA data: %+v %v", data, err)
 			}
-			if sparks, err := s.GetMonitorSparklines(ctx, []int64{m.ID}, 20); err != nil || len(sparks) != 0 {
-				t.Fatalf("passive sparkline: %v %v", sparks, err)
+			if hours, err := s.GetMonitorHours(ctx, []int64{m.ID}, from, to); err != nil || len(hours) != 0 {
+				t.Fatalf("passive hours: %v %v", hours, err)
 			}
 			if times, err := s.GetLatestResponseTimes(ctx); err != nil || len(times) != 0 {
 				t.Fatalf("passive latest latency: %v %v", times, err)

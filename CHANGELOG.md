@@ -1,5 +1,32 @@
 # Changelog
 
+## v4.1.1
+
+A calmer interface, a new logo and new documentation.
+
+If a status page has its own CSS, read [what changed](https://y0f.github.io/asura/upgrade.html#v4-1) before you upgrade.
+
+### New
+
+- A flat design in which only problems have a colour, with a new logo and typeface
+- The dashboard is a table with 25 monitors a page, 24-hour uptime and a response time line. Open incidents come first
+- The monitor page marks incidents and the response time limit in the chart, and lists uptime by month and day
+- Status pages show uptime over 7, 30 and 90 days and the days with problems, in place of the 90 bars
+- Incidents can be filtered by monitor
+- The [documentation](https://y0f.github.io/asura/) has a new design with search, also for the API reference
+- The [classes for your own CSS](https://y0f.github.io/asura/status-pages.html#custom-css) on status pages are documented
+
+### Changed
+
+- Services and incidents on status pages are now tables
+- The sidebar is always docked; the floating one is gone
+- Response times are always in milliseconds, such as 1,250 ms
+
+### Fixed
+
+- Sorting monitors by status puts those that are down first, not those that are degraded
+- Ticked boxes and the selected search result are visible in high contrast mode
+
 ## v4.0.0
 
 A rewrite of Asura, with a new interface, alerts that survive failures and a complete API reference.

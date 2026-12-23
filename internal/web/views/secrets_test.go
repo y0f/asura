@@ -62,18 +62,6 @@ func TestStatusToneAndLabel(t *testing.T) {
 	}
 }
 
-func TestUptimeToneThresholds(t *testing.T) {
-	cases := []struct {
-		pct  float64
-		want string
-	}{{100, "ok"}, {99.9, "ok"}, {99.5, "warn"}, {97, "major"}, {80, "crit"}}
-	for _, c := range cases {
-		if got := UptimeTone(c.pct); got != c.want {
-			t.Errorf("UptimeTone(%v) = %q, want %q", c.pct, got, c.want)
-		}
-	}
-}
-
 func TestCapitalizeIsRuneSafe(t *testing.T) {
 	if capitalize("über") != "Über" || capitalize("API") != "API" || capitalize("") != "" {
 		t.Error("capitalize mishandled input")

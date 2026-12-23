@@ -65,29 +65,32 @@
       ]
     },
     {
-      "name": "Asura Sans",
-      "version": "4.026",
-      "version_source": "Embedded font metadata of the Raleway release this subset was built from.",
+      "name": "Geist",
+      "version": "1.10.0",
       "license": "OFL-1.1",
-      "upstream": "https://github.com/impallari/Raleway",
+      "upstream": "https://github.com/vercel/geist-font",
+      "archive": "https://github.com/vercel/geist-font/releases/download/v1.10.0/geist-font-v1.10.0.zip",
+      "archive_integrity": "sha256-0dAET0RTQuJX6DaJIH04wOuwJ5BrN/NT0x/7dzrxMjI=",
       "files": [
         {
-          "path": "static/fonts/asura-sans.woff2",
-          "sha256": "2e8088fd6e4de7baeebf5cec4da504b4372b9404c2788540c5cf91cd9a94422f"
+          "path": "static/fonts/geist.woff2",
+          "archive_path": "geist-font/Geist/webfonts/Geist[wght].woff2",
+          "sha256": "67bf41ef6cef0fc7d3e1e5abe1e04e1e1d4ba0792ae2da13658b72c1b6b7c2ef"
         }
       ]
     },
     {
-      "name": "JetBrains Mono",
-      "version": "2.211",
-      "version_source": "Embedded font metadata; original download source is not recorded.",
+      "name": "Geist Mono",
+      "version": "1.10.0",
       "license": "OFL-1.1",
-      "upstream": "https://github.com/JetBrains/JetBrainsMono",
-      "license_source": "https://github.com/JetBrains/JetBrainsMono/blob/v2.210/OFL.txt",
+      "upstream": "https://github.com/vercel/geist-font",
+      "archive": "https://github.com/vercel/geist-font/releases/download/v1.10.0/geist-font-v1.10.0.zip",
+      "archive_integrity": "sha256-0dAET0RTQuJX6DaJIH04wOuwJ5BrN/NT0x/7dzrxMjI=",
       "files": [
         {
-          "path": "static/fonts/jetbrains-mono.woff2",
-          "sha256": "83c005d49d8a6a50474c73a5a36ac0468076e9c4a29da7bdb14995d80560a5be"
+          "path": "static/fonts/geist-mono.woff2",
+          "archive_path": "geist-font/GeistMono/webfonts/GeistMono[wght].woff2",
+          "sha256": "a3046bc79f8898944237f1a313717eb814d269de934e00f8ab9501d473f84c6e"
         }
       ]
     }

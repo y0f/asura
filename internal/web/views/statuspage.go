@@ -2,24 +2,20 @@ package views
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/y0f/asura/v4/internal/storage"
 )
 
-type DailyBar struct {
-	Date      string
-	UptimePct float64
-	HasData   bool
-	Label     string
-}
+// publicDays is how far back a public page looks.
+const publicDays = 90
 
 type MonitorWithUptime struct {
-	Monitor     *storage.Monitor
-	DailyBars   []DailyBar
-	Uptime90d   float64
-	UptimeLabel string
-	GroupName   string
+	Monitor   *storage.Monitor
+	Days      []*storage.DailyUptime // the last 90 days, oldest first
+	GroupName string
 }
 
 type MonitorGroup struct {
@@ -48,6 +44,7 @@ func (p PublicStatusPageParams) subscription() SubscriptionDraft {
 type PublicStatusPageParams struct {
 	Title                string
 	BasePath             string
+	Now                  time.Time
 	Config               *storage.StatusPage
 	Monitors             []MonitorWithUptime
 	Groups               []MonitorGroup
@@ -176,18 +173,60 @@ func publicServiceSummary(p PublicStatusPageParams) string {
 	return strings.Join(parts, " \u00b7 ")
 }
 
-func uptimeSummary(mwu MonitorWithUptime) string {
-	bad, measured := 0, 0
-	for _, b := range mwu.DailyBars {
-		if b.HasData {
-			measured++
-			if b.UptimePct < 99.9 {
-				bad++
+// daysSince returns the last days of the period, today included.
+func (m MonitorWithUptime) daysSince(now time.Time, period int) []*storage.DailyUptime {
+	first := now.AddDate(0, 0, 1-period).Format(time.DateOnly)
+	start := slices.IndexFunc(m.Days, func(day *storage.DailyUptime) bool { return day.Date >= first })
+	if start < 0 {
+		return nil
+	}
+	return m.Days[start:]
+}
+
+// firstDay is when the data starts, or "" when it covers the whole period.
+func (m MonitorWithUptime) firstDay(now time.Time) string {
+	if len(m.Days) == 0 || m.Days[0].Date <= now.AddDate(0, 0, 1-publicDays).Format(time.DateOnly) {
+		return ""
+	}
+	return publicDay(m.Days[0].Date)
+}
+
+// publicDay is a stored date as visitors read it.
+func publicDay(date string) string {
+	day, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return date
+	}
+	return day.Format("Jan 2, 2006")
+}
+
+type serviceUptime struct{ Name, Uptime string }
+
+// problemDay is a day on which at least one service was below 100%.
+type problemDay struct {
+	Date     string
+	Services []serviceUptime
+}
+
+// problemDays returns the newest day first, with its services in page order.
+func (p PublicStatusPageParams) problemDays() []problemDay {
+	byDate := make(map[string][]serviceUptime)
+	for _, m := range p.allMonitors() {
+		for _, day := range m.daysSince(p.Now, publicDays) {
+			if day.TotalChecks == 0 || UptimeFmt(day.UptimePct) == "100%" {
+				continue
 			}
+			byDate[day.Date] = append(byDate[day.Date], serviceUptime{m.Monitor.Name, UptimeFmt(day.UptimePct)})
 		}
 	}
-	if measured == 0 {
-		return "No check data for the last 90 days."
+	days := make([]problemDay, 0, len(byDate))
+	for date, services := range byDate {
+		days = append(days, problemDay{date, services})
 	}
-	return fmt.Sprintf("%s uptime over the last 90 days; %s with checks, %d below 99.9%% uptime.", mwu.UptimeLabel, Count(int64(measured), "day", "days"), bad)
+	slices.SortFunc(days, func(a, b problemDay) int { return strings.Compare(b.Date, a.Date) })
+	return days
+}
+
+func (p PublicStatusPageParams) measured() bool {
+	return slices.ContainsFunc(p.allMonitors(), func(m MonitorWithUptime) bool { return len(m.Days) > 0 })
 }

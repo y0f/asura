@@ -17,10 +17,9 @@ func TestPassiveDetailRejectsLegacySampledPresentation(t *testing.T) {
 			p := MonitorDetailParams{
 				LayoutParams: LayoutParams{Perms: map[string]bool{"monitors.read": true, "sla.read": true}},
 				Monitor:      &storage.Monitor{ID: 7, Type: kind, Name: "Reported service", Status: "up", Interval: 60, LastCheckAt: &at, SLATarget: 99.9},
-				Uptime24h:    100, Uptime7d: 100, Uptime30d: 100,
-				Uptime24hHasData: true, Uptime7dHasData: true, Uptime30dHasData: true,
+				Uptime24h:    Uptime{Checks: 1, Up: 1}, Uptime7d: Uptime{Checks: 1, Up: 1}, Uptime30d: Uptime{Checks: 1, Up: 1},
 				SLA:       &SLAData{Target: 99.9, TotalChecks: 10, UptimeMonth: 100},
-				Heatmap:   []HeatmapDay{{Date: "2026-11-08", UptimePct: 100, HasData: true}},
+				Days:      []*storage.DailyUptime{{Date: "2026-11-08", TotalChecks: 1, UpChecks: 1}},
 				Heartbeat: &HeartbeatData{LastPingAt: &at, GraceSecs: 30},
 			}
 			doc := render(t, MonitorDetailPage(p))
@@ -39,7 +38,7 @@ func TestPassiveDetailRejectsLegacySampledPresentation(t *testing.T) {
 			if heading != "Recorded state history" || strings.Contains(text, "p.Monitor.") {
 				t.Fatalf("invalid rendered passive heading %q", heading)
 			}
-			for _, sampled := range []string{"Uptime 24h", "Checks 24h", "Response time", "SLA target", "Uptime, last 365 days", "Failures before alert"} {
+			for _, sampled := range []string{"Uptime 24h", "Checks 24h", "Response time", "SLA this month", "Uptime by month", "Failures before alert"} {
 				if strings.Contains(text, sampled) {
 					t.Errorf("passive monitor showed %q", sampled)
 				}
@@ -75,11 +74,11 @@ func TestPassiveConfigurationOnlyRendersWhenItContainsFacts(t *testing.T) {
 func TestPassiveMetadataOmitsPlaceholderButKeepsConfiguredLabel(t *testing.T) {
 	for _, kind := range []string{"manual", "heartbeat"} {
 		p := MonitorDetailParams{Monitor: &storage.Monitor{Type: kind, Target: kind}}
-		if got := p.meta(); got != TypeLabel(kind) {
+		if got := strings.TrimSpace(textOf(render(t, p.meta()))); got != TypeLabel(kind) {
 			t.Fatalf("placeholder repeated in metadata: %q", got)
 		}
 		p.Monitor.Target = "Scheduled batch"
-		if !strings.Contains(p.meta(), "Scheduled batch") {
+		if !strings.Contains(textOf(render(t, p.meta())), "Scheduled batch") {
 			t.Fatal("meaningful configured metadata was hidden")
 		}
 	}
@@ -87,9 +86,9 @@ func TestPassiveMetadataOmitsPlaceholderButKeepsConfiguredLabel(t *testing.T) {
 
 func TestPassivePublicRowOmitsLegacyUptime(t *testing.T) {
 	for _, kind := range []string{"manual", "heartbeat"} {
-		row := MonitorWithUptime{Monitor: &storage.Monitor{Name: "Reported service", Type: kind, Status: "up"}, UptimeLabel: "99.99%", DailyBars: []DailyBar{{Date: "2026-11-08", UptimePct: 99.99, HasData: true}}}
-		text := textOf(render(t, statusMonitorRow(row)))
-		if strings.Contains(text, "99.99%") || strings.Contains(text, "90 days ago") || !strings.Contains(text, "Reported status") {
+		row := MonitorWithUptime{Monitor: &storage.Monitor{Name: "Reported service", Type: kind, Status: "up"}, Days: []*storage.DailyUptime{day("2026-11-08", 10000, 9999, 1)}}
+		text := textOf(render(t, statusServices([]MonitorWithUptime{row}, time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC))))
+		if strings.Contains(text, "99.99%") || !strings.Contains(text, "Reported status") {
 			t.Fatalf("%s public row misrepresents passive samples: %s", kind, text)
 		}
 	}
@@ -99,7 +98,7 @@ func TestDashboardDistinguishesMeasuredZeroAndPassiveHistory(t *testing.T) {
 	for _, kind := range []string{"http", "manual", "heartbeat"} {
 		p := DashboardParams{Monitors: []*storage.Monitor{{ID: 1, Name: "Example", Type: kind}}, ResponseTimes: map[int64]int64{1: 0}}
 		text := textOf(render(t, DashboardPage(p)))
-		if got := strings.Contains(text, "0ms"); got != (kind == "http") {
+		if got := strings.Contains(text, "0 ms"); got != (kind == "http") {
 			t.Errorf("%s zero response visibility = %v", kind, got)
 		}
 	}
@@ -150,7 +149,7 @@ func TestInactiveSLAClearIsExplicitAndLimitedToSavedTargets(t *testing.T) {
 
 func TestDashboardShowsNoResponseTimeWhileDown(t *testing.T) {
 	p := DashboardParams{Monitors: []*storage.Monitor{{ID: 1, Type: "http", Status: "down"}}, ResponseTimes: map[int64]int64{1: 0}}
-	if text := textOf(render(t, DashboardPage(p))); strings.Contains(text, "0ms") {
+	if text := textOf(render(t, DashboardPage(p))); strings.Contains(text, "0 ms") {
 		t.Errorf("a failed check shows a response time: %s", text)
 	}
 }

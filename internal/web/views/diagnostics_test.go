@@ -41,7 +41,7 @@ func TestDiagnosticViewsIntersectOwnerReads(t *testing.T) {
 			}{
 				{"monitor", MonitorDetailPage(monitor), tc.monitorRead && tc.diagnosticID == 1, []string{"private-check-marker", "private-dns-marker", "private-diff-marker"}},
 				{"incident", IncidentDetailPage(IncidentDetailParams{LayoutParams: lp, Incident: incident, Events: []*storage.IncidentEvent{{Type: "created", Message: "private-event-marker"}}}), tc.incidentRead && tc.diagnosticID == 1, []string{"private-cause-marker", "private-event-marker"}},
-				{"incident row", IncidentRow(lp, incident), tc.incidentRead && tc.diagnosticID == 1, []string{"private-cause-marker"}},
+				{"incident row", dashboardIncidents(lp, []*storage.Incident{incident}), tc.incidentRead && tc.diagnosticID == 1, []string{"private-cause-marker"}},
 				{"incident list", IncidentListPage(IncidentListParams{LayoutParams: lp, Result: &storage.PaginatedResult{Data: []*storage.Incident{incident}}}), tc.incidentRead && tc.diagnosticID == 1, []string{"private-cause-marker"}},
 			}
 			for _, page := range pages {

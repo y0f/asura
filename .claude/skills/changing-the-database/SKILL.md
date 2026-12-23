@@ -7,7 +7,7 @@ description: Writes migrations and queries for Asura's SQLite and PostgreSQL sto
 
 ## Migrations
 
-Never edit a migration that a release contains; until then, change it in place. This prints the version of the last release:
+Never edit a migration that a release contains, because installations have already run it. One that is not released yet can still change in place. This prints the version of the last release:
 
 ```sh
 git show "$(git describe --tags --abbrev=0):internal/storage/migrations.go" | grep 'schemaVersion ='
@@ -22,29 +22,19 @@ A new version needs all of these:
 | `postgres.go` | Embed it, append to `postgresMigrations`, raise `postgresBaselineVersion` |
 | `postgres_schema.sql` | The same change for new PostgreSQL databases |
 
-```go
-{
-	version: 43,
-	sql:     `ALTER TABLE tags ADD COLUMN description TEXT NOT NULL DEFAULT ''`,
-},
-```
-
-Tests upgrade old databases from `testdata` and compare them with a new one, so a missed step fails. Without `ASURA_TEST_POSTGRES_DSN` the PostgreSQL half does not run.
+Tests upgrade old databases from `testdata` and compare them with a new one. Without `ASURA_TEST_POSTGRES_DSN` the PostgreSQL half is skipped, so a pass says nothing about it.
 
 ## Queries
 
 - Bind every value with `?`; the PostgreSQL build rewrites the placeholders. Choose a sort column from a fixed list.
-- Write through `writeDB`. Use one transaction for a change and everything that must be saved with it: its relations, and the alert it causes.
+- Write through `writeDB`, in one transaction with everything that must be saved together: the relations, and the alert that the change causes.
 - Check access inside that transaction. A `SELECT` before it can be out of date by the time of the write.
-- Keep SQL that both databases accept. Where they differ, use or add a method of `sqlDialect` in `sql_fragments.go`:
-
-  ```go
-  query := "SELECT id FROM tags ORDER BY " + s.readDB.dialect.noCase("name")
-  ```
-
+- Where the two databases differ, use or add a method of `sqlDialect` in `sql_fragments.go`, such as `s.readDB.dialect.noCase("name")`.
 - Check `rows.Err`, or a failed read looks like a short list.
 
 ## Verify
+
+The PostgreSQL tests create and drop databases and a role, so give them a server of their own:
 
 ```sh
 go test ./internal/storage

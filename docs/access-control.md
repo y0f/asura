@@ -1,6 +1,5 @@
 ---
 title: "Access control"
-nav_title: "Access control"
 description: "Manage Asura API keys, reusable roles and fine-grained permissions. Scope access to monitors and groups, preserve credentials and use role shorthands."
 permalink: "/access-control.html"
 ---
@@ -8,16 +7,6 @@ permalink: "/access-control.html"
 # Access control {#access-control}
 
 Each API key in `config.yaml` has its own permissions, which apply to the web interface and the API alike. Give every person and program [their own key](configuration.html#generating-a-key), with a role that covers what they need.
-
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
 
 ## Give a key a role {#define-a-role-and-bind-its-scope}
 
@@ -55,7 +44,7 @@ auth:
 
 The production team can edit the monitors in group 2 and look at monitor 7. The wallboard can look at everything.
 
-Restart Asura after a change. A role name starts with a lowercase letter and has at most 64 lowercase letters, digits, `_` or `-`.
+Restart Asura after a change to `config.yaml`. A role name starts with a lowercase letter and has at most 64 lowercase letters, digits, `_` or `-`.
 
 ## Built-in roles {#built-in-roles}
 
@@ -65,9 +54,9 @@ Restart Asura after a change. A role name starts with a lowercase letter and has
 | `operator` | Do what a viewer can, pause and resume monitors, set manual statuses, acknowledge and resolve incidents, change their severity, and manage maintenance windows |
 | `administrator` | Do everything that has a permission, on everything. Needs `scope: {all: true}` |
 
-Three settings on a key work without a binding:
-
 <span id="direct-grants-and-role-shorthands"></span>
+
+Three settings on a key work without a binding:
 
 | On a key | Gives it |
 | --- | --- |
@@ -87,6 +76,7 @@ Only a super administrator can:
 - send a [saved credential](api-guide.html#stored-credentials) to a new destination without entering it again.
 
 Use such a key for administration only.
+{: .note}
 
 ## Scopes {#how-bindings-combine}
 
@@ -124,9 +114,10 @@ Write `resource.action`. `resource.write` gives every action of that resource ex
 | `database` | `read`, `maintain` |
 | `metrics` | `read` |
 
-A permission never implies another. Editing in the web interface needs `read` too, and `metrics.read` shows the names of all monitors whatever the key's scopes. To sign in to the web interface, a key must be able to read at least one page.
-
-Something a key may not see looks as if it does not exist: the API answers 404.
+- A permission never implies another. Editing in the web interface needs `read` too.
+- To sign in to the web interface, a key must be able to read at least one page.
+- Something a key may not see looks as if it does not exist: the API answers 404.
+- `metrics.read` shows the names of all monitors, whatever the key's scopes.
 
 <span id="api-and-web-behavior"></span>
 
@@ -146,5 +137,6 @@ Saved passwords and tokens are never shown to anyone.
 | Move a monitor to another group | `monitors.update` and `monitors.assign` on both groups, and `groups.read` |
 | Clone a monitor | `monitors.read` and `monitors.clone` on it, `monitors.clone` on its group, and what its channels and other links need |
 | Publish a monitor on a status page | `monitors.read` on it, and `incidents.read` when incidents are shown |
+{: .stacked}
 
 A key limited to `monitor_ids` cannot create monitors.

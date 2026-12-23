@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="{{ site.lang }}">
+  <head>
+{% include head.html %}
+    <script src="{{ '/assets/bookmarks.js' | relative_url }}" defer></script>
+  </head>
+  <body class="home">
+{% include header.html %}
+{% include menu.html %}
+    <main id="content" class="prose" tabindex="-1">
+{{ content }}
+    </main>
+{% include footer.html %}
+  </body>
+</html>

@@ -1,28 +1,30 @@
-<div class="api"{{if .Target.Live}} data-live{{end}}>
-<nav class="api-nav" aria-label="API reference">
+<div class="site api"{{if .Target.Live}} data-live{{end}}>
+<nav class="site-nav" id="menu" aria-label="API reference" data-track popover>
+<button type="button" class="icon-button menu-close" popovertarget="menu" popovertargetaction="hide" aria-label="Close menu"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
 <input type="search" id="api-filter" class="js-only" placeholder="Filter endpoints" aria-label="Filter endpoints" autocomplete="off">
-<details class="api-nav-groups" open><summary>Endpoints</summary>
 <ul>
+<li><a href="{{.Target.GuideURL}}api-guide.html">API guide</a></li>
 <li><a href="#authentication">Authentication</a></li>
 <li><a href="#conventions">Conventions</a></li>
 <li><a href="#errors">Errors</a></li>
-<li><a href="#schemas">Schemas</a></li>
 </ul>
 {{- range .Groups}}
-<div class="api-nav-group" data-group>
-<a class="api-nav-title" href="#{{.Name}}">{{.Title}}</a>
+<div data-group>
 <ul>
+<li class="group"><a href="#{{.Name}}">{{.Title}}</a></li>
 {{- range .Operations}}
-<li data-entry="{{lower .Method}} {{.Path}} {{lower .Summary}}"><a href="#{{.ID}}"><span class="method m-{{lower .Method}}">{{if eq .Method "DELETE"}}DEL{{else}}{{.Method}}{{end}}</span>{{.Summary}}</a></li>
+<li data-entry="{{lower .Method}} {{.Path}} {{lower .Summary}}"><a href="#{{.ID}}"><span class="method{{if eq .Method "DELETE"}} m-delete{{end}}">{{if eq .Method "DELETE"}}DEL{{else}}{{.Method}}{{end}}</span>{{.Summary}}</a></li>
 {{- end}}
 </ul>
 </div>
 {{- end}}
+<ul>
+<li class="group"><a href="#schemas">Schemas</a></li>
+</ul>
 <p class="api-nav-empty" hidden>No endpoints match.</p>
-</details>
 </nav>
 <div class="api-main">
-<header class="api-intro dither">
+<header class="api-intro">
 <h1>API reference</h1>
 <p class="lede">{{.Spec.Info.Description}}</p>
 <dl class="api-facts">
@@ -67,13 +69,13 @@ curl "<span data-origin>https://asura.example.com</span>/api/v1/monitors" \
 <thead><tr><th>Status</th><th>Code</th><th>Meaning</th></tr></thead>
 <tbody>
 {{- range .Errors}}
-<tr><td><span class="status s-{{slice .Status 0 1}}">{{.Status}}</span></td><td><code>{{.Code}}</code></td><td>{{inline .Description}}</td></tr>
+<tr><td><span class="status">{{.Status}}</span></td><td><code>{{.Code}}</code></td><td>{{inline .Description}}</td></tr>
 {{- end}}
 </tbody>
 </table></div>
 </div>
 <div class="api-code">
-<figure class="code"><figcaption><span><span class="status s-4">404</span> Not Found</span></figcaption><pre tabindex="0"><code>{{json "{\n  \"error\": \"monitor not found\",\n  \"code\": \"not_found\"\n}"}}</code></pre></figure>
+<figure class="code"><figcaption><span><span class="status">404</span> Not Found</span></figcaption><pre tabindex="0"><code>{{json "{\n  \"error\": \"monitor not found\",\n  \"code\": \"not_found\"\n}"}}</code></pre></figure>
 </div>
 </div>
 </section>
@@ -107,7 +109,7 @@ curl "<span data-origin>https://asura.example.com</span>/api/v1/monitors" \
 </div>
 <dialog class="tester" aria-labelledby="tester-title">
 <form method="dialog">
-<header><div><p class="tester-route"><span class="method"></span><code></code></p><h2 id="tester-title"></h2></div><button type="submit" value="close" class="tester-close" aria-label="Close" formnovalidate><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+<header><div><p class="tester-route"><span class="method"></span><code></code></p><h2 id="tester-title"></h2></div><button type="submit" value="close" class="tester-close" aria-label="Close" formnovalidate><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
 <div class="tester-body">
 <div class="tester-fields"></div>
 <figure class="code"><figcaption>Command<button type="button" class="copy">Copy</button></figcaption><pre tabindex="0"><code class="tester-command"></code></pre></figure>
@@ -123,7 +125,7 @@ curl "<span data-origin>https://asura.example.com</span>/api/v1/monitors" \
 <div class="api-split">
 <div>
 <h3>{{.Summary}}</h3>
-<p class="route"><span class="method m-{{lower .Method}}">{{.Method}}</span><code>{{.Path}}</code></p>
+<p class="route"><span class="method{{if eq .Method "DELETE"}} m-delete{{end}}">{{.Method}}</span><code>{{.Path}}</code></p>
 {{markdown .Description}}
 <dl class="access">
 {{- if eq .Auth "ApiKey"}}
@@ -150,10 +152,10 @@ curl "<span data-origin>https://asura.example.com</span>/api/v1/monitors" \
 <h4>Returns</h4>
 <ul class="returns">
 {{- range .Responses}}{{if eq (slice .Status 0 1) "2"}}
-<li><span class="status s-2">{{.Status}}</span><span>{{inline .Description}}{{if .Schema}} <span class="type">{{if eq .ContentType "application/json"}}{{typeName .Schema}}{{else}}{{.ContentType}}{{end}}</span>{{end}}</span></li>
+<li><span class="status">{{.Status}}</span><span>{{inline .Description}}{{if .Schema}} <span class="type">{{if eq .ContentType "application/json"}}{{typeName .Schema}}{{else}}{{.ContentType}}{{end}}</span>{{end}}</span></li>
 {{- end}}{{end}}
 </ul>
-<p class="failures">Errors {{range .Failures}}<a href="#errors" title="{{.Description}}"><span class="status s-{{slice .Status 0 1}}">{{.Status}}</span></a>{{end}}</p>
+<p class="failures">Errors {{range .Failures}}<a href="#errors" title="{{.Description}}"><span class="status">{{.Status}}</span></a>{{end}}</p>
 {{- with .Notes}}
 <ul class="notes">{{range .}}<li>{{inline .}}</li>{{end}}</ul>
 {{- end}}
@@ -163,7 +165,7 @@ curl "<span data-origin>https://asura.example.com</span>/api/v1/monitors" \
 <figure class="code"><figcaption>{{if .Name}}{{.Name}}{{else}}Request{{end}}<span class="js-only">{{if eq $i 0}}<button type="button" class="try" data-operation="{{$.Operation.ID}}">Try it</button>{{end}}<button type="button" class="copy">Copy</button></span></figcaption><pre tabindex="0"><code>{{origin .Text}}</code></pre></figure>
 {{- end}}
 {{- with .Success}}{{if .Example}}
-<figure class="code"><figcaption><span><span class="status s-2">{{.Status}}</span> {{.Text}}</span></figcaption><pre tabindex="0"><code>{{if eq .ContentType "application/json"}}{{json .Example}}{{else}}{{.Example}}{{end}}</code></pre></figure>
+<figure class="code"><figcaption><span><span class="status">{{.Status}}</span> {{.Text}}</span></figcaption><pre tabindex="0"><code>{{if eq .ContentType "application/json"}}{{json .Example}}{{else}}{{.Example}}{{end}}</code></pre></figure>
 {{- end}}{{end}}
 </div>
 </div>

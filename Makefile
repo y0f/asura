@@ -11,7 +11,7 @@ TAILWIND := ./tailwindcss
 TEMPL_VERSION = $(shell go list -m -f '{{.Version}}' github.com/a-h/templ)
 TEMPL = go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION)
 
-.PHONY: all build build-postgres css docs docs-check notices notices-check watch dev check test lint run clean hash-key release generate agent
+.PHONY: all build build-postgres css docs docs-check notices notices-check readme-art watch dev check test lint run clean hash-key release generate agent
 
 all: build
 
@@ -30,6 +30,9 @@ notices:
 
 notices-check:
 	$(RELEASE_ENV) go run ./cmd/notices -check -verify
+
+readme-art:
+	go run ./cmd/readmeart
 
 css: generate
 	$(TAILWIND) -i web/tailwind.input.css -o web/static/tailwind.css --minify

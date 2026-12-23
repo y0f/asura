@@ -41,12 +41,12 @@ templ ProxyListPage(p ProxyListParams) {
 						for _, proxy := range p.Proxies {
 							<tr>
 								<td class="row-title">{ proxy.Name }</td>
-								<td class="num">{ fmt.Sprintf("%s://%s:%d", proxy.Protocol, proxy.Host, proxy.Port) }</td>
+								<td class="font-mono">{ fmt.Sprintf("%s://%s:%d", proxy.Protocol, proxy.Host, proxy.Port) }</td>
 								<td>
 									if proxy.Enabled {
-										@StateDot("Enabled", "ok")
+										@State("Enabled", "ok")
 									} else {
-										@StateDot("Disabled", "muted")
+										@State("Disabled", "muted")
 									}
 								</td>
 								<td>

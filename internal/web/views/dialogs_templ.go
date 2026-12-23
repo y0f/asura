@@ -29,7 +29,7 @@ func ConfirmModal() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div x-data=\"confirmDialog\" x-cloak @confirm.window=\"ask($event.detail)\"><dialog x-dialog=\"open\" class=\"modal-dialog max-w-md\" role=\"alertdialog\" aria-labelledby=\"confirm-title\" aria-describedby=\"confirm-msg confirm-unsaved\"><div class=\"glass-popover modal-panel modal-body\"><h2 id=\"confirm-title\" x-text=\"title\"></h2><p id=\"confirm-msg\" x-show=\"message\" x-text=\"message\"></p><p id=\"confirm-unsaved\" x-show=\"unsaved\">Your unsaved changes on this page will be lost.</p><div class=\"form-actions\"><button autofocus @click=\"open = false\" type=\"button\" class=\"btn-secondary\" x-text=\"cancel\"></button><template x-if=\"url\"><form method=\"POST\" :action=\"url\"><button type=\"submit\" class=\"btn-danger\" x-text=\"action\"></button></form></template><template x-if=\"!url\"><button type=\"button\" @click=\"proceed()\" class=\"btn-danger\" x-text=\"action\"></button></template></div></div></dialog></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div x-data=\"confirmDialog\" x-cloak @confirm.window=\"ask($event.detail)\"><dialog x-dialog=\"open\" class=\"modal-dialog max-w-md\" role=\"alertdialog\" aria-labelledby=\"confirm-title\" aria-describedby=\"confirm-msg confirm-unsaved\"><div class=\"popover modal-panel modal-body\"><h2 id=\"confirm-title\" x-text=\"title\"></h2><p id=\"confirm-msg\" x-show=\"message\" x-text=\"message\"></p><p id=\"confirm-unsaved\" x-show=\"unsaved\">Your unsaved changes on this page will be lost.</p><div class=\"form-actions\"><button autofocus @click=\"open = false\" type=\"button\" class=\"btn-secondary\" x-text=\"cancel\"></button><template x-if=\"url\"><form method=\"POST\" :action=\"url\"><button type=\"submit\" class=\"btn-danger\" x-text=\"action\"></button></form></template><template x-if=\"!url\"><button type=\"button\" @click=\"proceed()\" class=\"btn-danger\" x-text=\"action\"></button></template></div></div></dialog></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -121,7 +121,7 @@ func FormModal(show, maxWidth, titleExpr string) templ.Component {
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "><div class=\"glass-popover modal-panel\"><header><h2 id=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "><div class=\"popover modal-panel\"><header><h2 id=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -218,7 +218,7 @@ func Toast(kind, msg string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, " class=\"toast glass-popover\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, " class=\"toast popover\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

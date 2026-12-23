@@ -1,6 +1,5 @@
 ---
 title: "Escalation policies"
-nav_title: "Escalation policies"
 description: "Escalate unresolved Asura incidents with timed notification steps. Configure policy delays, repeats and monitor assignments."
 permalink: "/escalation-policies.html"
 ---
@@ -33,7 +32,7 @@ With **Repeat**, the policy starts over after the last step. It waits for the de
 - Steps ignore a channel's choice of events and a monitor's choice of channels, but not whether the channel is enabled.
 - Steps can be up to 30 seconds late. During maintenance they wait until it ends.
 - Incidents that were already open when you assign a policy do not use it.
-- An [on-call rotation](api-guide.html#on-call-rotations) does not change who is alerted. A step always alerts the channels it names.
+- A step always alerts the channels it names. An [on-call rotation](api-guide.html#on-call-rotations) does not change that.
 
 ## API {#api}
 

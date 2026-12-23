@@ -57,13 +57,13 @@ func maintenanceState(w *storage.MaintenanceWindow) (label, tone string) {
 	case w.Recurring == "manual" && w.Active:
 		return "Active", "warn"
 	case w.Recurring == "manual":
-		return "Inactive", "neutral"
+		return "Inactive", "muted"
 	case w.Recurring != "":
-		return "Recurring", "info"
+		return "Recurring", "neutral"
 	case now.Before(w.StartTime):
-		return "Scheduled", "info"
+		return "Scheduled", "neutral"
 	case now.After(w.EndTime):
-		return "Ended", "neutral"
+		return "Ended", "muted"
 	default:
 		return "Active", "warn"
 	}
@@ -74,13 +74,6 @@ func toneTextClass(tone string) string {
 		return "text-muted"
 	}
 	return "text-" + tone
-}
-
-func toneDotClass(tone string) string {
-	if tone == "neutral" {
-		return "bg-muted"
-	}
-	return "bg-" + tone
 }
 
 // sameClockToday moves a recurring window's UTC time of day to today, so that
@@ -126,11 +119,11 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 							for _, w := range p.Windows {
 								<tr>
 									<td class="row-title">{ w.Name }</td>
-									<td>
+									<td class="whitespace-nowrap">
 										if w.Recurring == "manual" {
 											Started and stopped by hand
 										} else if w.Recurring == "cron" {
-											<code class="badge num">{ w.CronExpr }</code>
+											<code class="badge font-mono">{ w.CronExpr }</code>
 											<span class="text-muted">{ fmt.Sprintf("%.0f min window", w.EndTime.Sub(w.StartTime).Minutes()) }</span>
 										} else if w.Recurring != "" {
 											switch w.Recurring {
@@ -156,7 +149,7 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 									</td>
 									<td>
 										{{ label, tone := maintenanceState(w) }}
-										@StateDot(label, tone)
+										@State(label, tone)
 									</td>
 									<td>
 										<div class="row-actions">

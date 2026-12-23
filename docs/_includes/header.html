@@ -1,11 +1,18 @@
     <a class="skip" href="#content">Skip to content</a>
     <header class="site-header">
-      <nav aria-label="Main navigation">
-        <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/favicon.svg' | relative_url }}" alt="" width="24" height="24">Asura</a>
-        <div class="site-links">
-          <a href="{{ '/getting-started.html' | relative_url }}"{% if page.url != '/api.html' %} aria-current="true"{% endif %}>Docs</a>
-          <a href="{{ '/api.html' | relative_url }}"{% if page.url == '/api.html' %} aria-current="page"{% endif %}>API</a>
+      <div>
+        <button type="button" class="icon-button menu-open" popovertarget="menu" aria-label="Open menu"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg></button>
+        <a class="brand" href="{{ '/' | relative_url }}"><picture><source srcset="{{ '/assets/wordmark-dark.svg' | relative_url }}" media="(prefers-color-scheme: dark)"><img src="{{ '/assets/wordmark.svg' | relative_url }}" alt="Asura" width="104" height="32"></picture></a>
+        <nav class="site-links" aria-label="Main">
+          <a href="{{ '/getting-started.html' | relative_url }}"{% if page.layout == 'default' %} aria-current="true"{% endif %}>Docs</a>
+          <a href="{{ '/api.html' | relative_url }}"{% if page.layout == 'reference' %} aria-current="page"{% endif %}>API</a>
           <a href="https://github.com/y0f/asura">GitHub</a>
-        </div>
-      </nav>
+        </nav>
+        <button type="button" class="search-open js-only" aria-label="Search" aria-keyshortcuts="Control+K Meta+K"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+      </div>
     </header>
+    <dialog class="search" aria-label="Search the documentation" data-index="{{ '/assets/search.json' | relative_url }}">
+      <form method="dialog"><input type="search" placeholder="Search the documentation" aria-label="Search the documentation" autocomplete="off" spellcheck="false"><button type="submit" value="close">Close</button></form>
+      <p role="status" hidden></p>
+      <ul></ul>
+    </dialog>

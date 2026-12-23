@@ -1,23 +1,15 @@
 ---
 title: "Upgrade"
-nav_title: "Upgrade"
 description: "Upgrade a self-hosted Asura safely. Back up, install the new version, check the result and see what changed in each release."
 permalink: "/upgrade.html"
 ---
 
 # Upgrade {#upgrade}
 
-Your configuration and data stay. A new version changes the database when it first starts, and an older version cannot read it afterwards, so make a backup first.
+An upgrade keeps your configuration and data.
 
-<details class="contents">
-<summary>On this page</summary>
-<div markdown="1">
-
-* Contents
-{:toc}
-
-</div>
-</details>
+Make a backup first. A new version changes the database when it first starts, and an older version cannot read it afterwards.
+{: .warning}
 
 ## Steps {#steps}
 
@@ -27,7 +19,7 @@ Your configuration and data stay. A new version changes the database when it fir
 
    ```sh
    git fetch --tags
-   git checkout v4.0.0
+   git checkout v4.1.1
    ```
 
    On a Linux service:
@@ -36,13 +28,15 @@ Your configuration and data stay. A new version changes the database when it fir
    sudo bash install.sh
    ```
 
+   With PostgreSQL, do not use the installer, because it installs a build with SQLite only. [Build Asura with PostgreSQL](deployment.html#optional-postgresql-build), replace the binary that the service starts, and restart the service.
+
    In Docker:
 
    ```sh
-   VERSION=v4.0.0 docker compose up -d --build
+   VERSION=v4.1.1 docker compose up -d --build
    ```
 
-   If you use the published image instead, set its tag to `ghcr.io/y0f/asura:4.0.0`, then run `docker compose pull` and `docker compose up -d`.
+   If you use the published image instead, set its tag to `ghcr.io/y0f/asura:4.1.1`, then run `docker compose pull` and `docker compose up -d`.
 
 4. Check it, then sign in and look at a few monitors.
 
@@ -72,6 +66,16 @@ You lose what Asura recorded after the backup.
 
 ## What changed {#versions}
 
+### 4.1 {#v4-1}
+
+The database and the configuration are the same as in 4.0. These changes may need something from you:
+
+| If you | Then |
+| --- | --- |
+| Have your own CSS on a status page | Services and incidents are now table rows, `status-history` is the list of days with problems, and some classes and variables are gone. Compare your CSS with the [classes you can use](status-pages.html#custom-css) |
+| Sort monitors by `status` in the API | Problems now come first: down, degraded, pending, up, then paused. The order used to be alphabetical |
+{: .stacked}
+
 ### 4.0 {#v4}
 
 The [changelog](https://github.com/y0f/asura/blob/main/CHANGELOG.md) lists what is new since 3.0. These changes may need something from you:
@@ -88,3 +92,4 @@ The [changelog](https://github.com/y0f/asura/blob/main/CHANGELOG.md) lists what 
 | Open Asura over plain HTTP, through a proxy on a port other than 80 | Set `external_url` to the address in your browser. Without it, signing in can fail with "Forbidden" |
 | Use the API in scripts | Tell errors apart by `code`, not by their text. An empty list is `[]`, not `null`. A body that is too large gets 413 and a feature that is off 503 |
 | Receive webhooks | An alert can arrive twice. Ignore an `X-Asura-Delivery` you have seen |
+{: .stacked}
