@@ -426,22 +426,7 @@ func walkJSONPath(jsonStr string, path string) (any, error) {
 
 // splitPath splits "a.b[0].c" into ["a", "b[0]", "c"]
 func splitPath(path string) []string {
-	var parts []string
-	current := ""
-	for _, ch := range path {
-		if ch == '.' {
-			if current != "" {
-				parts = append(parts, current)
-				current = ""
-			}
-		} else {
-			current += string(ch)
-		}
-	}
-	if current != "" {
-		parts = append(parts, current)
-	}
-	return parts
+	return strings.FieldsFunc(path, func(r rune) bool { return r == '.' })
 }
 
 // parsePathPart parses "name[0][1]" into ("name", []int{0, 1}, nil) or
