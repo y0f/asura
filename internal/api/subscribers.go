@@ -132,6 +132,10 @@ func (h *Handler) SubscribeAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.requireStatusPageAuth(w, r, page) {
 		return
 	}
+	if page.PasswordHash != "" && r.Header.Get(statusPagePasswordHeader) == "" && h.fromOtherOrigin(r) {
+		httputil.WriteError(w, http.StatusForbidden, "cross-origin requests must send the page password")
+		return
+	}
 	if !page.ShowIncidents {
 		httputil.WriteError(w, http.StatusServiceUnavailable, "this status page does not take subscriptions")
 		return
@@ -157,4 +161,13 @@ func (h *Handler) SubscribeAPI(w http.ResponseWriter, r *http.Request) {
 		status = "confirmation email queued"
 	}
 	httputil.WriteJSON(w, http.StatusCreated, map[string]string{"status": status})
+}
+
+// fromOtherOrigin reports whether a browser sent r from a page of another
+// origin, where the visitor's cookie proves nothing about the sender.
+func (h *Handler) fromOtherOrigin(r *http.Request) bool {
+	if r.Header.Get("Sec-Fetch-Site") == "" && r.Header.Get("Origin") == "" {
+		return false // not a browser, or one that did not say
+	}
+	return !httputil.SameOrigin(r, h.cfg.Server.ExternalURL, h.cfg.TrustedNets())
 }

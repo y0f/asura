@@ -15,6 +15,7 @@
 - User names and passwords in the addresses of ntfy, Gotify and Matrix channels are no longer shown
 - A proxy keeps its saved password only when its host stays exactly the same, apart from the capitals A to Z
 - Subscribers no longer hear of incidents on a status page that does not list them, and such a page takes no subscriptions
+- Another site can no longer subscribe with a visitor's access to a protected status page
 
 ### Fixed
 

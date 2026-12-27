@@ -1,6 +1,7 @@
 package httputil
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -160,6 +162,42 @@ func IsTrusted(ip net.IP, nets []net.IPNet) bool {
 		}
 	}
 	return false
+}
+
+// SameOrigin reports whether a browser sent r from a page of Asura. Browsers say
+// so in Sec-Fetch-Site, but not over plain HTTP. There the page's origin must be
+// the address r was sent to or externalURL, which a proxy may have hidden.
+func SameOrigin(r *http.Request, externalURL string, trustedNets []net.IPNet) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site == "same-origin" || site == "none"
+	}
+	origin := FormOrigin(r)
+	if origin.Host == "" {
+		return false
+	}
+	if external, err := url.Parse(externalURL); err == nil && origin.Scheme == external.Scheme && strings.EqualFold(origin.Host, external.Host) {
+		return true
+	}
+	return strings.EqualFold(origin.Host, r.Host) || strings.EqualFold(origin.Host, forwardedHost(r, trustedNets))
+}
+
+// FormOrigin is the address of the page that sent a form, as its browser sees
+// it. Without one it is empty.
+func FormOrigin(r *http.Request) *url.URL {
+	origin, err := url.Parse(cmp.Or(r.Header.Get("Origin"), r.Header.Get("Referer")))
+	if err != nil {
+		return &url.URL{}
+	}
+	return origin
+}
+
+// forwardedHost is the host a trusted proxy received the request for.
+func forwardedHost(r *http.Request, trustedNets []net.IPNet) string {
+	remote, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if ip := net.ParseIP(remote); ip != nil && IsTrusted(ip, trustedNets) {
+		return r.Header.Get("X-Forwarded-Host")
+	}
+	return ""
 }
 
 type RateLimiter struct {

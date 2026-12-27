@@ -126,3 +126,16 @@ func TestSubscriptionPasswordAttemptsSharePageLimiter(t *testing.T) {
 		}
 	}
 }
+
+// Over plain HTTP browsers send no Sec-Fetch-Site, and "Origin: null" from a page
+// with the no-referrer policy.
+func TestStatusPageLetsItsFormSendAnOrigin(t *testing.T) {
+	srv, _ := testServer(t)
+	t.Cleanup(srv.Close)
+	page := createTestStatusPage(t, srv, "")
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/"+page.Slug, nil))
+	if got := w.Header().Get("Referrer-Policy"); w.Code != http.StatusOK || got != "same-origin" {
+		t.Errorf("status %d, Referrer-Policy %q", w.Code, got)
+	}
+}

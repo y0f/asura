@@ -21,6 +21,7 @@ import (
 	"github.com/y0f/asura/v4/internal/config"
 	"github.com/y0f/asura/v4/internal/httputil"
 	"github.com/y0f/asura/v4/internal/notifier"
+	"github.com/y0f/asura/v4/internal/pageauth"
 	"github.com/y0f/asura/v4/internal/storage"
 )
 
@@ -291,5 +292,38 @@ func TestDefaultConfigLoginSurvivesNextRequest(t *testing.T) {
 	}
 	if w := authedGet(h, cookie); w.Code != 200 {
 		t.Fatalf("next request after login -> %d %q", w.Code, w.Header().Get("Location"))
+	}
+}
+
+func TestSubscribingToAProtectedPageNeedsItsOwnForm(t *testing.T) {
+	h, store := storeHandler(t)
+	h.cfg.Subscriptions.Enabled = true
+	h.cfg.Monitor.AllowPrivateTargets = true
+	h.loginRL = httputil.NewRateLimiter(10, 10)
+	hash, err := pageauth.Hash("page-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := &storage.StatusPage{Slug: "internal", Title: "Internal", Enabled: true, ShowIncidents: true, PasswordHash: hash}
+	if err := store.CreateStatusPage(t.Context(), sp); err != nil {
+		t.Fatal(err)
+	}
+	cookie, err := pageauth.IssueCookie(sp.ID, sp.PasswordHash, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for site, want := range map[string]int{"same-site": 0, "cross-site": 0, "same-origin": 1} {
+		form := url.Values{"type": {"webhook"}, "webhook_url": {"https://hooks.example/" + site}}
+		r := httptest.NewRequest("POST", "/internal/subscribe", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Sec-Fetch-Site", site)
+		r.AddCookie(&http.Cookie{Name: statusPageCookie(sp.ID), Value: cookie})
+		before, _ := store.ListConfirmedSubscribers(t.Context(), sp.ID)
+		w := httptest.NewRecorder()
+		h.StatusPageSubscribe(w, r, sp.ID)
+		after, _ := store.ListConfirmedSubscribers(t.Context(), sp.ID)
+		if added := len(after) - len(before); added != want {
+			t.Errorf("%s: %d subscribers added, want %d (status %d)", site, added, want, w.Code)
+		}
 	}
 }
