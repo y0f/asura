@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,5 +99,16 @@ func TestReadLine(t *testing.T) {
 		if got, err := readLine(strings.NewReader(input)); got != want || (err == nil) != (want != "") {
 			t.Errorf("readLine(%q) = %q, %v", input, got, err)
 		}
+	}
+}
+
+func TestTOTPSecretStaysOutOfProcessArguments(t *testing.T) {
+	const secret = "otpauth://totp/Asura:admin?secret=PRIVATE"
+	cmd := qrCommand(secret)
+	if strings.Contains(strings.Join(cmd.Args, " "), "PRIVATE") {
+		t.Errorf("arguments: %q", cmd.Args)
+	}
+	if got, err := io.ReadAll(cmd.Stdin); err != nil || string(got) != secret {
+		t.Errorf("standard input: %q, %v", got, err)
 	}
 }
