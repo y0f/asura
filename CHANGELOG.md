@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Docker Compose installs the published image, so it no longer needs a clone or a build
+
 ## v4.1.1
 
 A calmer interface, a new logo and new documentation.

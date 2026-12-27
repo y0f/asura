@@ -13,30 +13,34 @@ Make a backup first. A new version changes the database when it first starts, an
 
 ## Steps {#steps}
 
-1. Read [what changed](#versions) in each version after yours. `asura --version` prints yours; in Docker, use `git describe --tags`.
+1. Read [what changed](#versions) in each version after yours. `asura --version` prints yours; in Docker, use `docker compose exec asura ./asura --version`.
 2. [Back up](backup.html) the database, `config.yaml` and the encryption key.
-3. Install the new version from your checkout of the repository. Monitoring pauses while Asura restarts.
+3. Install the new version. Monitoring pauses while Asura restarts.
+
+   On a Linux service, from your checkout of the repository:
 
    ```sh
    git fetch --tags
    git checkout v4.1.1
-   ```
-
-   On a Linux service:
-
-   ```sh
    sudo bash install.sh
    ```
 
    With PostgreSQL, do not use the installer, because it installs a build with SQLite only. [Build Asura with PostgreSQL](deployment.html#optional-postgresql-build), replace the binary that the service starts, and restart the service.
 
-   In Docker:
+   In Docker, first change `ASURA_VERSION` if you set it in `.env`:
 
    ```sh
-   VERSION=v4.1.1 docker compose up -d --build
+   docker compose pull
+   docker compose up -d
    ```
 
-   If you use the published image instead, set its tag to `ghcr.io/y0f/asura:4.1.1`, then run `docker compose pull` and `docker compose up -d`.
+   If you build the image from a checkout, as installations up to 4.1.1 did, check out the new version there instead:
+
+   ```sh
+   git fetch --tags
+   git checkout v4.1.1
+   VERSION=v4.1.1 docker compose up -d --build
+   ```
 
 4. Check it, then sign in and look at a few monitors.
 
@@ -60,7 +64,7 @@ It makes a backup, tells you which changes apply, and asks before it restarts As
 ## Go back {#go-back}
 
 1. Stop Asura and [restore the backup](backup.html#verify-and-restore), but do not start it: the new version would upgrade the database again.
-2. Check out the old version and install it as above. That starts Asura.
+2. Install the old version as above, which starts Asura. For the published Docker image, set it in `.env` first, such as `ASURA_VERSION=4.0.0`.
 
 You lose what Asura recorded after the backup.
 

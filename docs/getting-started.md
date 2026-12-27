@@ -11,10 +11,9 @@ Install Asura with [Docker Compose](#docker-compose), as a [Linux service](#linu
 ## Docker Compose {#docker-compose}
 
 ```sh
-git clone https://github.com/y0f/asura.git
-cd asura
-cp config.docker.example.yaml config.yaml
-docker compose build
+mkdir asura && cd asura
+curl -fsSLO https://raw.githubusercontent.com/y0f/asura/main/docker-compose.yml
+curl -fsSLo config.yaml https://raw.githubusercontent.com/y0f/asura/main/config.docker.example.yaml
 docker compose run --rm --no-deps asura --setup
 ```
 
@@ -42,6 +41,8 @@ Open <http://localhost:8090> and sign in with the API key.
 - If the browser refuses the session cookie over plain HTTP, set `auth.session.cookie_secure: false` in `config.yaml` until you have [HTTPS](deployment.html).
 
 Only this computer can reach port 8090. The database is in the `asura-data` volume. `docker compose down` keeps it, and `docker compose down --volumes` deletes it.
+
+This installs the latest release. To choose one yourself, add a line such as `ASURA_VERSION=4.1.1` to `.env`.
 
 ## Linux service {#linux-service}
 

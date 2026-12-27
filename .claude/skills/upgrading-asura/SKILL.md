@@ -5,16 +5,16 @@ description: Upgrades a running Asura installation to the latest or a given rele
 
 # Upgrading Asura
 
-Run these steps in order on the server, from its checkout of `y0f/asura`. Stop and ask when one fails.
+Run these steps in order on the server, from its checkout of `y0f/asura`. A Docker installation can have none: then read the documentation from a clone in a temporary directory, and run `docker compose` where its `docker-compose.yml` is. Stop and ask when one fails.
 
 ## 1. Look
 
 | Installation | How to tell | Version |
 | --- | --- | --- |
 | Linux service | `systemctl cat asura` works | `asura --version` |
-| Docker | `docker compose ps asura` lists it | `git describe --tags`, or the image tag if it uses `ghcr.io/y0f/asura` |
+| Docker | `docker compose ps asura` lists it | `docker compose exec asura ./asura --version` |
 
-Find the database with `sudo grep -E '^ *(driver|path):' /etc/asura/config.yaml`, or the `config.yaml` in the checkout for Docker. `driver: postgres` means PostgreSQL, anything else SQLite. Do not open the file, because it holds secrets.
+Find the database with `sudo grep -E '^ *(driver|path):' /etc/asura/config.yaml`, or the `config.yaml` next to `docker-compose.yml` for Docker. `driver: postgres` means PostgreSQL, anything else SQLite. Do not open the file, because it holds secrets.
 
 `git status` must be clean. A local change there is the administrator's, so ask before touching it.
 
@@ -50,7 +50,7 @@ sudo bash install.sh
 VERSION="$version" docker compose up -d --build
 ```
 
-- **Published image:** set the new tag, without the `v`, then `docker compose pull` and `docker compose up -d`.
+- **Published Docker image** (`docker-compose.yml` names `ghcr.io/y0f/asura` and there is no checkout): leave out the commands above. Set `ASURA_VERSION` in `.env` to the version without the `v`, then `docker compose pull` and `docker compose up -d`.
 - **PostgreSQL:** do not run `install.sh`, which installs a build with SQLite only. Run `make build-postgres`, replace the binary that the service starts with `asura-postgres`, and restart the service.
 
 Leave `config.yaml` alone, except for a change from step 2 that the user agreed to.

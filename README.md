@@ -61,13 +61,6 @@ Monitors, results and incidents are stored in SQLite, with no other services to 
 
 ## Why Asura?
 
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/benchmark-dark.svg">
-    <img src="assets/readme/benchmark.svg" alt="1,000+ monitors on a $5/month VPS, drawn as one square for each monitor.">
-  </picture>
-</p>
-
 | Aspect | Asura | [Uptime Kuma 2.5.9](https://github.com/louislam/uptime-kuma/releases/tag/2.5.9) |
 |---|---|---|
 | **Install** | A single binary, Docker container or Linux service. | [Docker or Node.js/npm setup.](https://github.com/louislam/uptime-kuma/blob/2.5.9/README.md) |
@@ -82,10 +75,9 @@ Monitors, results and incidents are stored in SQLite, with no other services to 
 With Docker:
 
 ```sh
-git clone https://github.com/y0f/asura.git
-cd asura
-cp config.docker.example.yaml config.yaml
-docker compose build
+mkdir asura && cd asura
+curl -fsSLO https://raw.githubusercontent.com/y0f/asura/main/docker-compose.yml
+curl -fsSLo config.yaml https://raw.githubusercontent.com/y0f/asura/main/config.docker.example.yaml
 docker compose run --rm --no-deps asura --setup
 ```
 

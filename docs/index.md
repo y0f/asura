@@ -22,10 +22,9 @@ Asura checks your websites, APIs and network services, alerts you when one fails
 Install it with Docker Compose:
 
 ```sh
-git clone https://github.com/y0f/asura.git
-cd asura
-cp config.docker.example.yaml config.yaml
-docker compose build
+mkdir asura && cd asura
+curl -fsSLO https://raw.githubusercontent.com/y0f/asura/main/docker-compose.yml
+curl -fsSLo config.yaml https://raw.githubusercontent.com/y0f/asura/main/config.docker.example.yaml
 docker compose run --rm --no-deps asura --setup
 ```
 

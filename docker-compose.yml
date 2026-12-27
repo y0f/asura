@@ -1,5 +1,7 @@
 services:
   asura:
+    # `docker compose up --build` builds this checkout instead.
+    image: ghcr.io/y0f/asura:${ASURA_VERSION:-latest}
     build:
       context: .
       args:
