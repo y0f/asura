@@ -203,15 +203,9 @@ func isInWindow(mw *MaintenanceWindow, at time.Time) bool {
 		if err != nil {
 			return false
 		}
-		// The window covers [fire minute, fire minute + duration): look back
-		// over the minutes that began less than its duration ago.
-		dur := mw.EndTime.Sub(mw.StartTime)
-		for minute := at.Truncate(time.Minute); at.Sub(minute) < dur; minute = minute.Add(-time.Minute) {
-			if expr.Matches(minute) {
-				return true
-			}
-		}
-		return false
+		// The window covers [fire minute, fire minute + duration).
+		_, ok := expr.Previous(at, mw.EndTime.Sub(mw.StartTime))
+		return ok
 	case "daily":
 		return inRecurringWindow(mw, at, func(time.Time) bool { return true })
 	case "weekly":
