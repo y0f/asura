@@ -560,7 +560,7 @@ var _safeCSSProperties = map[string]bool{
 	"content": true, "box-sizing": true, "float": true, "clear": true,
 }
 
-var _dangerousValuePattern = regexp.MustCompile(`(?i)(javascript|vbscript|expression\s*\(|behavior\s*:|@import|@charset|-moz-binding|url\s*\(|data\s*:)`)
+var _dangerousValuePattern = regexp.MustCompile(`(?i)(javascript|vbscript|expression\s*\(|behavior\s*:|@import|@charset|-moz-binding|url\s*\(|\b(image|image-set|cross-fade|src|element|paint)\(|data\s*:)`)
 
 var _cssCommentPattern = regexp.MustCompile(`/\*[\s\S]*?\*/`)
 
@@ -807,6 +807,7 @@ func sanitizeAnalyticsScript(input string) string {
 }
 
 func sanitizeCSSDeclarations(body string) string {
+	body = strings.ReplaceAll(body, "\\", "") // escapes can spell a blocked name
 	declarations := strings.Split(body, ";")
 	var safe []string
 

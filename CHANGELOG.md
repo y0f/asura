@@ -19,6 +19,7 @@
 - Upgrading from a version without agent assignments no longer assigns an agent to a monitor whose settings hold the same request field twice
 - Deleting a channel no longer names escalation policies and on-call rotations that you may not see
 - Deleting a monitor's history stops when the monitor moves to a group that you may not change
+- Custom CSS can no longer load images with functions such as `image-set()`, or with an escaped `url()` in the header HTML
 
 ### Fixed
 

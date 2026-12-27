@@ -8,12 +8,13 @@ import (
 	"github.com/y0f/asura/v4/internal/validate"
 )
 
-// publicStatusBranding sanitizes even legacy stored HTML without rewriting
+// publicStatusBranding sanitizes even legacy stored HTML and CSS without rewriting
 // configuration. Only this response receives the page's exact image origins;
 // analytics scripts cannot expand script-src or connect-src.
 func (h *Handler) publicStatusBranding(page *storage.StatusPage) (*storage.StatusPage, string) {
 	safe := *page
 	safe.CustomHeaderHTML = validate.SanitizeStatusPageHeader(page.CustomHeaderHTML)
+	safe.CustomCSS = validate.SanitizeStatusPageCSS(page.CustomCSS)
 	safe.AnalyticsScript = validate.SanitizeStatusPageAnalytics(page.AnalyticsScript)
 	var origins []string
 	var origin string
