@@ -8,6 +8,10 @@
 - Monthly maintenance that starts on the 29th, 30th or 31st now also runs in shorter months, on their last day
 - PagerDuty and Opsgenie close the alert about maintenance when it ends, and give it their lowest severity. Deleting a maintenance window that is on, or its last monitor, also ends it
 
+### Security
+
+- Changing the `Host` header of an HTTP or WebSocket monitor needs the saved credentials again, except for super admins
+
 ### Fixed
 
 - Conditions on a response header look at every value when the header is sent more than once, such as `Set-Cookie`

@@ -110,6 +110,9 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 			return err
 		}
 	}
+	if err := checkHostHeaderName(input); err != nil {
+		return err
+	}
 	prepared := *next
 	if clear["assertions"] {
 		prepared.Assertions = json.RawMessage(`[]`)
@@ -125,7 +128,8 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	var retainedTarget bool
 	prepared.Target, retainedTarget = mergeURL(next.Target, old.Target, MonitorTarget(old.Type, old.Target), clear["target"])
 	proxyChanged := !sameID(prepared.ProxyID, old.ProxyID)
-	if retainedTarget && proxyChanged && !canRetarget {
+	hostChanged := requestHost(&prepared, input, prev, clear) != requestHost(old, prev, nil, nil)
+	if retainedTarget && (proxyChanged || hostChanged) && !canRetarget {
 		return credentialDestinationError()
 	}
 	oldOAuth, err := settingString(prev, "oauth2_token_url")
@@ -146,10 +150,10 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	if resolvedOAuth != "" || oldOAuth != "" {
 		input["oauth2_token_url"] = resolvedOAuth
 	}
-	if retainedOAuth && (proxyChanged || prepared.Target != old.Target) && !canRetarget {
+	if retainedOAuth && (proxyChanged || hostChanged || prepared.Target != old.Target) && !canRetarget {
 		return credentialDestinationError()
 	}
-	changed := prepared.Target != old.Target || proxyChanged || resolvedOAuth != oldOAuth
+	changed := prepared.Target != old.Target || proxyChanged || hostChanged || resolvedOAuth != oldOAuth
 	merge := monitorPrivateMerge{clear: clear, canRetarget: canRetarget, retainedPrivate: retainedTarget || retainedOAuth}
 	for _, key := range append(slices.Clone(secretKeys), monitorPayloadKeys...) {
 		if err := merge.stringField(input, prev, key, key, omitted, changed); err != nil {
@@ -182,6 +186,71 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	}
 	*next = prepared
 	return nil
+}
+
+// requestHost is the host that a request of m names in its Host header, which
+// decides who reads it when several sites share an address. A blank header
+// keeps the one in saved.
+func requestHost(m *storage.Monitor, settings, saved map[string]any, clear map[string]bool) string {
+	if m.Type != "http" && m.Type != "websocket" {
+		return ""
+	}
+	host := hostHeader(settings)
+	if clear["headers.host"] {
+		host = ""
+	} else if host == "" && hasHostHeader(settings) {
+		host = hostHeader(saved)
+	}
+	if host == "" {
+		if target, err := url.Parse(m.Target); err == nil {
+			host = target.Host
+		}
+	}
+	return lowerASCII(host)
+}
+
+// checkHostHeaderName refuses a name that equals Host only when Unicode letters
+// are folded, such as with a long s. Requests would use it as the Host, but it
+// would not be matched with the saved one.
+func checkHostHeaderName(settings map[string]any) error {
+	headers, _ := settings["headers"].(map[string]any)
+	for name := range headers {
+		if strings.EqualFold(name, "Host") && lowerASCII(name) != "host" {
+			return fmt.Errorf("invalid header name %q", name)
+		}
+	}
+	return nil
+}
+
+func hostHeader(settings map[string]any) string {
+	headers, _ := settings["headers"].(map[string]any)
+	for name, value := range headers {
+		if text, _ := value.(string); text != "" && strings.EqualFold(name, "Host") {
+			return text
+		}
+	}
+	return ""
+}
+
+func hasHostHeader(settings map[string]any) bool {
+	headers, _ := settings["headers"].(map[string]any)
+	for name := range headers {
+		if strings.EqualFold(name, "Host") {
+			return true
+		}
+	}
+	return false
+}
+
+// lowerASCII leaves other letters alone: names that differ in their case may
+// be different domains.
+func lowerASCII(host string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, host)
 }
 
 func credentialDestinationError() error {
