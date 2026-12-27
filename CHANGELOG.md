@@ -16,6 +16,7 @@
 - A proxy keeps its saved password only when its host stays exactly the same, apart from the capitals A to Z
 - Subscribers no longer hear of incidents on a status page that does not list them, and such a page takes no subscriptions
 - Another site can no longer subscribe with a visitor's access to a protected status page
+- Upgrading from a version without agent assignments no longer assigns an agent to a monitor whose settings hold the same request field twice
 
 ### Fixed
 
