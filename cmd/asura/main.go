@@ -29,7 +29,7 @@ var version = "dev"
 
 func main() {
 	configPath := flag.String("config", "config.yaml", "path to configuration file")
-	hashKey := flag.String("hash-key", "", "hash an API key and exit")
+	hashKey := flag.String("hash-key", "", "hash an API key and exit; - reads the key from standard input")
 	setup := flag.Bool("setup", false, "generate an API key and exit")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	setupTOTP := flag.String("setup-totp", "", "set up TOTP for an API key name and exit")
@@ -66,6 +66,15 @@ func main() {
 		os.Exit(0)
 	}
 
+	if *hashKey == "-" {
+		fmt.Fprint(os.Stderr, "Enter API key: ")
+		key, err := readLine(os.Stdin)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: read API key: %v\n", err)
+			os.Exit(1)
+		}
+		*hashKey = key
+	}
 	if *hashKey != "" {
 		if err := config.CheckAPIKeyStrength(*hashKey); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v; generate a key with --setup\n", err)

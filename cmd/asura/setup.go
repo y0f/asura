@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/y0f/asura/v4/internal/config"
@@ -137,6 +141,17 @@ func handleRemoveTOTP(ctx context.Context, store storage.Store, name string) err
 	}
 	fmt.Printf("TOTP removed for %q\n", name)
 	return nil
+}
+
+// readLine reads a secret that must not be in the process arguments, which
+// other users of the host can read.
+func readLine(r io.Reader) (string, error) {
+	line, err := bufio.NewReader(r).ReadString('\n')
+	line = strings.TrimRight(line, "\r\n")
+	if line != "" {
+		return line, nil
+	}
+	return "", cmp.Or(err, errors.New("nothing entered"))
 }
 
 func printQR(data string) {

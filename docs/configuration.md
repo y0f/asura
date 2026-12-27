@@ -112,8 +112,10 @@ In Docker, use `docker compose run --rm --no-deps asura --setup`.
 To use a key of your own, at least 32 random characters:
 
 ```sh
-asura --hash-key "your-secret-key"
+asura --hash-key -
 ```
+
+Asura then asks for the key. Do not put the key itself in the command, where other users of the machine can read it.
 
 ### Use a key {#using-a-key}
 
