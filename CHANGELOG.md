@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v4.1.2
+
+Security fixes for monitors, notifications and status pages, and more reliable conditions and maintenance.
+
+The database and the configuration are the same as in 4.1.1. Read [what changed](https://y0f.github.io/asura/upgrade.html#v4-1-2) before you upgrade, and update your agents too.
 
 ### Changed
 

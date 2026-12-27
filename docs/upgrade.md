@@ -21,7 +21,7 @@ Make a backup first. A new version changes the database when it first starts, an
 
    ```sh
    git fetch --tags
-   git checkout v4.1.1
+   git checkout v4.1.2
    sudo bash install.sh
    ```
 
@@ -38,8 +38,8 @@ Make a backup first. A new version changes the database when it first starts, an
 
    ```sh
    git fetch --tags
-   git checkout v4.1.1
-   VERSION=v4.1.1 docker compose up -d --build
+   git checkout v4.1.2
+   VERSION=v4.1.2 docker compose up -d --build
    ```
 
 4. Check it, then sign in and look at a few monitors.
@@ -69,6 +69,25 @@ It makes a backup, tells you which changes apply, and asks before it restarts As
 You lose what Asura recorded after the backup.
 
 ## What changed {#versions}
+
+### 4.1.2 {#v4-1-2}
+
+The database and the configuration are the same as in 4.1.1. These changes may need something from you:
+
+| If you | Then |
+| --- | --- |
+| Run agents | Update them too, or they cannot check domain names with letters such as `ü` |
+| Edit monitors without being a super administrator | Enter the saved credentials again when you change the `Host` header, and saved headers and bodies when you add an agent |
+| Read a user name or password from the address of an ntfy, Gotify or Matrix channel in the API | It is no longer shown. To remove one, name the setting in `clear_secrets` |
+| Have subscribers on a status page that does not list incidents | They no longer get messages. Turn on incidents for the page to send them |
+| Load images from your own CSS with functions such as `image-set()` | These are removed. Use the logo or an image in the header HTML |
+| Have monthly maintenance on the 29th, 30th or 31st | It now also runs in shorter months, on their last day |
+| Compare a header that is sent more than once with `neq` or `not_contains` | The condition now looks at every value, so it can fail where it passed |
+| Turn maintenance that is on into a schedule, or back, in a script | The API key now needs `maintenance.toggle` |
+| Have maintenance on during the upgrade, with PagerDuty or Opsgenie | Close its alert there by hand |
+{: .stacked}
+
+Before you go back to 4.1.1, end maintenance that is on, and write cron expressions such as `9-17/2` in full: 4.1.1 never runs them.
 
 ### 4.1 {#v4-1}
 
