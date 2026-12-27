@@ -13,7 +13,7 @@ import (
 )
 
 func Evaluate(assertionsJSON json.RawMessage, statusCode int, body string,
-	headers map[string]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionResult {
+	headers map[string][]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionResult {
 
 	cs, err := Parse(assertionsJSON)
 	if err != nil {
@@ -47,7 +47,7 @@ func Evaluate(assertionsJSON json.RawMessage, statusCode int, body string,
 }
 
 func evalGroup(g ConditionGroup, statusCode int, body string,
-	headers map[string]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionResult {
+	headers map[string][]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionResult {
 
 	if !validLogic(g.Operator) {
 		return AssertionResult{Message: "invalid assertion group operator"}
@@ -109,7 +109,7 @@ func combinePasses(passes []bool, operator string) bool {
 }
 
 func evaluateSingle(a Assertion, statusCode int, body string,
-	headers map[string]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionDetail {
+	headers map[string][]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionDetail {
 
 	switch a.Type {
 	case "status_code":
@@ -200,13 +200,17 @@ func evalJSONPath(a Assertion, body string) AssertionDetail {
 		}
 	}
 
-	actual := jsonText(val)
+	actual, spellings := jsonText(val), []string(nil)
+	if val == nil {
+		// Conditions had to write null as Go prints it.
+		actual, spellings = "null", []string{"<nil>"}
+	}
 
 	if a.Operator == "exists" {
 		return AssertionDetail{Assertion: a, Pass: true, Actual: actual}
 	}
 
-	pass := compareString(actual, a.Value, a.Operator)
+	pass := compareStrings(append(spellings, actual), a.Value, a.Operator)
 	msg := ""
 	if !pass {
 		msg = fmt.Sprintf("json_path %s: expected %s %s, got %s", a.Target, a.Operator, a.Value, truncate(actual, 100))
@@ -214,27 +218,28 @@ func evalJSONPath(a Assertion, body string) AssertionDetail {
 	return AssertionDetail{Assertion: a, Pass: pass, Actual: actual, Message: msg}
 }
 
-func evalHeader(a Assertion, headers map[string]string) AssertionDetail {
+func evalHeader(a Assertion, headers map[string][]string) AssertionDetail {
 	headerName := a.Target
-	val, exists := headers[headerName]
+	values, exists := headers[headerName]
 	if !exists {
 		// Try case-insensitive
 		for k, v := range headers {
 			if strings.EqualFold(k, headerName) {
-				val = v
+				values = v
 				exists = true
 				break
 			}
 		}
 	}
 
+	actual := strings.Join(values, ", ")
 	if a.Operator == "exists" {
 		pass := exists
 		msg := ""
 		if !pass {
 			msg = fmt.Sprintf("header: %s does not exist", headerName)
 		}
-		return AssertionDetail{Assertion: a, Pass: pass, Actual: val, Message: msg}
+		return AssertionDetail{Assertion: a, Pass: pass, Actual: actual, Message: msg}
 	}
 
 	if !exists {
@@ -244,12 +249,12 @@ func evalHeader(a Assertion, headers map[string]string) AssertionDetail {
 		}
 	}
 
-	pass := compareString(val, a.Value, a.Operator)
+	pass := compareStrings(values, a.Value, a.Operator)
 	msg := ""
 	if !pass {
-		msg = fmt.Sprintf("header %s: expected %s %s, got %s", headerName, a.Operator, a.Value, truncate(val, 100))
+		msg = fmt.Sprintf("header %s: expected %s %s, got %s", headerName, a.Operator, a.Value, truncate(actual, 100))
 	}
-	return AssertionDetail{Assertion: a, Pass: pass, Actual: val, Message: msg}
+	return AssertionDetail{Assertion: a, Pass: pass, Actual: actual, Message: msg}
 }
 
 func evalResponseTime(a Assertion, responseTimeMs int64) AssertionDetail {
@@ -273,7 +278,11 @@ func evalCertExpiry(a Assertion, certExpiry *int64) AssertionDetail {
 
 	// Value is in days
 	expectedDays, err := strconv.ParseInt(a.Value, 10, 64)
-	daysUntilExpiry := (*certExpiry - _nowFunc().Unix()) / 86400
+	left := *certExpiry - _nowFunc().Unix()
+	daysUntilExpiry := left / 86400
+	if left%86400 < 0 {
+		daysUntilExpiry-- // Expired for part of a day is not zero days left.
+	}
 	actual := strconv.FormatInt(daysUntilExpiry, 10)
 
 	pass := err == nil && compareInt64(daysUntilExpiry, expectedDays, a.Operator)
@@ -502,6 +511,18 @@ func compareInt64(actual, expected int64, op string) bool {
 	default:
 		return false
 	}
+}
+
+// compareStrings compares a target that has more than one value. One of them
+// must match, or none may for an operator that rules a value out.
+func compareStrings(values []string, expected, op string) bool {
+	rulesOut := op == "neq" || op == "not_contains"
+	for _, value := range values {
+		if compareString(value, expected, op) != rulesOut {
+			return !rulesOut
+		}
+	}
+	return rulesOut
 }
 
 func compareString(actual, expected, op string) bool {

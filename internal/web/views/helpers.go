@@ -6,6 +6,7 @@ import (
 	"github.com/a-h/templ"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/y0f/asura/v4/internal/storage"
@@ -153,6 +154,28 @@ func UptimeFmt(pct float64) string {
 		return "100%"
 	}
 	return fmt.Sprintf("%.2f%%", pct)
+}
+
+// slaDecimals is how many decimals it takes to write a target, at least two.
+func slaDecimals(target float64) int {
+	_, decimals, _ := strings.Cut(strconv.FormatFloat(target, 'f', -1, 64), ".")
+	return max(2, len(decimals))
+}
+
+func slaTargetFmt(target float64) string {
+	return strconv.FormatFloat(target, 'f', slaDecimals(target), 64) + "%"
+}
+
+// slaUptimeFmt is as precise as the target and rounds down, so that uptime
+// below the target never reads as if it met it.
+func slaUptimeFmt(pct, target float64) string {
+	if pct >= 100 {
+		return "100%"
+	}
+	// Twelve decimals absorb the error of the division behind pct.
+	shown := slaDecimals(target)
+	whole, decimals, _ := strings.Cut(strconv.FormatFloat(pct, 'f', max(12, shown), 64), ".")
+	return whole + "." + decimals[:shown] + "%"
 }
 
 func HttpStatusColor(code int) string {

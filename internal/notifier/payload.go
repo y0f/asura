@@ -30,5 +30,8 @@ func (p *Payload) dedupKey() string {
 	if p.Monitor != nil {
 		return fmt.Sprintf("asura-monitor-%d", p.Monitor.ID)
 	}
+	if p.MaintenanceID != 0 {
+		return fmt.Sprintf("asura-maintenance-%d", p.MaintenanceID)
+	}
 	return "asura-" + p.EventType
 }

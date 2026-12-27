@@ -42,15 +42,18 @@ func (c *WebSocketChecker) Check(ctx context.Context, monitor *model.Monitor) (*
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	target := monitor.Target
 	host, header := websocketHeaders(settings.Headers)
 	if HTTPProxyURL(monitor.ProxyURL) != nil {
-		if u, perr := url.Parse(monitor.Target); perr == nil {
-			if err := validateProxyTarget(ctx, u.Host, c.AllowPrivate); err != nil {
+		if u, perr := url.Parse(target); perr == nil {
+			if err := validateProxiedURL(ctx, u, c.AllowPrivate); err != nil {
 				return &Result{Status: "down", Message: err.Error()}, nil
 			}
+			host = asciiHost(host)
 			if err := validateProxiedHost(u, host); err != nil {
 				return &Result{Status: "down", Message: err.Error()}, nil
 			}
+			target = u.String()
 		}
 	}
 	baseDial := directDialer(timeout, c.AllowPrivate)
@@ -72,7 +75,7 @@ func (c *WebSocketChecker) Check(ctx context.Context, monitor *model.Monitor) (*
 	}
 
 	start := time.Now()
-	conn, _, err := websocket.Dial(ctx, monitor.Target, opts) //nolint:bodyclose // Dial closes it.
+	conn, _, err := websocket.Dial(ctx, target, opts) //nolint:bodyclose // Dial closes it.
 	elapsed := time.Since(start).Milliseconds()
 
 	if err != nil {

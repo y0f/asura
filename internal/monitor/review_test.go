@@ -132,9 +132,9 @@ func TestRepeatedAgentResultCountsOnce(t *testing.T) {
 }
 
 func TestStoredCheckDataIsBounded(t *testing.T) {
-	headers := map[string]string{"Content-Type": "text/html", "X-Evil": strings.Repeat("\x01", 1<<20)}
+	headers := map[string][]string{"Content-Type": {"text/html"}, "X-Evil": {strings.Repeat("\x01", 1<<20)}}
 	for i := range 2000 {
-		headers[strings.Repeat("H", i+1)] = "v"
+		headers[strings.Repeat("H", i+1)] = []string{"v"}
 	}
 	message := strings.Repeat("é", 1<<20)
 	result := buildCheckResult(&storage.Monitor{}, &checker.Result{Headers: headers, Message: message}, "up")

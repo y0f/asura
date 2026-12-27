@@ -8,6 +8,8 @@ import (
 	"github.com/y0f/asura/v4/internal/storage"
 )
 
+const opsgenieMessageLimit = 130 // characters
+
 type OpsgenieSettings struct {
 	APIKey string `json:"api_key"`
 	Region string `json:"region,omitempty"`
@@ -34,7 +36,7 @@ func (s *OpsgenieSender) Send(ctx context.Context, channel *storage.Notification
 	alias := payload.dedupKey()
 
 	switch payload.EventType {
-	case "incident.resolved":
+	case "incident.resolved", storage.EventMaintenanceEnded:
 		return opsgenieClose(ctx, baseURL, settings.APIKey, alias)
 	case "incident.acknowledged":
 		return opsgenieAck(ctx, baseURL, settings.APIKey, alias)
@@ -45,14 +47,22 @@ func (s *OpsgenieSender) Send(ctx context.Context, channel *storage.Notification
 
 func opsgenieCreate(ctx context.Context, baseURL, apiKey, alias string, payload *Payload) error {
 	priority := "P1"
-	if payload.EventType == "incident.reminder" || payload.EventType == "content.changed" {
+	switch payload.EventType {
+	case "incident.reminder", "content.changed":
 		priority = "P3"
+	case storage.EventMaintenanceStarted:
+		priority = "P5"
 	}
 
+	text := FormatMessage(payload)
+	message := text
+	if runes := []rune(text); len(runes) > opsgenieMessageLimit {
+		message = string(runes[:opsgenieMessageLimit-1]) + "…"
+	}
 	alert := map[string]any{
-		"message":     FormatMessage(payload),
+		"message":     message,
 		"alias":       alias,
-		"description": FormatMessage(payload),
+		"description": text,
 		"priority":    priority,
 		"source":      "asura",
 	}

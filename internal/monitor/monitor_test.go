@@ -96,7 +96,7 @@ func TestBuildCheckResult(t *testing.T) {
 		ResponseTime: 150,
 		StatusCode:   200,
 		Message:      "OK",
-		Headers:      map[string]string{"Content-Type": "text/html"},
+		Headers:      map[string][]string{"Content-Type": {"text/html"}},
 		Body:         "<html>",
 		BodyHash:     "abc123",
 		CertExpiry:   &certTs,

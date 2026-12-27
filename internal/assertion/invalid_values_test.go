@@ -17,7 +17,7 @@ func TestNumericAssertionsNeverTreatInvalidValuesAsZero(t *testing.T) {
 		} {
 			body, _ := json.Marshal(map[string]string{"load": value})
 			expiry := _nowFunc().Unix() + 86400
-			result := Evaluate(cs("and", group("and", condition)), 200, string(body), map[string]string{"Load": value}, 10, &expiry, nil)
+			result := Evaluate(cs("and", group("and", condition)), 200, string(body), map[string][]string{"Load": {value}}, 10, &expiry, nil)
 			if result.Pass {
 				t.Errorf("%s %s %q accepted invalid numeric data %q", condition.Type, condition.Operator, condition.Value, value)
 			}

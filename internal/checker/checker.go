@@ -18,7 +18,7 @@ type Result struct {
 	ResponseTime    int64  // milliseconds
 	StatusCode      int
 	Message         string
-	Headers         map[string]string
+	Headers         map[string][]string
 	Body            string
 	BodyHash        string
 	CertExpiry      *int64 // unix timestamp
@@ -102,7 +102,7 @@ func (c proxyChecked) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 	if err := validateMonitorProxy(monitor); err != nil {
 		return nil, err
 	}
-	return c.Checker.Check(ctx, monitor)
+	return c.Checker.Check(ctx, withASCIIHost(monitor))
 }
 
 // DefaultRegistry creates a registry with all built-in checkers.
