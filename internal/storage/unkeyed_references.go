@@ -14,6 +14,32 @@ import (
 // rotation cannot do without.
 var ErrChannelNeeded = errors.New("give it another channel first")
 
+// ChannelNeededError names what needs the channel. The caller may not be allowed
+// to see these names.
+type ChannelNeededError struct {
+	Policies, Rotations []string
+}
+
+func (e *ChannelNeededError) Error() string { return e.Message(true, true) }
+func (e *ChannelNeededError) Unwrap() error { return ErrChannelNeeded }
+
+// Message is the error without the names that are not to be shown.
+func (e *ChannelNeededError) Message(showPolicies, showRotations bool) string {
+	var users []string
+	list := func(kind, hidden string, names []string, show bool) {
+		if len(names) > 0 && !show {
+			users = append(users, hidden)
+			return
+		}
+		for _, name := range names {
+			users = append(users, fmt.Sprintf("%s %q", kind, name))
+		}
+	}
+	list("escalation policy", "an escalation policy", e.Policies, showPolicies)
+	list("on-call rotation", "an on-call rotation", e.Rotations, showRotations)
+	return fmt.Sprintf("this channel is the only one in %s: %v", strings.Join(users, ", "), ErrChannelNeeded)
+}
+
 // CleanReferences removes IDs of deleted objects from the columns that have no
 // foreign key. Earlier versions left them behind, and they block the export.
 func (s *SQLStore) CleanReferences(ctx context.Context) error {
@@ -80,11 +106,10 @@ func (s *SQLStore) forgetChannels(ctx context.Context, tx *sqlTransaction, gone 
 	if err != nil {
 		return err
 	}
-	users := slices.Concat(policies, rotations)
-	if len(users) == 0 {
+	if len(policies) == 0 && len(rotations) == 0 {
 		return nil
 	}
-	return fmt.Errorf("this channel is the only one in %s: %w", strings.Join(users, ", "), ErrChannelNeeded)
+	return &ChannelNeededError{Policies: policies, Rotations: rotations}
 }
 
 // forgetStepChannels returns the policies with a step that needs a gone channel.
@@ -109,8 +134,8 @@ func (s *SQLStore) forgetStepChannels(ctx context.Context, tx *sqlTransaction, g
 				return nil, err
 			}
 		case !repair:
-			if user := fmt.Sprintf("escalation policy %q", policies[policy]); !slices.Contains(needed, user) {
-				needed = append(needed, user)
+			if name := policies[policy]; !slices.Contains(needed, name) {
+				needed = append(needed, name)
 			}
 		default:
 			if _, err := tx.ExecContext(ctx, "DELETE FROM escalation_policy_steps WHERE id=?", step.ID); err != nil {
@@ -200,7 +225,7 @@ func (s *SQLStore) forgetRotationChannels(ctx context.Context, tx *sqlTransactio
 			continue
 		case len(kept) > 0 || len(r.ChannelIDs) == 0:
 		case !repair:
-			needed = append(needed, fmt.Sprintf("on-call rotation %q", r.Name))
+			needed = append(needed, r.Name)
 			continue
 		default:
 			if _, err := tx.ExecContext(ctx, "DELETE FROM on_call_rotations WHERE id=?", r.ID); err != nil {
