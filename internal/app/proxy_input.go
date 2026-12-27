@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/y0f/asura/v4/internal/redact"
 	"github.com/y0f/asura/v4/internal/storage"
 	"github.com/y0f/asura/v4/internal/validate"
 )
@@ -59,7 +60,7 @@ func (in ProxyInput) apply(current *storage.Proxy, canRetargetSecrets bool) (*st
 		next.AuthPass = *in.AuthPass
 		retainsPassword = false
 	}
-	if retainsPassword && !canRetargetSecrets && (next.Protocol != current.Protocol || !strings.EqualFold(next.Host, current.Host) || next.Port != current.Port || next.AuthUser != current.AuthUser) {
+	if retainsPassword && !canRetargetSecrets && (next.Protocol != current.Protocol || !redact.SameHost(next.Host, current.Host) || next.Port != current.Port || next.AuthUser != current.AuthUser) {
 		return nil, fmt.Errorf("%w: changing a credential destination requires replacing or removing its saved password", ErrInvalidProxy)
 	}
 	if err := validate.ValidateProxy(&next); err != nil {

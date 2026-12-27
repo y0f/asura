@@ -13,6 +13,7 @@
 - Changing the `Host` header of an HTTP or WebSocket monitor needs the saved credentials again, except for super admins
 - Giving a monitor another agent needs its saved headers, bodies, extraction rules and private URL again, except for super admins
 - User names and passwords in the addresses of ntfy, Gotify and Matrix channels are no longer shown
+- A proxy keeps its saved password only when its host stays exactly the same, apart from the capitals A to Z
 
 ### Fixed
 
