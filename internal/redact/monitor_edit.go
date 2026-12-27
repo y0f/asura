@@ -263,6 +263,9 @@ func lowerASCII(host string) string {
 	}, host)
 }
 
+// SameHost reports whether two host names reach the same host.
+func SameHost(a, b string) bool { return lowerASCII(a) == lowerASCII(b) }
+
 // gainsAgent reports whether next is sent to an agent that old was not.
 func gainsAgent(next, old *storage.Monitor) bool {
 	return next.AgentEnabled && slices.ContainsFunc(next.AgentIDs, func(id int64) bool {
