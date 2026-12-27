@@ -23,6 +23,7 @@
 - `--hash-key -` asks for the API key, so that other users of the machine cannot read it from the command
 - `--setup-totp` no longer passes its secret to `qrencode` in the command, where other users of the machine could read it
 - Maintenance with a cron expression and a very long window no longer delays checks
+- A very long `json_path` no longer uses a lot of memory
 
 ### Fixed
 
