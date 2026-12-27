@@ -510,7 +510,7 @@ func TestSendTestHonorsRequestAndAttemptTimeout(t *testing.T) {
 
 func newSubscriber(t *testing.T, store *storage.SQLStore, sub *storage.StatusPageSubscriber, mon *storage.Monitor) {
 	t.Helper()
-	page := &storage.StatusPage{Slug: "public", Title: "Públic page", Enabled: true}
+	page := &storage.StatusPage{Slug: "public", Title: "Públic page", Enabled: true, ShowIncidents: true}
 	if err := store.CreateStatusPage(t.Context(), page); err != nil {
 		t.Fatal(err)
 	}
@@ -546,6 +546,25 @@ func TestSubscriberWebhookOmitsPrivateIncidentCause(t *testing.T) {
 	ids, bodies := receiver.requests()
 	if len(ids) != 1 || ids[0] == "" || strings.Contains(bodies[0], "private-") || !strings.Contains(bodies[0], mon.Name) {
 		t.Fatalf("subscriber webhook: %q %q", ids, bodies)
+	}
+}
+
+func TestHidingIncidentsStopsQueuedSubscriberAlerts(t *testing.T) {
+	store := newSubscriptionStore(t)
+	mon := newMonitor(t, store)
+	newSubscriber(t, store, &storage.StatusPageSubscriber{Type: "webhook", WebhookURL: "https://hooks.example", Confirmed: true}, mon)
+	openIncident(t, store, mon)
+	pages, err := store.ListStatusPages(t.Context())
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("%d pages, %v", len(pages), err)
+	}
+	pages[0].ShowIncidents = false
+	if err := store.UpdateStatusPage(t.Context(), pages[0]); err != nil {
+		t.Fatal(err)
+	}
+	n := NewSubscriberNotifier(store, config.SMTPConfig{}, "https://status.test", discard, true)
+	if err := n.deliver(t.Context(), claimOne(t, store, storage.OutboxSubscriberWebhooks)); !errors.Is(err, errSkip) {
+		t.Fatalf("delivered with incidents hidden: %v", err)
 	}
 }
 

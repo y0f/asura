@@ -164,7 +164,7 @@ func (s *SQLStore) enqueueEvent(ctx context.Context, tx *sqlTransaction, event O
 			'subscriber:' || sub.id, CAST(? AS TEXT) || '-s' || sub.id, sub.id, CAST(? AS TEXT),
 			CAST(? AS BIGINT), CAST(? AS BIGINT), CAST(? AS TEXT), CAST(? AS TEXT), CAST(? AS TEXT)
 		FROM status_page_subscribers sub
-		JOIN status_pages page ON page.id=sub.status_page_id AND page.enabled=1
+		JOIN status_pages page ON page.id=sub.status_page_id AND page.enabled=1 AND page.show_incidents=1
 		JOIN status_page_monitors listed ON listed.page_id=page.id AND listed.monitor_id=?
 		WHERE sub.confirmed=1
 		ON CONFLICT (event_key, lane) DO NOTHING`,

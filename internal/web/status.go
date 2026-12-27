@@ -99,7 +99,7 @@ func (h *Handler) renderStatusPage(w http.ResponseWriter, r *http.Request, pageI
 		Overall:              httputil.OverallStatus(snapshot.Monitors),
 		Incidents:            snapshot.Incidents,
 		HasIncidents:         len(snapshot.Incidents) > 0,
-		SubscriptionsEnabled: h.cfg.Subscriptions.Enabled,
+		SubscriptionsEnabled: h.cfg.Subscriptions.Enabled && page.ShowIncidents,
 		Message:              subscriptionNotices[r.URL.Query().Get("msg")],
 		Subscription:         draft,
 	}), policy)

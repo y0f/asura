@@ -86,7 +86,7 @@ func makeDue(t *testing.T, s *SQLStore) {
 
 func newStatusPage(t *testing.T, s *SQLStore, slug string, enabled bool, monitorID int64) *StatusPage {
 	t.Helper()
-	page := &StatusPage{Slug: slug, Title: slug, Enabled: enabled}
+	page := &StatusPage{Slug: slug, Title: slug, Enabled: enabled, ShowIncidents: true}
 	if err := s.CreateStatusPage(t.Context(), page); err != nil {
 		t.Fatal(err)
 	}
@@ -1169,4 +1169,20 @@ func TestLaneIsFreeOnceASupersededAttemptEnds(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSubscribersDoNotHearOfHiddenIncidents(t *testing.T) {
+	s := testStore(t)
+	s.notifySubscribers = true
+	mon := newTestMonitor(t, s, "hidden")
+	page := &StatusPage{Slug: "hidden", Title: "hidden", Enabled: true}
+	if err := s.CreateStatusPage(t.Context(), page); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetStatusPageMonitors(t.Context(), page.ID, []StatusPageMonitor{{MonitorID: mon.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	newSubscribers(t, s, page)
+	mustFail(t, s, mon)
+	wantOutboxEvents(t, s)
 }
