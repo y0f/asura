@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/y0f/asura/v4/internal/assertion"
 )
@@ -279,7 +280,51 @@ func agentMayReceiveSettings(settings string, assigned bool) bool {
 	if settingsHaveAgentSecrets([]byte(settings)) {
 		return false
 	}
-	return assigned || !settingsHaveRequestData([]byte(settings))
+	return assigned || !repeatsField([]byte(settings)) && !settingsHaveRequestData([]byte(settings))
+}
+
+// repeatsField reports whether an object in raw has the same field twice, apart
+// from its case. Decoding keeps only one of them, but an agent is sent both.
+func repeatsField(raw []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	var repeats func() bool
+	repeats = func() bool {
+		token, err := decoder.Token()
+		if err != nil {
+			return true
+		}
+		if token != json.Delim('{') && token != json.Delim('[') {
+			return false
+		}
+		names := map[string]bool{}
+		for decoder.More() {
+			if token == json.Delim('{') {
+				field, err := decoder.Token()
+				name, ok := field.(string)
+				name = strings.Map(foldRune, name)
+				if err != nil || !ok || names[name] {
+					return true
+				}
+				names[name] = true
+			}
+			if repeats() {
+				return true
+			}
+		}
+		_, err = decoder.Token()
+		return err != nil
+	}
+	return repeats()
+}
+
+// foldRune returns the same letter for all letters that strings.EqualFold treats
+// as equal.
+func foldRune(r rune) rune {
+	first := r
+	for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+		first = min(first, next)
+	}
+	return first
 }
 
 // settingsHaveRequestData reports whether the settings carry a custom request
