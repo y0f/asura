@@ -154,6 +154,19 @@ func Notification(ch *storage.NotificationChannel) *storage.NotificationChannel 
 		return nil
 	}
 	copy := *ch
-	copy.Settings, _ = RedactSettings(ch.Settings, allNotificationSecretKeys)
+	settings, err := settingsObject(ch.Settings, true)
+	if err != nil {
+		copy.Settings = json.RawMessage(`{}`)
+		return &copy
+	}
+	redactFields(settings, allNotificationSecretKeys, map[string]bool{})
+	for _, key := range notificationURLs {
+		if address, ok := settings[key].(string); ok {
+			settings[key] = shownURL(address)
+		}
+	}
+	if copy.Settings, err = json.Marshal(settings); err != nil {
+		copy.Settings = json.RawMessage(`{}`)
+	}
 	return &copy
 }
