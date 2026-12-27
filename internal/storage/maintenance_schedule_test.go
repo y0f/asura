@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"database/sql"
+	"errors"
 	"testing"
 	"time"
 )
@@ -192,5 +194,44 @@ func TestMaintenanceAlertsOfOtherWindowsDoNotWait(t *testing.T) {
 			t.Fatalf("claimed %+v, want window %d", got, want)
 		}
 		makeDue(t, s) // The attempt failed.
+	}
+}
+
+// Making a window that is on follow a schedule, or the reverse, switches it.
+func TestSwitchingMaintenanceThroughItsScheduleNeedsToggle(t *testing.T) {
+	all, none := []MonitorAccess{{All: true}}, []MonitorAccess{{}}
+	for _, tc := range []struct {
+		from, to string
+		active   bool
+		needs    bool
+	}{
+		{"manual", "daily", true, true},
+		{"daily", "manual", true, true},
+		{"manual", "daily", false, false},
+		{"daily", "weekly", true, false},
+	} {
+		s := testStore(t)
+		newTestChannel(t, s, "webhook")
+		start := time.Now()
+		window := &MaintenanceWindow{Name: "upgrade", Recurring: tc.from, Active: tc.active, StartTime: start, EndTime: start.Add(time.Hour)}
+		if err := s.CreateMaintenanceWindow(t.Context(), window); err != nil {
+			t.Fatal(err)
+		}
+		update := func(toggle []MonitorAccess) error {
+			_, err := s.UpdateMaintenanceWindowWithActions(t.Context(), window.ID, func(current *MaintenanceWindow) (*MaintenanceWindow, error) {
+				current.Recurring = tc.to
+				return current, nil
+			}, MaintenanceUpdateAccess{Update: all, Toggle: toggle})
+			return err
+		}
+		if err := update(none); errors.Is(err, sql.ErrNoRows) != tc.needs || (err != nil) != tc.needs {
+			t.Errorf("%s to %s, active %v: %v without toggle, want refused %v", tc.from, tc.to, tc.active, err, tc.needs)
+		}
+		if tc.needs {
+			wantOutboxEvents(t, s)
+			if err := update(all); err != nil {
+				t.Errorf("%s to %s with toggle: %v", tc.from, tc.to, err)
+			}
+		}
 	}
 }

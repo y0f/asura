@@ -56,7 +56,7 @@ func (s *SQLStore) UpdateMaintenanceWindowWithActions(ctx context.Context, id in
 	if err := checkMaintenanceTargets(ctx, tx, next.MonitorIDs, access.Update); err != nil {
 		return nil, err
 	}
-	if next.Active != current.Active {
+	if next.Active != current.Active || next.switchedOn() != current.switchedOn() {
 		if err := checkMaintenanceTargets(ctx, tx, current.MonitorIDs, access.Toggle); err != nil {
 			return nil, err
 		}

@@ -609,7 +609,7 @@ paths:
       summary: Update a window
       description: Send the complete window; leaving out `active` or `monitor_ids` keeps them.
       x-permissions: [maintenance.update]
-      x-notes: ["Changing `active` also needs `maintenance.toggle`."]
+      x-notes: ["Changing `active`, or making a window that is on `manual` or no longer `manual`, also needs `maintenance.toggle`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceInput"}}}}
       responses:
         <<: *object

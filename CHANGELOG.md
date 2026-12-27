@@ -17,6 +17,7 @@
 - With an HTTP proxy, such a domain name no longer skips the check for private addresses
 - Cron expressions accept a range with a step, such as `9-17/2`
 - Maintenance with a cron expression lasts exactly as long as its window, also when that is less than a minute
+- Turning maintenance that is on into a schedule, or back, needs the permission to switch it on and off
 - The SLA report no longer rounds uptime up to its target, and shows a target such as 99.999% in full
 - Opsgenie messages stay within its limit of 130 characters
 - Names and causes can no longer mention people or hide links in Google Chat

@@ -173,8 +173,9 @@ func slaUptimeFmt(pct, target float64) string {
 		return "100%"
 	}
 	// Twelve decimals absorb the error of the division behind pct.
-	whole, decimals, _ := strings.Cut(strconv.FormatFloat(pct, 'f', 12, 64), ".")
-	return whole + "." + decimals[:min(slaDecimals(target), len(decimals))] + "%"
+	shown := slaDecimals(target)
+	whole, decimals, _ := strings.Cut(strconv.FormatFloat(pct, 'f', max(12, shown), 64), ".")
+	return whole + "." + decimals[:shown] + "%"
 }
 
 func HttpStatusColor(code int) string {
