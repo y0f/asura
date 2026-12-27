@@ -2,7 +2,6 @@ package storage
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 )
@@ -22,16 +21,26 @@ func TestAmbiguousRequestDataIsNotAssignedToAgents(t *testing.T) {
 	}
 }
 
-func TestManyFieldsAreComparedQuickly(t *testing.T) {
-	var settings strings.Builder
-	settings.WriteString(`{"headers":{"a":""`)
-	for i := range 50_000 {
-		fmt.Fprintf(&settings, `,"x%d":""`, i)
+// Eight times the fields may take somewhat more than eight times as long, but
+// not 64 times, as it would if every field were compared with all others.
+func TestManyFieldsAreComparedInLinearTime(t *testing.T) {
+	fastest := func(fields int) time.Duration {
+		settings := []byte(`{"headers":{"a":""`)
+		for i := range fields {
+			settings = fmt.Appendf(settings, `,"x%d":""`, i)
+		}
+		settings = append(settings, "}}"...)
+		best := time.Duration(1<<63 - 1)
+		for range 3 {
+			begin := time.Now()
+			if repeatsField(settings) {
+				t.Fatal("no field is repeated")
+			}
+			best = min(best, time.Since(begin))
+		}
+		return best
 	}
-	settings.WriteString("}}")
-	begin := time.Now()
-	agentMayReceiveSettings(settings.String(), false)
-	if took := time.Since(begin); took > time.Second {
-		t.Errorf("took %v", took)
+	if few, many := fastest(5_000), fastest(40_000); many > 30*max(few, 2*time.Millisecond) { // clocks can be coarse
+		t.Errorf("5,000 fields took %v, 40,000 took %v", few, many)
 	}
 }
