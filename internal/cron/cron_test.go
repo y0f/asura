@@ -86,3 +86,52 @@ func TestParseErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviousAgreesWithMatches(t *testing.T) {
+	for _, tc := range []struct {
+		zone string
+		at   time.Time
+	}{
+		{"UTC", time.Date(2028, 3, 2, 5, 7, 31, 0, time.UTC)},
+		{"Asia/Beirut", time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)},
+		{"Asia/Pyongyang", time.Date(2018, 5, 5, 11, 34, 0, 0, time.UTC)},
+		{"America/St_Johns", time.Date(2010, 11, 7, 9, 0, 0, 0, time.UTC)},
+		{"Pacific/Apia", time.Date(2011, 12, 31, 9, 0, 0, 0, time.UTC)},
+	} {
+		zone, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Skip(err)
+		}
+		for _, text := range []string{"* * * * *", "0 3 * * *", "30 22 * * 1-5", "15 4 1 * *", "0 0 13 * 5", "59 23 29 2 *", "*/7 2-4 */3 * *", "0 0 * * 0", "59 23 * * 6", "*/1 * 9 */3 0"} {
+			expr, err := Parse(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range 12 {
+				at := tc.at.In(zone).Add(time.Duration(i) * 97 * time.Minute)
+				want := at.Truncate(time.Minute)
+				for !expr.Matches(want) {
+					want = want.Add(-time.Minute)
+				}
+				got, ok := expr.Previous(at, 1<<63-1)
+				if !ok || !got.Equal(want) {
+					t.Fatalf("%s before %v: %v, %v; want %v", text, at, got, ok, want)
+				}
+				age := at.Sub(want)
+				if _, ok := expr.Previous(at, age); ok {
+					t.Fatalf("%s before %v: found a match %v ago within %v", text, at, age, age)
+				}
+				if _, ok := expr.Previous(at, age+1); !ok {
+					t.Fatalf("%s before %v: found no match %v ago", text, at, age)
+				}
+			}
+		}
+	}
+	never, err := Parse("0 0 30 2 *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := never.Previous(time.Date(2028, 3, 2, 0, 0, 0, 0, time.UTC), 1<<63-1); ok {
+		t.Errorf("30 February was %v", got)
+	}
+}

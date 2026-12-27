@@ -53,9 +53,11 @@ func Parse(expr string) (*Expr, error) {
 }
 
 func (e *Expr) Matches(t time.Time) bool {
-	if !contains(e.minutes, t.Minute()) ||
-		!contains(e.hours, t.Hour()) ||
-		!contains(e.months, int(t.Month())) {
+	return contains(e.minutes, t.Minute()) && contains(e.hours, t.Hour()) && e.matchesDay(t)
+}
+
+func (e *Expr) matchesDay(t time.Time) bool {
+	if !contains(e.months, int(t.Month())) {
 		return false
 	}
 	domMatch := contains(e.doms, t.Day())
@@ -64,6 +66,32 @@ func (e *Expr) Matches(t time.Time) bool {
 		return domMatch && dowMatch
 	}
 	return domMatch || dowMatch
+}
+
+// The same date falls on the same weekday at least every 40 years, so an
+// expression without a match in this time never matches.
+const maxBetweenMatches = 41 * 366 * 24 * time.Hour
+
+// Previous returns the last minute at or before t that matches, in the time zone
+// of t, if it began less than within ago.
+func (e *Expr) Previous(t time.Time, within time.Duration) (time.Time, bool) {
+	within = min(within, maxBetweenMatches)
+	for minute := t.Truncate(time.Minute); t.Sub(minute) < within; {
+		if e.Matches(minute) {
+			return minute, true
+		}
+		step := time.Minute
+		if !e.matchesDay(minute) {
+			// Skip the rest of this day, unless the clock changed during it.
+			day := time.Duration(minute.Hour()*60+minute.Minute()+1) * time.Minute
+			_, offset := minute.Zone()
+			if _, before := minute.Add(-day).Zone(); before == offset {
+				step = day
+			}
+		}
+		minute = minute.Add(-step)
+	}
+	return time.Time{}, false
 }
 
 func parseField(field string, min, max int) ([]int, error) {

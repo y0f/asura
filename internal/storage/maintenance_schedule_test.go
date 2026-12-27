@@ -235,3 +235,19 @@ func TestSwitchingMaintenanceThroughItsScheduleNeedsToggle(t *testing.T) {
 		}
 	}
 }
+
+func TestLongCronMaintenanceIsFoundQuickly(t *testing.T) {
+	at := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	window := &MaintenanceWindow{Recurring: "cron", CronExpr: "0 0 30 2 *", StartTime: at, EndTime: at.Add(1<<63 - 1)}
+	begin := time.Now()
+	if isInWindow(window, at) {
+		t.Error("30 February does not exist")
+	}
+	if took := time.Since(begin); took > time.Second {
+		t.Errorf("took %v", took)
+	}
+	window.CronExpr = "0 0 1 1 *"
+	if !isInWindow(window, at) {
+		t.Error("the window of 1 January lasts for centuries")
+	}
+}
