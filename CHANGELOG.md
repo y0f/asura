@@ -18,6 +18,7 @@
 - Another site can no longer subscribe with a visitor's access to a protected status page
 - Upgrading from a version without agent assignments no longer assigns an agent to a monitor whose settings hold the same request field twice
 - Deleting a channel no longer names escalation policies and on-call rotations that you may not see
+- Deleting a monitor's history stops when the monitor moves to a group that you may not change
 
 ### Fixed
 

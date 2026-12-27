@@ -427,6 +427,7 @@ func (s *SQLStore) BulkDeleteMonitors(ctx context.Context, ids []int64, access .
 // deleteMonitorHistory deletes what grows with every check in small writes,
 // so that deleting the monitors next does not hold up everything else. After a
 // failure part of the history is gone and deleting again finishes the job.
+// Every write checks access again, because the monitor may move meanwhile.
 func (s *SQLStore) deleteMonitorHistory(ctx context.Context, ids []int64, access []MonitorAccess) error {
 	for _, id := range ids {
 		if ok, err := s.MonitorMatchesAccess(ctx, id, access...); err != nil {
@@ -435,9 +436,10 @@ func (s *SQLStore) deleteMonitorHistory(ctx context.Context, ids []int64, access
 			return sql.ErrNoRows
 		}
 	}
+	clause, args := monitorOwnerAccessSQL("monitor_id", access)
 	for _, id := range ids {
 		for _, table := range []string{"check_results", "content_changes"} {
-			if _, err := s.deleteInBatches(ctx, table, "monitor_id=?", id); err != nil {
+			if _, err := s.deleteInBatches(ctx, table, "monitor_id=?"+clause, append([]any{id}, args...)...); err != nil {
 				return err
 			}
 		}
