@@ -50,12 +50,12 @@ func TestCheckReportsStalePictures(t *testing.T) {
 	if err := run(root, true); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(root, outputDir, "benchmark.svg")
+	file := filepath.Join(root, outputDir, "check-types.svg")
 	if err := os.WriteFile(file, []byte("edited"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(root, true); err == nil || !strings.Contains(err.Error(), "stale pictures: benchmark.svg;") {
-		t.Fatalf("got %v, want benchmark.svg reported as stale", err)
+	if err := run(root, true); err == nil || !strings.Contains(err.Error(), "stale pictures: check-types.svg;") {
+		t.Fatalf("got %v, want check-types.svg reported as stale", err)
 	}
 	after, err := os.ReadFile(file)
 	if err != nil {
@@ -82,24 +82,6 @@ func TestPicturesAreWellFormed(t *testing.T) {
 				t.Fatalf("%s: %v", name, err)
 			}
 		}
-	}
-}
-
-func TestBenchmarkHasOneThousandSquaresBeforeTheFade(t *testing.T) {
-	fullColumn := func(column int) bool {
-		for row := range squareRows {
-			if !inked(column, row, squareColumns, squareFade) {
-				return false
-			}
-		}
-		return true
-	}
-	full := 0
-	for full < squareColumns && fullColumn(full) {
-		full++
-	}
-	if squares := full * squareRows; squares != 1000 {
-		t.Fatalf("%d squares in the full columns, want 1000", squares)
 	}
 }
 

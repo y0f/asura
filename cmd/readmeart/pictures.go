@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/y0f/asura/v4/internal/validate"
 	"github.com/y0f/asura/v4/internal/web/views"
@@ -17,7 +16,6 @@ type picture struct {
 var pictures = []picture{
 	{"how-it-works", "How Asura works", 3*stepPitch + stepHeight, drawHowItWorks},
 	{"check-types", "Check types", len(checkGroups) * groupPitch, drawCheckTypes},
-	{"benchmark", "1,000+ monitors on a $5/month VPS", squareRows * squarePitch, drawBenchmark},
 }
 
 // drawAll returns every picture in every theme by file name.
@@ -45,8 +43,6 @@ var (
 	detailStyle = textStyle{"regular", 23}
 	labelStyle  = textStyle{"strong", 22}
 	nameStyle   = textStyle{"regular", 22}
-	figureStyle = textStyle{"strong", 56}
-	unitStyle   = textStyle{"regular", 27}
 )
 
 const (
@@ -122,33 +118,4 @@ func drawCheckTypes(c *canvas) {
 			c.fail(fmt.Errorf("group %q is too wide", group.name))
 		}
 	}
-}
-
-const (
-	squarePitch   = 9
-	squareRows    = 20
-	squareColumns = 64
-	squareFade    = 16 // Leaves exactly 1,000 squares in the full columns.
-)
-
-// drawBenchmark draws 1,000 squares, then a few that dissolve for the plus sign.
-func drawBenchmark(c *canvas) {
-	const (
-		square = 6
-		left   = width - squareColumns*squarePitch
-	)
-	c.text(figureStyle, c.ink, 0, 42, "1,000+")
-	c.text(unitStyle, c.ink, 0, 87, "monitors on a")
-	c.text(unitStyle, c.ink, 0, 120, "$5/month VPS")
-	c.text(detailStyle, c.muted, 0, 172, "One square each")
-
-	var d strings.Builder
-	for column := range squareColumns {
-		for row := range squareRows {
-			if inked(column, row, squareColumns, squareFade) {
-				d.WriteString(rect(left+column*squarePitch, row*squarePitch, square, square))
-			}
-		}
-	}
-	c.path(c.brand, d.String())
 }
