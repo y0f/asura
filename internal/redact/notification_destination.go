@@ -3,6 +3,7 @@ package redact
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"reflect"
 	"strings"
 )
@@ -20,11 +21,74 @@ var notificationDestinations = map[string][]string{
 	"gotify":   {"server_url"},
 }
 
+// notificationURLs are the visible addresses that may hold a user name and
+// password, which stay hidden.
+var notificationURLs = []string{"server_url", "homeserver", "click_url"}
+
+// shownURL is a saved address without its user name and password. Nothing is
+// shown of an address in which they cannot be told apart.
+func shownURL(saved string) string {
+	u, err := url.Parse(saved)
+	if err != nil || u.Host == "" && (u.Scheme == "http" || u.Scheme == "https") {
+		return ""
+	}
+	return SubmittedURL(saved)
+}
+
+// NotificationURLPasswords lists the addresses in settings of which a part is
+// not shown.
+func NotificationURLPasswords(raw json.RawMessage) []string {
+	settings, err := settingsObject(raw, true)
+	if err != nil {
+		return nil
+	}
+	var keys []string
+	for _, key := range notificationURLs {
+		if saved, _ := settings[key].(string); shownURL(saved) != saved {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// mergeURLPasswords keeps the saved user name and password of an address that
+// was sent back as it was shown, unless they are cleared.
+func mergeURLPasswords(merged, old json.RawMessage, clear map[string]bool) (json.RawMessage, error) {
+	next, err := settingsObject(merged, false)
+	if err != nil {
+		return nil, err
+	}
+	previous, err := settingsObject(old, true)
+	if err != nil {
+		return nil, err
+	}
+	changed := false
+	for _, key := range notificationURLs {
+		saved, _ := previous[key].(string)
+		shown := shownURL(saved)
+		if shown == saved {
+			continue
+		}
+		if submitted, _ := next[key].(string); clear[key] && submitted == saved {
+			next[key], changed = shown, true
+		} else if !clear[key] && strings.TrimRight(submitted, "/") == strings.TrimRight(shown, "/") {
+			next[key], changed = saved, true
+		}
+	}
+	if !changed {
+		return merged, nil
+	}
+	return json.Marshal(next)
+}
+
 // MergeNotificationSecrets merges a redacted edit and prevents an ordinary
 // writer from reusing hidden credentials with a different destination.
 func MergeNotificationSecrets(kind string, submitted, old json.RawMessage, clear map[string]bool, canRetarget bool) (json.RawMessage, error) {
 	keys := NotificationSecretKeys[kind]
 	merged, err := MergeSecrets(submitted, old, keys, clear)
+	if err == nil {
+		merged, err = mergeURLPasswords(merged, old, clear)
+	}
 	if err != nil || canRetarget || len(notificationDestinations[kind]) == 0 {
 		return merged, err
 	}
@@ -89,7 +153,7 @@ func destinationValue(kind, field string, settings map[string]any) any {
 		}
 	case "matrix.homeserver", "gotify.server_url":
 		if address, ok := value.(string); ok {
-			return strings.TrimRight(address, "/")
+			return strings.TrimRight(SubmittedURL(address), "/")
 		}
 	}
 	return value

@@ -79,5 +79,6 @@ func ChannelDraftJSON(draft *ChannelDraft, channels []*storage.NotificationChann
 func channelDialogJSON(draft *ChannelDraft, stored *storage.NotificationChannel) string {
 	_, set := redact.RedactSettings(stored.Settings, redact.NotificationSecretKeys[stored.Type])
 	keys := slices.AppendSeq([]string{}, maps.Keys(set))
+	keys = append(keys, redact.NotificationURLPasswords(stored.Settings)...)
 	return ToJSON(channelEditData{NotificationChannel: redact.Notification(&draft.NotificationChannel), SecretsSet: keys, SettingsJSON: draft.SettingsJSON, ClearSecrets: draft.ClearSecrets})
 }

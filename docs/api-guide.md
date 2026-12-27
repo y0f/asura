@@ -51,6 +51,8 @@ Asura never returns a saved password, token, header value or request body. It re
 
 To shorten a URL to its scheme and host, also name it in `clear_secrets`, such as `target`. Otherwise Asura takes it for the one it showed you.
 
+The addresses of ntfy, Gotify and Matrix channels are shown without a user name and password. Sending such an address back keeps them. To remove them, name the setting in `clear_secrets`, such as `server_url`.
+
 Changing **where a credential goes**, such as the target, `Host` header, proxy, agents, mail server or recipients, requires entering it again or removing it. Otherwise someone who may edit a monitor could have its password sent to themselves. Super administrators are exempt.
 
 The steps of a [multi-step check](monitors.html#http-multi-step) with saved values cannot be added to or reordered for the same reason.

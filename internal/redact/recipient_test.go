@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/y0f/asura/v4/internal/storage"
@@ -103,5 +104,47 @@ func TestNewAgentIsACredentialDestination(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNotificationURLPasswordIsHiddenAndKept(t *testing.T) {
+	for kind, key := range map[string]string{"ntfy": "server_url", "gotify": "server_url", "matrix": "homeserver"} {
+		const saved = "https://user:private@push.test/base"
+		channel := &storage.NotificationChannel{Type: kind, Settings: json.RawMessage(`{"` + key + `":"` + saved + `","priority":3}`)}
+		read := Notification(channel)
+		if text := string(read.Settings); strings.Contains(text, "private") || !strings.Contains(text, "https://push.test/base") {
+			t.Errorf("%s: read %s", kind, text)
+		}
+		for submitted, want := range map[string]string{
+			"https://push.test/base":          saved,
+			"https://push.test/base/":         saved,
+			"https://other.test/base":         "https://other.test/base",
+			"https://new:pass@push.test/base": "https://new:pass@push.test/base",
+		} {
+			merged, err := MergeNotificationSecrets(kind, json.RawMessage(`{"`+key+`":"`+submitted+`"}`), channel.Settings, nil, false)
+			var got map[string]any
+			if err != nil || json.Unmarshal(merged, &got) != nil || got[key] != want {
+				t.Errorf("%s: %s became %s, %v; want %s", kind, submitted, merged, err, want)
+			}
+		}
+		merged, err := MergeNotificationSecrets(kind, json.RawMessage(`{"`+key+`":"https://push.test/base"}`), channel.Settings, map[string]bool{key: true}, false)
+		if err != nil || strings.Contains(string(merged), "private") {
+			t.Errorf("%s: cleared to %s, %v", kind, merged, err)
+		}
+	}
+	for _, address := range []string{"https://user:pa%zz@push.test", " https://user:private@push.test", "https:/user:private@push.test"} {
+		settings, _ := json.Marshal(map[string]string{"click_url": address})
+		if read := string(Notification(&storage.NotificationChannel{Type: "ntfy", Settings: settings}).Settings); strings.Contains(read, "user") {
+			t.Errorf("%q read as %s", address, read)
+		}
+	}
+	// Removing the password does not send the app token anywhere else.
+	merged, err := MergeNotificationSecrets("gotify", json.RawMessage(`{"server_url":"https://push.test"}`), json.RawMessage(`{"server_url":"https://user:private@push.test","app_token":"token"}`), map[string]bool{"server_url": true}, false)
+	if err != nil || strings.Contains(string(merged), "private") || !strings.Contains(string(merged), "token\"") {
+		t.Errorf("cleared to %s, %v", merged, err)
+	}
+	click := Notification(&storage.NotificationChannel{Type: "ntfy", Settings: json.RawMessage(`{"click_url":"https://user:private@push.test"}`)})
+	if strings.Contains(string(click.Settings), "private") {
+		t.Errorf("read %s", click.Settings)
 	}
 }

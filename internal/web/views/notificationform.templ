@@ -44,6 +44,17 @@ templ removeSecret(key string) {
 	</div>
 }
 
+// removeURLPassword is for an address that is shown without its password.
+templ removeURLPassword(key string) {
+	<div x-show={ "kept('" + key + "')" } class="field">
+		<p class="form-hint">Saved with a user name and password, which are not shown.</p>
+		<label class="choice">
+			<input type="checkbox" name="clear_secrets" value={ key } x-model="clearSecrets" :disabled={ "!kept('" + key + "')" } class="form-checkbox"/>
+			Remove them
+		</label>
+	</div>
+}
+
 templ notificationSettings() {
 	@notificationType("webhook") {
 		@InputField("url", notificationSecret("webhook", "url", "URL", "", "https://example.com/webhook", true))
@@ -64,7 +75,9 @@ templ notificationSettings() {
 	}
 	@notificationEmail()
 	@notificationType("ntfy") {
-		@InputField("url", notificationField("ntfy", "server_url", "Server URL", "half", "Leave blank for ntfy.sh.", templ.Attributes{"placeholder": "https://ntfy.sh"}))
+		@InputField("url", notificationField("ntfy", "server_url", "Server URL", "half", "Leave blank for ntfy.sh.", templ.Attributes{"placeholder": "https://ntfy.sh"})) {
+			@removeURLPassword("server_url")
+		}
 		@InputField("text", notificationField("ntfy", "topic", "Topic", "half", "", templ.Attributes{"required": true, "placeholder": "asura-alerts"}))
 		@SelectField(notificationField("ntfy", "priority", "Priority", "half", "", nil)) {
 			<option value="1">1, lowest</option>
@@ -74,7 +87,9 @@ templ notificationSettings() {
 			<option value="5">5, urgent</option>
 		}
 		@InputField("text", notificationField("ntfy", "tags", "Tags", "half", "", templ.Attributes{"placeholder": "warning, server"}))
-		@InputField("url", notificationField("ntfy", "click_url", "Click URL", "", "", templ.Attributes{"placeholder": "https://status.example.com"}))
+		@InputField("url", notificationField("ntfy", "click_url", "Click URL", "", "", templ.Attributes{"placeholder": "https://status.example.com"})) {
+			@removeURLPassword("click_url")
+		}
 	}
 	@notificationType("teams") {
 		@InputField("url", notificationSecret("teams", "webhook_url", "Webhook URL", "", "https://outlook.office.com/webhook/…", true))
@@ -94,12 +109,16 @@ templ notificationSettings() {
 		@InputField("url", notificationSecret("googlechat", "webhook_url", "Webhook URL", "", "https://chat.googleapis.com/v1/spaces/…", true))
 	}
 	@notificationType("matrix") {
-		@InputField("url", notificationField("matrix", "homeserver", "Homeserver", "half", "", templ.Attributes{"required": true, "placeholder": "https://matrix.org"}))
+		@InputField("url", notificationField("matrix", "homeserver", "Homeserver", "half", "", templ.Attributes{"required": true, "placeholder": "https://matrix.org"})) {
+			@removeURLPassword("homeserver")
+		}
 		@InputField("text", notificationField("matrix", "room_id", "Room ID", "half", "", templ.Attributes{"required": true, "placeholder": "!room:matrix.org"}))
 		@InputField("password", notificationSecret("matrix", "access_token", "Access token", "", "syt_…", true))
 	}
 	@notificationType("gotify") {
-		@InputField("url", notificationField("gotify", "server_url", "Server URL", "", "", templ.Attributes{"required": true, "placeholder": "https://gotify.example.com"}))
+		@InputField("url", notificationField("gotify", "server_url", "Server URL", "", "", templ.Attributes{"required": true, "placeholder": "https://gotify.example.com"})) {
+			@removeURLPassword("server_url")
+		}
 		@InputField("password", notificationSecret("gotify", "app_token", "App token", "half", "Application token", true))
 		@InputField("number", notificationField("gotify", "priority", "Priority", "half", "Higher values are more urgent.", templ.Attributes{"min": "0", "step": "1"}))
 	}
