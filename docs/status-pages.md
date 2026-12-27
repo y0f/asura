@@ -33,7 +33,7 @@ Under **Appearance**:
 | --- | --- |
 | Logo URL, Favicon URL | An `https://` URL, or a path on your Asura server that starts with `/` |
 | Header HTML | Text, links and images, up to 5,000 characters. Scripts and forms are removed |
-| CSS | Up to 10,000 characters. Imports, at-rules and `url()` are removed |
+| CSS | Up to 10,000 characters. Imports, at-rules, `url()` and other functions that load images are removed |
 
 ### Custom CSS {#custom-css}
 

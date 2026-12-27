@@ -377,13 +377,18 @@ func TestSanitizeCSSBlocksDangerous(t *testing.T) {
 		{"moz-binding", `.x { -moz-binding: url("xss.xml#xss"); }`},
 		{"data uri in value", `.x { background: data:text/html,<script>alert(1)</script>; }`},
 		{"vbscript", `.x { background: vbscript:msgbox; }`},
+		{"image-set", `.x { background: image-set("https://evil.test/a" 1x); }`},
+		{"prefixed image-set", `.x { background: -webkit-image-set("https://evil.test/a" 1x); }`},
+		{"image", `.x { background: IMAGE("https://evil.test/a"); }`},
+		{"cross-fade", `.x { background: cross-fade("https://evil.test/a", red); }`},
+		{"src", `.x { background: src("https://evil.test/a"); }`},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := sanitizeCSS(tt.input)
 			lower := strings.ToLower(got)
-			for _, dangerous := range []string{"javascript", "expression", "@import", "behavior", "-moz-binding", "data:", "vbscript"} {
+			for _, dangerous := range []string{"javascript", "expression", "@import", "behavior", "-moz-binding", "data:", "vbscript", "evil.test"} {
 				if strings.Contains(lower, dangerous) {
 					t.Errorf("sanitizeCSS() should not contain %q, got %q", dangerous, got)
 				}
@@ -868,6 +873,21 @@ func TestGroupPositionIsNotNegative(t *testing.T) {
 	for order, want := range map[int]bool{0: true, -1: false} {
 		if err := ValidateMonitorGroup(&storage.MonitorGroup{Name: "Group", SortOrder: order}); (err == nil) != want {
 			t.Errorf("position %d: %v", order, err)
+		}
+	}
+}
+
+func TestInlineStyleCannotHideAURLBehindAnEscape(t *testing.T) {
+	got := sanitizeHTML(`<p style="background: u\72l(https://evil.test/a); color: red">x</p>`)
+	if strings.Contains(got, "evil.test") && strings.Contains(got, "\\") || !strings.Contains(got, "color: red") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestSanitizeCSSKeepsText(t *testing.T) {
+	for _, css := range []string{`.x { content: "Status image (beta)" }`, `.x { content: "element (1)" }`} {
+		if got := sanitizeCSS(css); got != css {
+			t.Errorf("%q became %q", css, got)
 		}
 	}
 }

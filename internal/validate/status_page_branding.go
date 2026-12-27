@@ -62,6 +62,7 @@ func StatusPageImageURL(raw string) (value, origin string, err error) {
 }
 
 func SanitizeStatusPageHeader(input string) string    { return sanitizeHTML(input) }
+func SanitizeStatusPageCSS(input string) string       { return sanitizeCSS(input) }
 func SanitizeStatusPageAnalytics(input string) string { return sanitizeAnalyticsScript(input) }
 
 // StatusPageHeaderImageOrigins reads only sanitized image sources. Links and
