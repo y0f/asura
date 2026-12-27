@@ -33,6 +33,10 @@ func (h *Handler) StatusPageSubscribe(w http.ResponseWriter, r *http.Request, pa
 	if !ok || !h.requireStatusPageAuth(w, r, page) {
 		return
 	}
+	// The visitor's cookie opens a protected page, so the form must be its own.
+	if page.PasswordHash != "" && !h.requireSameOrigin(w, r) {
+		return
+	}
 	if !page.ShowIncidents {
 		h.errorPage(w, r, http.StatusServiceUnavailable, "This status page does not take subscriptions.")
 		return

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"fmt"
 	"net"
 	"net/http"
@@ -113,7 +112,7 @@ func (h *Handler) requireSameOrigin(w http.ResponseWriter, r *http.Request) bool
 	if h.sameOrigin(r) {
 		return true
 	}
-	origin := formOrigin(r)
+	origin := httputil.FormOrigin(r)
 	h.logger.Warn("web: form rejected because its origin is not this server",
 		"origin", origin.Scheme+"://"+origin.Host, "host", r.Host, "external_url", h.cfg.Server.ExternalURL)
 	message := "This request did not come from Asura. Go back, reload the page and try again."
@@ -124,31 +123,9 @@ func (h *Handler) requireSameOrigin(w http.ResponseWriter, r *http.Request) bool
 	return false
 }
 
-// sameOrigin reports whether a form was sent from Asura. Browsers say so in
-// Sec-Fetch-Site, but not over plain HTTP. There the form's origin must be the
-// address it was sent to or the configured one, which a proxy may have hidden.
+// sameOrigin reports whether a form was sent from Asura.
 func (h *Handler) sameOrigin(r *http.Request) bool {
-	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
-		return site == "same-origin" || site == "none"
-	}
-	origin := formOrigin(r)
-	if origin.Host == "" {
-		return false
-	}
-	if external, err := url.Parse(h.cfg.Server.ExternalURL); err == nil && origin.Scheme == external.Scheme && strings.EqualFold(origin.Host, external.Host) {
-		return true
-	}
-	return strings.EqualFold(origin.Host, r.Host) || strings.EqualFold(origin.Host, h.forwardedHost(r))
-}
-
-// formOrigin is the address of the page that sent a form, as its browser sees
-// it. Without one it is empty.
-func formOrigin(r *http.Request) *url.URL {
-	origin, err := url.Parse(cmp.Or(r.Header.Get("Origin"), r.Header.Get("Referer")))
-	if err != nil {
-		return &url.URL{}
-	}
-	return origin
+	return httputil.SameOrigin(r, h.cfg.Server.ExternalURL, h.cfg.TrustedNets())
 }
 
 // lostPort reports whether two hosts differ only in their port, as they do
@@ -165,18 +142,9 @@ func (h *Handler) cookieRefused(r *http.Request) bool {
 	if !h.cfg.Auth.Session.CookieSecure || r.TLS != nil || r.Header.Get("Sec-Fetch-Site") != "" {
 		return false
 	}
-	origin := formOrigin(r)
+	origin := httputil.FormOrigin(r)
 	local := origin.Hostname() == "localhost" || net.ParseIP(origin.Hostname()).IsLoopback()
 	return origin.Scheme == "http" && !local
-}
-
-// forwardedHost is the host a trusted proxy received the request for.
-func (h *Handler) forwardedHost(r *http.Request) string {
-	remote, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if ip := net.ParseIP(remote); ip != nil && h.cfg.IsTrustedProxy(ip) {
-		return r.Header.Get("X-Forwarded-Host")
-	}
-	return ""
 }
 
 // signIn sends a visitor to the login page, which leads back.

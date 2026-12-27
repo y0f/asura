@@ -51,7 +51,7 @@ func TestPublicStatusMissingDataAndReadErrors(t *testing.T) {
 	if w.Code != http.StatusOK || wrapped.snapshotCalls != 1 || !strings.Contains(body, "Awaiting status data") || strings.Contains(body, "100.00%") || strings.Contains(body, "window.bad") {
 		t.Fatalf("missing data/branding response: %d calls=%d body=%s", w.Code, wrapped.snapshotCalls, body)
 	}
-	if w.Header().Get("Referrer-Policy") != "no-referrer" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src 'self' data: https://images.example;") {
+	if w.Header().Get("Referrer-Policy") != "same-origin" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src 'self' data: https://images.example;") {
 		t.Fatalf("public header policy: %v", w.Header())
 	}
 	for _, failure := range []string{"daily", "incidents"} {

@@ -85,6 +85,7 @@ func TestStatusPageCookieAuthorityAcrossPublicRoutes(t *testing.T) {
 					} {
 						req := httptest.NewRequest(route.method, base+route.path, strings.NewReader(route.body))
 						req.Header.Set("Content-Type", route.contentType)
+						req.Header.Set("Sec-Fetch-Site", "same-origin")
 						req.AddCookie(&http.Cookie{Name: cookie.Name, Value: credential.value})
 						w := httptest.NewRecorder()
 						srv.ServeHTTP(w, req)

@@ -84,7 +84,8 @@ func (h *Handler) renderStatusPage(w http.ResponseWriter, r *http.Request, pageI
 	groups := groupPublicMonitors(monitors)
 
 	branding, policy := h.publicStatusBranding(page)
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	// The subscription form must be able to say where it was sent from.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	if page.PasswordHash != "" || draft != nil {
 		w.Header().Set("Cache-Control", "no-store")
 	}
