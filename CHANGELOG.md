@@ -11,6 +11,7 @@
 ### Security
 
 - Changing the `Host` header of an HTTP or WebSocket monitor needs the saved credentials again, except for super admins
+- Giving a monitor another agent needs its saved headers, bodies, extraction rules and private URL again, except for super admins
 
 ### Fixed
 

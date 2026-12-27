@@ -75,3 +75,33 @@ func TestHostHeaderSpelledWithOtherLetters(t *testing.T) {
 		})
 	}
 }
+
+func TestNewAgentIsACredentialDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, target, old, next string
+		oldAgents, nextAgents         []int64
+		wasOff, refused               bool
+	}{
+		{"header", "http", "https://example.test", `{"headers":{"X-Key":"private"}}`, `{"headers":{"X-Key":""}}`, []int64{1}, []int64{1, 2}, false, true},
+		{"body", "http", "https://example.test", `{"body":"private"}`, `{}`, nil, []int64{2}, false, true},
+		{"path", "http", "https://example.test/private", `{}`, `{}`, nil, []int64{2}, false, true},
+		{"step", "http_multi", "https://example.test", `{"steps":[{"name":"a","url":"https://example.test","body":"private"}]}`, `{"steps":[{"name":"a","url":"https://example.test","body":""}]}`, nil, []int64{2}, false, true},
+		{"extraction rule", "http_multi", "https://example.test", `{"steps":[{"name":"a","url":"https://example.test","extract_regex":"private(.*)"}]}`, `{"steps":[{"name":"a","url":"https://example.test","extract_regex":""}]}`, nil, []int64{2}, false, true},
+		{"switched on", "http", "https://example.test", `{"body":"private"}`, `{}`, []int64{1}, []int64{1}, true, true},
+		{"same agent", "http", "https://example.test/private", `{"body":"private"}`, `{}`, []int64{1, 2}, []int64{2}, false, false},
+		{"replaced", "http", "https://example.test", `{"body":"private"}`, `{"body":"new"}`, nil, []int64{2}, false, false},
+		{"nothing private", "http", "https://example.test", `{"method":"GET"}`, `{"method":"GET"}`, nil, []int64{2}, false, false},
+		{"never sent to agents", "http", "https://example.test", `{"bearer_token":"private"}`, `{}`, nil, []int64{2}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := &storage.Monitor{Type: tc.kind, Target: tc.target, Settings: json.RawMessage(tc.old), AgentIDs: tc.oldAgents, AgentEnabled: len(tc.oldAgents) > 0 && !tc.wasOff}
+			for _, admin := range []bool{false, true} {
+				next := &storage.Monitor{Type: tc.kind, Target: MonitorTarget(tc.kind, tc.target), Settings: json.RawMessage(tc.next), AgentIDs: tc.nextAgents, AgentEnabled: true}
+				err := MergeMonitorEdit(next, old, MonitorSecretKeys[tc.kind], nil, admin)
+				if refused := err != nil; refused != (tc.refused && !admin) {
+					t.Errorf("super admin %v: %v", admin, err)
+				}
+			}
+		})
+	}
+}
