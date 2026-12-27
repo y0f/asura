@@ -81,7 +81,7 @@ database:
 auth:
   # API keys for authentication.
   # Generate a key+hash pair: asura --setup
-  # Or hash an existing random key (32+ characters): asura --hash-key "your-key"
+  # Or hash an existing random key (32+ characters): asura --hash-key -
   api_keys:
     - name: "admin"
       hash: "${ASURA_ADMIN_KEY_HASH}"

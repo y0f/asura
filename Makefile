@@ -72,8 +72,7 @@ clean:
 	rm -rf dist
 
 hash-key:
-	@read -p "Enter API key: " key; \
-	go run ./cmd/asura -hash-key "$$key"
+	@go run ./cmd/asura -hash-key -
 
 agent:
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$$LDFLAGS" -o asura-agent ./cmd/asura-agent

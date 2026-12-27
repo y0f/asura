@@ -92,3 +92,11 @@ func TestTOTPCommandsReportTheirErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestReadLine(t *testing.T) {
+	for input, want := range map[string]string{"key\n": "key", "key\r\n": "key", "key": "key", "\n": "", "": ""} {
+		if got, err := readLine(strings.NewReader(input)); got != want || (err == nil) != (want != "") {
+			t.Errorf("readLine(%q) = %q, %v", input, got, err)
+		}
+	}
+}
