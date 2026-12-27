@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 
 	"github.com/y0f/asura/v4/internal/incident"
 	"github.com/y0f/asura/v4/internal/redact"
@@ -41,6 +42,11 @@ func (s *Notifications) Update(ctx context.Context, actor Actor, id int64, in No
 
 func (s *Notifications) Delete(ctx context.Context, actor Actor, id int64) error {
 	if err := s.Store.DeleteNotificationChannel(ctx, id); err != nil {
+		var needed *storage.ChannelNeededError
+		if errors.As(err, &needed) {
+			message := needed.Message(actor.Key.HasPermission("escalation_policies.read"), actor.Key.HasPermission("on_call.read"))
+			return &Error{Kind: Conflict, Message: message, Err: err}
+		}
 		return StoreError(err, notificationMissing, "failed to delete notification channel")
 	}
 	s.audit.record(ctx, actor, "delete", notificationEntity, id, "")

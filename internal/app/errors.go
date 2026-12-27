@@ -64,7 +64,7 @@ var sentinels = []struct {
 	{storage.ErrIncidentConflict, Conflict, false},
 	{storage.ErrStatusPageSlugConflict, Conflict, false},
 	{storage.ErrProxyInUse, Conflict, false},
-	{storage.ErrChannelNeeded, Conflict, true},
+	{storage.ErrChannelNeeded, Conflict, false},
 
 	{storage.ErrProxyRoutingForbidden, Forbidden, false},
 	{storage.ErrStatusPageMonitorAccess, Forbidden, false},

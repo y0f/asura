@@ -17,6 +17,7 @@
 - Subscribers no longer hear of incidents on a status page that does not list them, and such a page takes no subscriptions
 - Another site can no longer subscribe with a visitor's access to a protected status page
 - Upgrading from a version without agent assignments no longer assigns an agent to a monitor whose settings hold the same request field twice
+- Deleting a channel no longer names escalation policies and on-call rotations that you may not see
 
 ### Fixed
 

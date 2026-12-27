@@ -24,6 +24,11 @@ func TestDeletingANeededChannelIsAConflict(t *testing.T) {
 	if got := AsError(err); got.Kind != Conflict || got.Message != `this channel is the only one in escalation policy "Ops": give it another channel first` {
 		t.Fatalf("error = %v (%d)", err, got.Kind)
 	}
+	limited := Actor{Key: relationKey(t, []string{"notifications.delete"})}
+	err = services.Notifications.Delete(t.Context(), limited, channel.ID)
+	if got := AsError(err); got.Kind != Conflict || got.Message != "this channel is the only one in an escalation policy: give it another channel first" {
+		t.Fatalf("without escalation_policies.read: %v (%d)", err, got.Kind)
+	}
 	if _, err := services.Configuration.Export(t.Context(), admin, false); err != nil {
 		t.Fatal(err)
 	}
