@@ -84,7 +84,7 @@ func TestJSONPathAssertion(t *testing.T) {
 }
 
 func TestHeaderAssertion(t *testing.T) {
-	headers := map[string]string{"Content-Type": "application/json"}
+	headers := map[string][]string{"Content-Type": {"application/json"}}
 	raw := cs("and", group("and", Assertion{Type: "header", Target: "Content-Type", Operator: "contains", Value: "json"}))
 
 	result := Evaluate(raw, 200, "", headers, 100, nil, nil)

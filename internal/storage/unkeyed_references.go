@@ -280,7 +280,7 @@ func (s *SQLStore) forgetMonitors(ctx context.Context, tx *sqlTransaction, gone 
 			continue
 		}
 		if len(kept) == 0 {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM maintenance_windows WHERE id=?", w.id); err != nil {
+			if err := s.deleteMaintenance(ctx, tx, "id=?", []any{w.id}); err != nil {
 				return err
 			}
 			s.logCleaned("maintenance window deleted with its last monitor", "window_id", w.id, "window", w.name)

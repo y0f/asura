@@ -27,6 +27,13 @@ func TestParseAndMatch(t *testing.T) {
 		{"range miss", "0-5 * * * *", "2026-01-15T10:06:00Z", false},
 		{"step", "*/15 * * * *", "2026-01-15T10:30:00Z", true},
 		{"step miss", "*/15 * * * *", "2026-01-15T10:31:00Z", false},
+		{"range step", "0 9-17/2 * * *", "2026-01-15T11:00:00Z", true},
+		{"range step last", "0 9-17/2 * * *", "2026-01-15T17:00:00Z", true},
+		{"range step between", "0 9-17/2 * * *", "2026-01-15T10:00:00Z", false},
+		{"range step after", "0 9-17/2 * * *", "2026-01-15T19:00:00Z", false},
+		{"range step in a list", "0 1,9-17/4 * * *", "2026-01-15T13:00:00Z", true},
+		{"range step to sunday as 7", "0 0 * * 5-7/2", "2026-01-18T00:00:00Z", true},
+		{"step from a value", "0 9/4 * * *", "2026-01-15T21:00:00Z", true},
 		{"list", "0,15,30,45 * * * *", "2026-01-15T10:45:00Z", true},
 		{"list miss", "0,15,30,45 * * * *", "2026-01-15T10:20:00Z", false},
 		{"complex", "30 2 * * 1-5", "2026-01-20T02:30:00Z", true},               // Tuesday
@@ -64,6 +71,11 @@ func TestParseErrors(t *testing.T) {
 		"* * * * 8",
 		"abc * * * *",
 		"*/0 * * * *",
+		"0-5/0 * * * *",
+		"5-1/2 * * * *",
+		"0-60/2 * * * *",
+		"1-5/2/2 * * * *",
+		"-5/2 * * * *",
 	}
 	for _, expr := range bad {
 		t.Run(expr, func(t *testing.T) {

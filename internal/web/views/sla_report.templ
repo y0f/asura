@@ -106,10 +106,10 @@ templ SLAReportPage(p SLAReportParams) {
 									{{ label, tone := slaState(entry.TotalChecks, entry.BudgetAtRisk, entry.Breached) }}
 									@State(label, tone)
 								</td>
-								<td class="num text-right" data-label="Target">{ fmt.Sprintf("%.2f%%", entry.Target) }</td>
+								<td class="num text-right" data-label="Target">{ slaTargetFmt(entry.Target) }</td>
 								<td class="num text-right text-white" data-label="Uptime">
 									if entry.TotalChecks > 0 {
-										{ UptimeFmt(entry.UptimePct) }
+										{ slaUptimeFmt(entry.UptimePct, entry.Target) }
 									} else {
 										@noCheckData()
 									}

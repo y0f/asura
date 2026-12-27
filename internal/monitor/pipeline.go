@@ -380,13 +380,18 @@ func clipMessage(message string) string {
 	return strings.ToValidUTF8(message[:maxMessageBytes], "")
 }
 
-// storedHeaders keeps the headers that fit, in alphabetical order.
-func storedHeaders(headers map[string]string) string {
+// storedHeaders keeps the first value of the headers that fit, in alphabetical
+// order.
+func storedHeaders(headers map[string][]string) string {
 	kept, size := make(map[string]string), 0
 	for _, name := range slices.Sorted(maps.Keys(headers)) {
-		encoded, _ := json.Marshal(map[string]string{name: headers[name]})
+		if len(headers[name]) == 0 {
+			continue
+		}
+		value := headers[name][0]
+		encoded, _ := json.Marshal(map[string]string{name: value})
 		if size+len(encoded) <= maxStoredHeaderBytes {
-			kept[name] = headers[name]
+			kept[name] = value
 			size += len(encoded)
 		}
 	}

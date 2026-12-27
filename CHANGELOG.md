@@ -5,6 +5,22 @@
 ### Changed
 
 - Docker Compose installs the published image, so it no longer needs a clone or a build
+- Monthly maintenance that starts on the 29th, 30th or 31st now also runs in shorter months, on their last day
+- PagerDuty and Opsgenie close the alert about maintenance when it ends, and give it their lowest severity. Deleting a maintenance window that is on, or its last monitor, also ends it
+
+### Fixed
+
+- Conditions on a response header look at every value when the header is sent more than once, such as `Set-Cookie`
+- A `json_path` condition can compare with `null`
+- `cert_expiry` no longer counts a certificate that expired less than a day ago as having 0 days left
+- Domain names with letters such as `ü` work for every type of monitor that checks a host, not only for URLs
+- With an HTTP proxy, such a domain name no longer skips the check for private addresses
+- Cron expressions accept a range with a step, such as `9-17/2`
+- Maintenance with a cron expression lasts exactly as long as its window, also when that is less than a minute
+- The SLA report no longer rounds uptime up to its target, and shows a target such as 99.999% in full
+- Opsgenie messages stay within its limit of 130 characters
+- Names and causes can no longer mention people or hide links in Google Chat
+- Acknowledging an incident no longer sends PagerDuty an empty severity
 
 ## v4.1.1
 

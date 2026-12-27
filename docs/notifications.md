@@ -22,7 +22,7 @@ A channel receives every event unless you select some:
 | `content.changed` | A response changed. Needs the monitor's `track_changes` |
 | `cert.changed` | A certificate changed, as seen from one location |
 | `sla.breach` | An [error budget](sla.html#error-budget) is spent or nearly so |
-| `maintenance.started`, `maintenance.ended` | Someone switched a maintenance window on or off |
+| `maintenance.started`, `maintenance.ended` | Someone switched a maintenance window on or off, or deleted one that was on |
 
 During [maintenance](monitors.html#maintenance), nothing is sent about incidents, except that one announced earlier is resolved.
 
@@ -181,7 +181,7 @@ Only `topic` is required. `priority` goes from 1 to 5, and `click_url` sets the 
 {"routing_key": "your-events-api-v2-key"}
 ```
 
-An incident triggers, acknowledges and resolves one PagerDuty alert.
+An incident triggers, acknowledges and resolves one PagerDuty alert. A maintenance window that you switch on and off triggers and resolves one too, with severity `info`.
 
 ### Opsgenie {#opsgenie}
 
@@ -189,7 +189,7 @@ An incident triggers, acknowledges and resolves one PagerDuty alert.
 {"api_key": "your-api-key", "region": "eu"}
 ```
 
-Leave out `region` outside the EU. An incident creates, acknowledges and closes one Opsgenie alert.
+Leave out `region` outside the EU. An incident creates, acknowledges and closes one Opsgenie alert. A maintenance window that you switch on and off creates and closes one too, with priority `P5`. The alert's message stops at Opsgenie's limit of 130 characters; its description has the full text.
 
 ## What alerts leave out {#diagnostic-data-in-deliveries}
 

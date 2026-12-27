@@ -8,9 +8,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/y0f/asura/v4/internal/model"
 	"github.com/y0f/asura/v4/internal/safenet"
+	"golang.org/x/net/idna"
 )
 
 type dialFunc = func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -28,6 +30,50 @@ func withDefaultPort(target, port string) string {
 		return target
 	}
 	return net.JoinHostPort(strings.Trim(target, "[]"), port)
+}
+
+var hostProfile = idna.New(idna.MapForLookup(), idna.StrictDomainName(false), idna.Transitional(false))
+
+// asciiHost converts the Unicode host of a target to the form DNS and TLS use.
+// It keeps names such as _dmarc.example.com. An invalid name stays as it is, and
+// so does one with a character that stands for a delimiter: a full-width slash
+// would become a real one and end the host early.
+func asciiHost(target string) string {
+	if isASCII(target) {
+		return target
+	}
+	host, port, splitErr := net.SplitHostPort(target)
+	if splitErr != nil {
+		host = strings.TrimSpace(target)
+	}
+	ascii, err := hostProfile.ToASCII(host)
+	if err != nil || strings.IndexFunc(ascii, notInHostname) >= 0 {
+		return target
+	}
+	if splitErr != nil {
+		return ascii
+	}
+	return net.JoinHostPort(ascii, port)
+}
+
+func isASCII(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return r > unicode.MaxASCII }) < 0
+}
+
+func notInHostname(r rune) bool {
+	return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '.' && r != '_'
+}
+
+// withASCIIHost returns the monitor as a checker needs it. URLs are left to
+// net/http, and the targets of other types are not hosts.
+func withASCIIHost(monitor *model.Monitor) *model.Monitor {
+	switch monitor.Type {
+	case "tcp", "udp", "dns", "domain", "icmp", "tls", "grpc", "mqtt", "smtp", "ssh", "redis", "postgresql":
+		converted := *monitor
+		converted.Target = asciiHost(monitor.Target)
+		return &converted
+	}
+	return monitor
 }
 
 // monitorDialer connects the way the monitor is configured to: through its

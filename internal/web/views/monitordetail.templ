@@ -270,9 +270,9 @@ templ monitorSLA(data *SLAData) {
 			@State(label, tone)
 		</div>
 		<dl class="panel facts">
-			@fact("Target", fmt.Sprintf("%.2f%%", data.Target))
+			@fact("Target", slaTargetFmt(data.Target))
 			if data.TotalChecks > 0 {
-				@fact("Uptime", UptimeFmt(data.UptimeMonth))
+				@fact("Uptime", slaUptimeFmt(data.UptimeMonth, data.Target))
 			} else {
 				@fact("Uptime", "") {
 					@noCheckData()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/y0f/asura/v4/internal/storage"
 )
@@ -27,7 +28,9 @@ func (s *GoogleChatSender) Send(ctx context.Context, channel *storage.Notificati
 		return permanent(fmt.Errorf("googlechat webhook_url is required"))
 	}
 
-	text := FormatMessage(payload)
+	// Google Chat documents no escape for <users/all> and <url|text>, so an
+	// invisible space keeps text from being read as either.
+	text := strings.ReplaceAll(FormatMessage(payload), "<", "<\u200b")
 	msg := map[string]any{
 		"text": text,
 	}

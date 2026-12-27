@@ -1278,12 +1278,12 @@ func monitorSLA(data *SLAData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = fact("Target", fmt.Sprintf("%.2f%%", data.Target)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = fact("Target", slaTargetFmt(data.Target)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if data.TotalChecks > 0 {
-			templ_7745c5c3_Err = fact("Uptime", UptimeFmt(data.UptimeMonth)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = fact("Uptime", slaUptimeFmt(data.UptimeMonth, data.Target)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

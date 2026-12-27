@@ -119,7 +119,13 @@ func parseStep(s string, min, max int) ([]int, error) {
 		return nil, fmt.Errorf("invalid step %q", parts[1])
 	}
 	start := min
-	if parts[0] != "*" {
+	if strings.Contains(parts[0], "-") {
+		values, err := parseRange(parts[0], min, max)
+		if err != nil {
+			return nil, err
+		}
+		start, max = values[0], values[len(values)-1]
+	} else if parts[0] != "*" {
 		start, err = strconv.Atoi(parts[0])
 		if err != nil || start < min {
 			return nil, fmt.Errorf("invalid step start %q", parts[0])

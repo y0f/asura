@@ -35,7 +35,7 @@ func (s *PagerDutySender) Send(ctx context.Context, channel *storage.Notificatio
 		"dedup_key":    dedupKey,
 	}
 
-	if action == "trigger" || action == "acknowledge" {
+	if action == "trigger" {
 		event["payload"] = map[string]any{
 			"summary":   FormatMessage(payload),
 			"source":    "asura",
@@ -53,8 +53,10 @@ func pagerdutyAction(eventType string) (string, string) {
 		return "trigger", "critical"
 	case "incident.acknowledged":
 		return "acknowledge", ""
-	case "incident.resolved":
+	case "incident.resolved", storage.EventMaintenanceEnded:
 		return "resolve", ""
+	case storage.EventMaintenanceStarted:
+		return "trigger", "info"
 	default:
 		return "trigger", "warning"
 	}

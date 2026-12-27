@@ -79,6 +79,7 @@ func ProxyDialer(proxyURL string, baseDial func(ctx context.Context, network, ad
 	}
 
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		addr = asciiHost(addr)
 		if err := validateProxyTarget(ctx, addr, allowPrivate); err != nil {
 			return nil, err
 		}
@@ -109,6 +110,9 @@ func validateProxyTarget(ctx context.Context, addr string, allowPrivate bool) er
 	if err != nil {
 		host = strings.Trim(addr, "[]")
 	}
+	if !isASCII(host) {
+		return fmt.Errorf("blocked: proxied target %s is not a valid host name", host)
+	}
 	if ip := net.ParseIP(host); ip != nil {
 		if safenet.IsPrivateIP(ip) {
 			return fmt.Errorf("blocked: proxied target %s is a private/reserved IP", host)
@@ -130,12 +134,20 @@ func validateProxyTarget(ctx context.Context, addr string, allowPrivate bool) er
 	return nil
 }
 
+// validateProxiedURL applies validateProxyTarget to the host of target. It first
+// converts a Unicode host, so that the proxy is asked for the host that was
+// checked: net/http would convert it in another way.
+func validateProxiedURL(ctx context.Context, target *url.URL, allowPrivate bool) error {
+	target.Host = asciiHost(target.Host)
+	return validateProxyTarget(ctx, target.Host, allowPrivate)
+}
+
 // validateProxiedHost rejects a custom Host header on a plain-HTTP request
 // through an HTTP proxy. Such a proxy connects to whatever Host names, so the
 // header would change the destination and bypass validateProxyTarget.
 func validateProxiedHost(target *url.URL, host string) error {
 	plain := target.Scheme == "http" || target.Scheme == "ws"
-	if plain && host != "" && !strings.EqualFold(host, target.Host) {
+	if plain && host != "" && (!isASCII(host) || !strings.EqualFold(host, target.Host)) {
 		return errors.New("a custom Host header is not supported for plain HTTP through an HTTP proxy")
 	}
 	return nil

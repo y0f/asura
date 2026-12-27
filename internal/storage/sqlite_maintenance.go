@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -88,9 +90,37 @@ func (s *SQLStore) ListMaintenanceWindows(ctx context.Context, access ...Monitor
 }
 
 func (s *SQLStore) DeleteMaintenanceWindow(ctx context.Context, id int64, access ...MonitorAccess) error {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	clause, args := s.readDB.dialect.maintenanceAccessSQL(access)
-	result, err := s.writeDB.ExecContext(ctx, "DELETE FROM maintenance_windows WHERE id=?"+clause, append([]any{id}, args...)...)
-	return scopedMutationResult(result, err, access)
+	err = s.deleteMaintenance(ctx, tx, "id=?"+clause, append([]any{id}, args...))
+	if errors.Is(err, sql.ErrNoRows) && len(access) == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// deleteMaintenance also ends a window that is switched on, so an alert about
+// its start does not stay open.
+func (s *SQLStore) deleteMaintenance(ctx context.Context, tx *sqlTransaction, where string, args []any) error {
+	var mw MaintenanceWindow
+	var active int
+	if err := tx.QueryRowContext(ctx, "DELETE FROM maintenance_windows WHERE "+where+" RETURNING id,name,recurring,active", args...).
+		Scan(&mw.ID, &mw.Name, &mw.Recurring, &active); err != nil {
+		return err
+	}
+	mw.Active = active != 0
+	if !mw.switchedOn() {
+		return nil
+	}
+	mw.Active = false
+	return s.enqueueEvent(ctx, tx, maintenanceEvent(&mw))
 }
 
 func (s *SQLStore) IsMonitorInMaintenance(ctx context.Context, monitorID int64, at time.Time) (bool, error) {
@@ -157,6 +187,10 @@ func inRecurringWindow(mw *MaintenanceWindow, at time.Time, onDay func(time.Time
 	return false
 }
 
+func lastDayOfMonth(t time.Time) int {
+	return time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+}
+
 func isInWindow(mw *MaintenanceWindow, at time.Time) bool {
 	switch mw.Recurring {
 	case "manual":
@@ -170,10 +204,10 @@ func isInWindow(mw *MaintenanceWindow, at time.Time) bool {
 			return false
 		}
 		// The window covers [fire minute, fire minute + duration): look back
-		// duration minutes for a matching fire time, not one more.
-		dur := int(mw.EndTime.Sub(mw.StartTime).Minutes())
-		for m := 0; m < dur; m++ {
-			if expr.Matches(at.Add(-time.Duration(m) * time.Minute)) {
+		// over the minutes that began less than its duration ago.
+		dur := mw.EndTime.Sub(mw.StartTime)
+		for minute := at.Truncate(time.Minute); at.Sub(minute) < dur; minute = minute.Add(-time.Minute) {
+			if expr.Matches(minute) {
 				return true
 			}
 		}
@@ -184,8 +218,9 @@ func isInWindow(mw *MaintenanceWindow, at time.Time) bool {
 		wd := mw.StartTime.UTC().Weekday()
 		return inRecurringWindow(mw, at, func(d time.Time) bool { return d.Weekday() == wd })
 	case "monthly":
+		// A month without the day of the first window uses its last day.
 		md := mw.StartTime.UTC().Day()
-		return inRecurringWindow(mw, at, func(d time.Time) bool { return d.Day() == md })
+		return inRecurringWindow(mw, at, func(d time.Time) bool { return d.Day() == min(md, lastDayOfMonth(d)) })
 	default:
 		return !at.Before(mw.StartTime) && at.Before(mw.EndTime)
 	}

@@ -150,7 +150,14 @@ func lookupWhois(ctx context.Context, domain string, timeout time.Duration, dial
 	if server == "" {
 		return domainRecord{}, errNoLookupService
 	}
-	body, err := queryWhois(ctx, domain, server, timeout, dial)
+	query := domain
+	if strings.HasSuffix(domain, ".de") {
+		// DENIC calls the ASCII form of a Unicode name invalid.
+		if name, err := hostProfile.ToUnicode(domain); err == nil {
+			query = name
+		}
+	}
+	body, err := queryWhois(ctx, query, server, timeout, dial)
 	if err != nil {
 		return domainRecord{}, err
 	}
@@ -210,7 +217,7 @@ func parseWhois(domain, body string) (domainRecord, error) {
 	if !slices.ContainsFunc(strings.Split(lower, "\n"), func(line string) bool {
 		key, value, _ := strings.Cut(line, ":")
 		key = strings.TrimSpace(key)
-		return (key == "domain" || key == "domain name") && strings.TrimSpace(value) == domain
+		return (key == "domain" || key == "domain name") && asciiHost(strings.TrimSpace(value)) == domain
 	}) {
 		return record, fmt.Errorf("%w: the WHOIS server returned no registration data and may be limiting queries", errInconclusive)
 	}

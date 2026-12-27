@@ -79,7 +79,7 @@ func (s *SQLStore) UpdateMaintenanceWindowWithActions(ctx context.Context, id in
 	} else if count != 1 {
 		return nil, sql.ErrNoRows
 	}
-	if next.Active != current.Active {
+	if next.switchedOn() != current.switchedOn() {
 		if err := s.enqueueEvent(ctx, tx, maintenanceEvent(&next)); err != nil {
 			return nil, err
 		}
@@ -90,14 +90,18 @@ func (s *SQLStore) UpdateMaintenanceWindowWithActions(ctx context.Context, id in
 	return &next, nil
 }
 
+// switchedOn reports whether someone started mw. The switch of a window with a
+// schedule does nothing.
+func (mw *MaintenanceWindow) switchedOn() bool { return mw.Recurring == "manual" && mw.Active }
+
 func maintenanceEvent(mw *MaintenanceWindow) OutboxEvent {
 	kind, action := EventMaintenanceEnded, "ended"
-	if mw.Active {
+	if mw.switchedOn() {
 		kind, action = EventMaintenanceStarted, "started"
 	}
 	return OutboxEvent{
 		Key:  fmt.Sprintf("maintenance:%d:%s", mw.ID, newDeliveryID()),
-		Type: kind, Payload: OutboxPayload{Message: fmt.Sprintf("[MAINTENANCE] %s %s", mw.Name, action)},
+		Type: kind, Payload: OutboxPayload{MaintenanceID: mw.ID, Message: fmt.Sprintf("[MAINTENANCE] %s %s", mw.Name, action)},
 	}
 }
 

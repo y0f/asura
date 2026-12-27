@@ -348,6 +348,10 @@ Conditions can turn a passing check into down or degraded, but never a failing o
 
 `json_path` and `header` name the value in `target`. Only the first 1 MiB of a response is read.
 
+- A header that is sent more than once, such as `Set-Cookie`, matches when one of its values does. `neq` and `not_contains` need all of them to differ.
+- A JSON `null` compares as `null`.
+- `cert_expiry` counts whole days: 0 on the last day, and negative once the certificate has expired.
+
 ### Structure {#structure}
 
 Conditions form groups. `operator` says whether all (`and`) or any (`or`) must hold, within a group and between groups. A condition with `"degraded": true` makes the monitor degraded instead of down.
@@ -383,7 +387,7 @@ During a maintenance window, checks go on but nobody is alerted. An incident tha
 | Mode | Active |
 | --- | --- |
 | One time | From start to end |
-| Daily, weekly, monthly | At the same time, for as long as the first one. Days and times are in UTC |
+| Daily, weekly, monthly | At the same time, for as long as the first one. Days and times are in UTC. A month without the day of the first one uses its last day |
 | Cron expression | From each time the expression matches, for as long as start to end. Times are in the server's time zone |
 | Manual | While you have it switched on |
 

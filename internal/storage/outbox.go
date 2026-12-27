@@ -76,6 +76,7 @@ type OutboxPayload struct {
 	EscalationStep  int       `json:"escalation_step,omitempty"`
 	EscalationTotal int       `json:"escalation_total,omitempty"`
 	Message         string    `json:"message,omitempty"`
+	MaintenanceID   int64     `json:"maintenance_id,omitempty"`
 }
 
 // OutboxDelivery is one claimed delivery. Attempts counts this claim and
@@ -289,7 +290,8 @@ func channelAccepts(filter, event string) bool {
 }
 
 // claimableDeliveries steps through the recipients and finds each one's turn by
-// index, so its cost does not grow with the backlog.
+// index, so its cost does not grow with the backlog. Without its random hex
+// suffix, the key of a maintenance event names its window.
 const claimableDeliveries = `WITH RECURSIVE lanes(lane) AS (
 		SELECT MIN(lane) FROM notification_outbox WHERE status='pending' AND queue=?
 		UNION ALL
@@ -299,6 +301,10 @@ const claimableDeliveries = `WITH RECURSIVE lanes(lane) AS (
 		SELECT (SELECT o.id FROM notification_outbox o WHERE o.status='pending' AND o.queue=? AND o.lane=lanes.lane
 			AND NOT EXISTS (SELECT 1 FROM notification_outbox earlier WHERE earlier.status='pending'
 				AND earlier.incident_id=o.incident_id AND earlier.lane=o.lane AND earlier.id<o.id)
+			AND NOT (o.event_type IN ('maintenance.started','maintenance.ended') AND EXISTS (
+				SELECT 1 FROM notification_outbox earlier WHERE earlier.status='pending' AND earlier.queue=o.queue
+				AND earlier.lane=o.lane AND earlier.id<o.id AND earlier.event_type IN ('maintenance.started','maintenance.ended')
+				AND rtrim(earlier.event_key,'0123456789abcdef')=rtrim(o.event_key,'0123456789abcdef')))
 			ORDER BY o.attempts, o.id LIMIT 1) AS id
 		FROM lanes WHERE lane IS NOT NULL AND NOT EXISTS (SELECT 1 FROM notification_outbox busy
 			WHERE busy.status='pending' AND busy.queue=? AND busy.lane=lanes.lane AND busy.available_at>?)
@@ -308,8 +314,8 @@ const claimableDeliveries = `WITH RECURSIVE lanes(lane) AS (
 
 // ClaimDeliveries leases at most one due delivery per recipient. A recipient
 // with a delivery in flight or backing off is left alone, and so is an
-// incident's later news until its earlier news is settled. Among the rest the
-// least attempted goes first, so a message its recipient keeps rejecting
+// incident's or maintenance's later news until its earlier news is settled. Among
+// the rest the least attempted goes first, so a message its recipient keeps rejecting
 // cannot hold back the others.
 func (s *SQLStore) ClaimDeliveries(ctx context.Context, queue string, limit int, lease time.Duration) ([]*OutboxDelivery, error) {
 	now := time.Now()

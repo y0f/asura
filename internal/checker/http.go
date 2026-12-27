@@ -98,7 +98,8 @@ func (c *HTTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 
 	checkRedirect := redirectPolicy(resolveMaxRedirects(settings))
 	if HTTPProxyURL(monitor.ProxyURL) != nil {
-		if err := validateProxyTarget(ctx, req.URL.Host, c.AllowPrivate); err != nil {
+		req.Host = asciiHost(req.Host)
+		if err := validateProxiedURL(ctx, req.URL, c.AllowPrivate); err != nil {
 			return &Result{Status: "down", Message: err.Error()}, nil
 		}
 		if err := validateProxiedHost(req.URL, req.Host); err != nil {
@@ -166,7 +167,7 @@ func assertsStatusCode(monitor *model.Monitor) bool {
 
 // applyHTTPProxy routes transport through proxyURL, if set. An HTTP proxy is
 // given the target hostname, as for SOCKS5; callers validate the target and
-// each redirect with validateProxyTarget.
+// each redirect with validateProxiedURL.
 func applyHTTPProxy(transport *http.Transport, proxyURL string, baseDial dialFunc, allowPrivate bool) {
 	if proxyURL == "" {
 		return
@@ -201,7 +202,7 @@ func proxiedRedirectPolicy(next func(*http.Request, []*http.Request) error, allo
 		if err := next(req, via); err != nil {
 			return err
 		}
-		return validateProxyTarget(req.Context(), req.URL.Host, allowPrivate)
+		return validateProxiedURL(req.Context(), req.URL, allowPrivate)
 	}
 }
 
@@ -217,11 +218,6 @@ func buildHTTPResult(resp *http.Response, elapsed int64, failure string) (*Resul
 	}
 
 	h := sha256.Sum256(bodyBytes)
-	headers := make(map[string]string)
-	for k := range resp.Header {
-		headers[k] = resp.Header.Get(k)
-	}
-
 	status := "up"
 	if failure != "" {
 		status = "down"
@@ -234,7 +230,7 @@ func buildHTTPResult(resp *http.Response, elapsed int64, failure string) (*Resul
 		Message:      failure,
 		Body:         string(bodyBytes),
 		BodyHash:     hex.EncodeToString(h[:]),
-		Headers:      headers,
+		Headers:      resp.Header,
 	}
 
 	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
@@ -336,7 +332,8 @@ func fetchOAuth2Token(ctx context.Context, monitor *model.Monitor, settings mode
 	transport := &http.Transport{DialContext: baseDial, DisableKeepAlives: true, MaxResponseHeaderBytes: maxResponseHeaderBytes}
 	applyHTTPProxy(transport, monitor.ProxyURL, baseDial, allowPrivate)
 	if HTTPProxyURL(monitor.ProxyURL) != nil {
-		if err := validateProxyTarget(ctx, req.URL.Host, allowPrivate); err != nil {
+		req.Host = asciiHost(req.Host)
+		if err := validateProxiedURL(ctx, req.URL, allowPrivate); err != nil {
 			return "", fmt.Errorf("token endpoint is not allowed through the proxy")
 		}
 	}

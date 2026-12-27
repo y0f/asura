@@ -30,6 +30,8 @@ type Payload struct {
 	OccurredAt *time.Time `json:"occurred_at,omitempty"`
 	// Message is the whole text of an event that has one of its own.
 	Message string `json:"message,omitempty"`
+	// MaintenanceID ties the start of a maintenance window to its end.
+	MaintenanceID int64 `json:"-"`
 	// Note says when an alert is late and may no longer describe the present.
 	Note string `json:"note,omitempty"`
 }
@@ -142,7 +144,7 @@ func sendTimeout(channelType string) time.Duration {
 // remain true, however late.
 func (d *Dispatcher) payload(ctx context.Context, del *storage.OutboxDelivery) (*Payload, error) {
 	p := &Payload{
-		EventType: del.EventType, Incident: del.Payload.Incident, Message: del.Payload.Message,
+		EventType: del.EventType, Incident: del.Payload.Incident, Message: del.Payload.Message, MaintenanceID: del.Payload.MaintenanceID,
 		EscalationStep: del.Payload.EscalationStep, EscalationTotal: del.Payload.EscalationTotal,
 		DeliveryID: del.DeliveryID, OccurredAt: &del.OccurredAt,
 	}
