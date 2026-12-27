@@ -37,13 +37,41 @@ func TestHostHeaderIsPartOfTheCredentialDestination(t *testing.T) {
 	}
 }
 
-// The long s in this name makes it equal to Host only in Unicode.
-func TestHostHeaderNameIsPlain(t *testing.T) {
-	old := &storage.Monitor{Type: "http", Target: "https://example.test", Settings: json.RawMessage(`{"headers":{"Host":"one.test","Authorization":"private"}}`)}
-	for _, value := range []string{"", "other.test"} {
-		next := &storage.Monitor{Type: "http", Target: old.Target, Settings: json.RawMessage(`{"headers":{"Hoſt":"` + value + `","Authorization":""}}`)}
-		if err := MergeMonitorEdit(next, old, MonitorSecretKeys["http"], nil, true); err == nil {
-			t.Errorf("accepted %s", next.Settings)
-		}
+// Requests use a header as their Host when its name equals Host in Unicode, as it
+// does with a long s.
+func TestHostHeaderSpelledWithOtherLetters(t *testing.T) {
+	const alias = "Ho\u017ft"
+	saved := func(name string) string {
+		return `{"bearer_token":"private","headers":{"` + name + `":"one.test"}}`
+	}
+	for _, tc := range []struct {
+		name, old, next string
+		clear           map[string]bool
+		refused         bool
+		host            any
+	}{
+		{"submitted blank", saved("Host"), `{"headers":{"` + alias + `":""}}`, nil, false, "one.test"},
+		{"submitted other", saved("Host"), `{"headers":{"` + alias + `":"other.test"}}`, nil, true, nil},
+		{"saved, blank", saved(alias), `{"headers":{"Host":""}}`, nil, false, "one.test"},
+		{"saved, other", saved(alias), `{"headers":{"Host":"other.test"}}`, nil, true, nil},
+		{"saved, removed", saved(alias), `{"headers":{}}`, nil, true, nil},
+		{"saved, cleared", saved(alias), `{"headers":{"` + alias + `":""}}`, map[string]bool{"headers." + alias: true}, true, nil},
+		{"saved, settings left out", saved(alias), "", nil, false, "one.test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := &storage.Monitor{Type: "http", Target: "https://example.test", Settings: json.RawMessage(tc.old)}
+			next := &storage.Monitor{Type: "http", Target: old.Target, Settings: json.RawMessage(tc.next)}
+			err := MergeMonitorEdit(next, old, MonitorSecretKeys["http"], tc.clear, false)
+			if (err != nil) != tc.refused {
+				t.Fatalf("%v, want refused %v", err, tc.refused)
+			}
+			if tc.refused {
+				return
+			}
+			var got struct{ Headers map[string]any }
+			if err := json.Unmarshal(next.Settings, &got); err != nil || len(got.Headers) != 1 || got.Headers["Host"] != tc.host {
+				t.Errorf("saved %s, %v", next.Settings, err)
+			}
+		})
 	}
 }

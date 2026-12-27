@@ -89,6 +89,9 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	}
 	normalizedClear := make(map[string]bool, len(clear))
 	for path, remove := range clear {
+		if strings.EqualFold(path, "headers.Host") {
+			path = "headers.Host"
+		}
 		normalizedClear[strings.ToLower(path)] = remove
 	}
 	clear = normalizedClear
@@ -109,9 +112,7 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 		if err := checkMonitorPrivateContainers(object); err != nil {
 			return err
 		}
-	}
-	if err := checkHostHeaderName(input); err != nil {
-		return err
+		normalizeHostHeader(object)
 	}
 	prepared := *next
 	if clear["assertions"] {
@@ -209,17 +210,18 @@ func requestHost(m *storage.Monitor, settings, saved map[string]any, clear map[s
 	return lowerASCII(host)
 }
 
-// checkHostHeaderName refuses a name that equals Host only when Unicode letters
-// are folded, such as with a long s. Requests would use it as the Host, but it
-// would not be matched with the saved one.
-func checkHostHeaderName(settings map[string]any) error {
+// normalizeHostHeader gives a header that requests use as their Host that name.
+// They compare names as Unicode, in which a long s equals an s, but saved headers
+// are matched by their lower case.
+func normalizeHostHeader(settings map[string]any) {
 	headers, _ := settings["headers"].(map[string]any)
-	for name := range headers {
-		if strings.EqualFold(name, "Host") && lowerASCII(name) != "host" {
-			return fmt.Errorf("invalid header name %q", name)
+	for name, value := range headers {
+		if strings.EqualFold(name, "Host") && strings.ToLower(name) != "host" {
+			delete(headers, name)
+			headers["Host"] = value
+			return
 		}
 	}
-	return nil
 }
 
 func hostHeader(settings map[string]any) string {
