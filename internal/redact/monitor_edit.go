@@ -130,7 +130,8 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	prepared.Target, retainedTarget = mergeURL(next.Target, old.Target, MonitorTarget(old.Type, old.Target), clear["target"])
 	proxyChanged := !sameID(prepared.ProxyID, old.ProxyID)
 	hostChanged := requestHost(&prepared, input, prev, clear) != requestHost(old, prev, nil, nil)
-	if retainedTarget && (proxyChanged || hostChanged) && !canRetarget {
+	agentGained := gainsAgent(&prepared, old)
+	if retainedTarget && (proxyChanged || hostChanged || agentGained) && !canRetarget {
 		return credentialDestinationError()
 	}
 	oldOAuth, err := settingString(prev, "oauth2_token_url")
@@ -151,12 +152,19 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	if resolvedOAuth != "" || oldOAuth != "" {
 		input["oauth2_token_url"] = resolvedOAuth
 	}
-	if retainedOAuth && (proxyChanged || hostChanged || prepared.Target != old.Target) && !canRetarget {
+	if retainedOAuth && (proxyChanged || hostChanged || agentGained || prepared.Target != old.Target) && !canRetarget {
 		return credentialDestinationError()
 	}
 	changed := prepared.Target != old.Target || proxyChanged || hostChanged || resolvedOAuth != oldOAuth
-	merge := monitorPrivateMerge{clear: clear, canRetarget: canRetarget, retainedPrivate: retainedTarget || retainedOAuth}
-	for _, key := range append(slices.Clone(secretKeys), monitorPayloadKeys...) {
+	merge := monitorPrivateMerge{clear: clear, canRetarget: canRetarget, retainedPrivate: retainedTarget || retainedOAuth, agentGained: agentGained}
+	for _, key := range secretKeys {
+		if err := merge.stringField(input, prev, key, key, omitted, changed); err != nil {
+			return err
+		}
+	}
+	// Agents never receive the fields above, but do receive all others.
+	changed = changed || agentGained
+	for _, key := range monitorPayloadKeys {
 		if err := merge.stringField(input, prev, key, key, omitted, changed); err != nil {
 			return err
 		}
@@ -255,6 +263,13 @@ func lowerASCII(host string) string {
 	}, host)
 }
 
+// gainsAgent reports whether next is sent to an agent that old was not.
+func gainsAgent(next, old *storage.Monitor) bool {
+	return next.AgentEnabled && slices.ContainsFunc(next.AgentIDs, func(id int64) bool {
+		return !old.AgentEnabled || !slices.Contains(old.AgentIDs, id)
+	})
+}
+
 func credentialDestinationError() error {
 	return fmt.Errorf("changing the credential destination requires replacing or clearing saved credentials")
 }
@@ -321,6 +336,7 @@ type monitorPrivateMerge struct {
 	clear           map[string]bool
 	canRetarget     bool
 	retainedPrivate bool
+	agentGained     bool
 }
 
 func (m *monitorPrivateMerge) stringField(next, old map[string]any, key, path string, omitted, changed bool) error {
@@ -481,7 +497,7 @@ func (m *monitorPrivateMerge) steps(next, old map[string]any, omitted, changed b
 			return err
 		}
 		for _, key := range []string{"extract_regex", "extract_json"} {
-			if err := m.stringField(step, match, key, prefix+key, omitted, false); err != nil {
+			if err := m.stringField(step, match, key, prefix+key, omitted, m.agentGained); err != nil {
 				return err
 			}
 		}
