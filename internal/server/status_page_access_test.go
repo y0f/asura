@@ -15,7 +15,7 @@ import (
 
 func createTestStatusPage(t *testing.T, srv *Server, password string) *storage.StatusPage {
 	t.Helper()
-	page := &storage.StatusPage{Title: "Service status", Slug: "service-status", Enabled: true, APIEnabled: true}
+	page := &storage.StatusPage{Title: "Service status", Slug: "service-status", Enabled: true, APIEnabled: true, ShowIncidents: true}
 	if password != "" {
 		page.PasswordHash = fmt.Sprintf("%x", sha256.Sum256([]byte(password)))
 	}
@@ -48,6 +48,7 @@ func TestSubscriptionRespectsStatusPageAccess(t *testing.T) {
 		badCookie  bool
 		disabled   bool
 		apiOff     bool
+		hidden     bool
 		wantStatus int
 	}{
 		{name: "public", wantStatus: http.StatusCreated},
@@ -59,6 +60,7 @@ func TestSubscriptionRespectsStatusPageAccess(t *testing.T) {
 		{name: "header overrides cookie", password: "page-secret", header: "incorrect", cookie: true, wantStatus: http.StatusUnauthorized},
 		{name: "disabled page", disabled: true, wantStatus: http.StatusNotFound},
 		{name: "disabled API", apiOff: true, wantStatus: http.StatusNotFound},
+		{name: "incidents hidden", hidden: true, wantStatus: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := testServer(t)
@@ -68,6 +70,7 @@ func TestSubscriptionRespectsStatusPageAccess(t *testing.T) {
 			page := createTestStatusPage(t, srv, tc.password)
 			page.Enabled = !tc.disabled
 			page.APIEnabled = !tc.apiOff
+			page.ShowIncidents = !tc.hidden
 			if err := srv.store.(*storage.SQLStore).UpdateStatusPage(context.Background(), page); err != nil {
 				t.Fatal(err)
 			}

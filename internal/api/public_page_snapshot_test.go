@@ -30,7 +30,7 @@ func TestPublicSubscriptionNeverUsesStalePageAuthorization(t *testing.T) {
 			}
 			t.Cleanup(func() { store.Close() })
 			ctx := context.Background()
-			page := &storage.StatusPage{Slug: "subscribe", Enabled: true, APIEnabled: true}
+			page := &storage.StatusPage{Slug: "subscribe", Enabled: true, APIEnabled: true, ShowIncidents: true}
 			if err := store.CreateStatusPage(ctx, page); err != nil {
 				t.Fatal(err)
 			}

@@ -131,7 +131,7 @@ func (n *SubscriberNotifier) deliver(ctx context.Context, d *storage.OutboxDeliv
 		}
 		return n.sendConfirmationEmail(ctx, sub, page, d.DeliveryID)
 	}
-	if !page.Enabled {
+	if !page.Enabled || !page.ShowIncidents {
 		return errSkip
 	}
 	note, err := delayNote(ctx, n.store, d)

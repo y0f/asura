@@ -132,6 +132,10 @@ func (h *Handler) SubscribeAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.requireStatusPageAuth(w, r, page) {
 		return
 	}
+	if !page.ShowIncidents {
+		httputil.WriteError(w, http.StatusServiceUnavailable, "this status page does not take subscriptions")
+		return
+	}
 	// Subscribing is unauthenticated and can send email, so it shares the
 	// login attempt budget like the web form does.
 	ip := httputil.ExtractIP(r, h.cfg.TrustedNets())
