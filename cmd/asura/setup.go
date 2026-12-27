@@ -154,8 +154,16 @@ func readLine(r io.Reader) (string, error) {
 	return "", cmp.Or(err, errors.New("nothing entered"))
 }
 
+// qrCommand passes data, which holds the secret, on standard input for the
+// reason that readLine gives.
+func qrCommand(data string) *exec.Cmd {
+	cmd := exec.Command("qrencode", "-t", "ANSIUTF8")
+	cmd.Stdin = strings.NewReader(data)
+	return cmd
+}
+
 func printQR(data string) {
-	cmd := exec.Command("qrencode", "-t", "ANSIUTF8", data)
+	cmd := qrCommand(data)
 	cmd.Stdout = os.Stdout
 	if err := cmd.Run(); err != nil {
 		fmt.Println("  (install qrencode for a scannable QR code: apt install qrencode)")

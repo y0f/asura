@@ -21,6 +21,7 @@
 - Deleting a monitor's history stops when the monitor moves to a group that you may not change
 - Custom CSS can no longer load images with functions such as `image-set()`, or with an escaped `url()` in the header HTML
 - `--hash-key -` asks for the API key, so that other users of the machine cannot read it from the command
+- `--setup-totp` no longer passes its secret to `qrencode` in the command, where other users of the machine could read it
 
 ### Fixed
 
