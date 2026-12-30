@@ -10,6 +10,7 @@
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
+- Anomaly detection drops the usual response time when the last seven days have fewer than 30 successful checks. Before, a monitor whose checks all became slower could stay degraded
 
 ### Security
 

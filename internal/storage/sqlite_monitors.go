@@ -538,11 +538,16 @@ func upsertMonitorStatus(ctx context.Context, writer monitorWriteExecutor, st *M
 	return err
 }
 
+// UpdateBaseline saves the usual response time. An average of zero removes it.
 func (s *SQLStore) UpdateBaseline(ctx context.Context, monitorID int64, avg, stddev float64) error {
+	var updated string
+	if avg > 0 {
+		updated = formatTime(time.Now())
+	}
 	_, err := s.writeDB.ExecContext(ctx,
 		`UPDATE monitor_status SET baseline_avg=?, baseline_stddev=?, baseline_updated_at=?
 		 WHERE monitor_id=?`,
-		avg, stddev, formatTime(time.Now().UTC()), monitorID)
+		avg, stddev, nullStr(updated), monitorID)
 	return err
 }
 
