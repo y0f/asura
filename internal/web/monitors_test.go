@@ -688,6 +688,7 @@ func TestMonitorFormSetsAndClearsTheRetryInterval(t *testing.T) {
 		}
 	}
 	check("20", 20, ` value="20"`)
-	check("61", 20, "")
+	check("1e1", 10, ` value="10"`)
+	check("61", 10, "")
 	check("", 0, ` value=""`)
 }
