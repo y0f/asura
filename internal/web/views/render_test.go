@@ -66,7 +66,7 @@ func pages(write bool) map[string]templ.Component {
 		"sla":            SLAReportPage(SLAReportParams{LayoutParams: lp("SLA Report"), Period: time.Now(), Entries: []*sla.ReportEntry{{MonitorID: 1, MonitorName: "API", Target: 99.9, UptimePct: 99.95, BudgetSecs: 100, RemainSecs: 60}}}),
 		"logs":           RequestLogListPage(RequestLogParams{LayoutParams: lp("Request Logs"), TimeRange: "24h", TopIPs: []string{"127.0.0.1"}, Stats: &storage.RequestLogStats{}, Result: paged([]*storage.RequestLog{{Method: "GET", Path: "/", StatusCode: 200, ClientIP: "127.0.0.1", RouteGroup: "web", CreatedAt: time.Now()}})}),
 		"audit":          AuditLogPage(AuditLogParams{LayoutParams: lp("Audit Log"), TimeRange: "24h", Result: paged([]*storage.AuditEntry{{Action: "create", Entity: "monitor", EntityID: 1, CreatedAt: time.Now()}})}),
-		"agents":         AgentListPage(AgentListParams{LayoutParams: lp("Agents"), ServerURL: "http://localhost", Agents: []*storage.Agent{{ID: 1, Name: "eu"}}, Created: &storage.Agent{Name: "eu", Token: "tok"}}),
+		"agents":         AgentListPage(AgentListParams{LayoutParams: lp("Agents"), ServerURL: "http://localhost", Agents: []*storage.Agent{{ID: 1, Name: "eu"}}, Revealed: &storage.Agent{Name: "eu", Token: "tok"}}),
 		"proxies":        ProxyListPage(ProxyListParams{LayoutParams: lp("Proxies"), Proxies: []*storage.Proxy{{ID: 1, Name: "p", Protocol: "http", Host: "h", Port: 8080}}}),
 		"proxy-form":     ProxyFormPage(ProxyFormParams{LayoutParams: lp("Edit Proxy"), Proxy: &storage.Proxy{ID: 1, Name: "p", AuthUser: "u"}, PasswordStored: true}),
 		"status-pages":   StatusPageListPage(StatusPageListParams{LayoutParams: lp("Status Pages"), Pages: []*storage.StatusPage{{ID: 1, Title: "Status", Slug: "status", Enabled: true}}}),
@@ -285,7 +285,7 @@ func TestTimeElementsUseRFC3339(t *testing.T) {
 func TestLinksInSentencesAreUnderlined(t *testing.T) {
 	for name, page := range map[string]templ.Component{
 		"monitor form":  MonitorFormPage(MonitorFormParams{LayoutParams: testLayout("New monitor", true), Monitor: &storage.Monitor{}}),
-		"created agent": AgentListPage(AgentListParams{LayoutParams: testLayout("Agents", true), Created: &storage.Agent{Name: "Paris"}}),
+		"created agent": AgentListPage(AgentListParams{LayoutParams: testLayout("Agents", true), Revealed: &storage.Agent{Name: "Paris"}}),
 	} {
 		found := false
 		for _, p := range elements(render(t, page), "p") {

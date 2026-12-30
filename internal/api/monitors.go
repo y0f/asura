@@ -234,6 +234,19 @@ func (h *Handler) monitorAction(w http.ResponseWriter, r *http.Request, status s
 	writeStatus(w, status)
 }
 
+func (h *Handler) ReplaceHeartbeatToken(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	token, err := h.app.Monitors.ReplaceHeartbeatToken(r.Context(), actor(r), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"monitor_id": id, "token": token})
+}
+
 func (h *Handler) SetManualStatus(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {

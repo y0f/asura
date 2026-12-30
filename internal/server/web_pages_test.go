@@ -16,7 +16,7 @@ func TestReloadingARejectedFormOpensItsList(t *testing.T) {
 	cookie := webLoginCookie(t, srv, regressionAdminKey)
 	for path, list := range map[string]string{
 		"/tags/1": "/tags", "/on-call/1": "/on-call", "/on-call/1/override": "/on-call", "/maintenance/1": "/maintenance",
-		"/notifications/1": "/notifications", "/escalation-policies/1": "/escalation-policies", "/proxies/1": "/proxies", "/status-pages/1": "/status-pages",
+		"/notifications/1": "/notifications", "/escalation-policies/1": "/escalation-policies", "/proxies/1": "/proxies", "/status-pages/1": "/status-pages", "/agents/1": "/agents",
 	} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.AddCookie(cookie)

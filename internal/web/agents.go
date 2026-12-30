@@ -12,19 +12,20 @@ import (
 	"github.com/y0f/asura/v4/internal/web/views"
 )
 
-// agentReveal holds a newly created agent's token between the create POST and
-// the redirected GET, so the token is shown exactly once and refreshing the
-// page does not resubmit the form and create a second agent.
+// agentReveal holds an agent's new token between the POST and the redirected
+// GET, so the token is shown exactly once and refreshing the page does not
+// create a second agent or replace the token again.
 type agentReveal struct {
 	name      string
 	token     string
+	replaced  bool
 	owner     string
 	createdAt time.Time
 }
 
 const agentRevealTTL = 10 * time.Minute
 
-func (h *Handler) storeAgentReveal(r *http.Request, a *storage.Agent) string {
+func (h *Handler) storeAgentReveal(r *http.Request, a *storage.Agent, replaced bool) string {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return ""
@@ -40,35 +41,35 @@ func (h *Handler) storeAgentReveal(r *http.Request, a *storage.Agent) string {
 			delete(h.agentReveals, k)
 		}
 	}
-	h.agentReveals[id] = agentReveal{name: a.Name, token: a.Token, owner: httputil.GetAPIKeyName(r.Context()), createdAt: time.Now()}
+	h.agentReveals[id] = agentReveal{name: a.Name, token: a.Token, replaced: replaced, owner: httputil.GetAPIKeyName(r.Context()), createdAt: time.Now()}
 	return id
 }
 
 // takeAgentReveal returns and forgets a pending reveal. It only matches the
-// API key that created the agent, and only within agentRevealTTL.
-func (h *Handler) takeAgentReveal(r *http.Request, id string) *storage.Agent {
+// API key that asked for the token, and only within agentRevealTTL.
+func (h *Handler) takeAgentReveal(r *http.Request, id string) (agent *storage.Agent, replaced bool) {
 	if id == "" {
-		return nil
+		return nil, false
 	}
 	h.revealMu.Lock()
 	defer h.revealMu.Unlock()
 	v, ok := h.agentReveals[id]
 	if !ok {
-		return nil
+		return nil, false
 	}
 	delete(h.agentReveals, id)
 	if time.Since(v.createdAt) > agentRevealTTL || v.owner != httputil.GetAPIKeyName(r.Context()) {
-		return nil
+		return nil, false
 	}
-	return &storage.Agent{Name: v.name, Token: v.token}
+	return &storage.Agent{Name: v.name, Token: v.token}, v.replaced
 }
 
 func (h *Handler) Agents(w http.ResponseWriter, r *http.Request) {
-	h.renderAgents(w, r, views.AgentListParams{Created: h.takeAgentReveal(r, r.URL.Query().Get("created"))})
+	h.renderAgents(w, r, views.AgentListParams{})
 }
 
-// renderAgents lists the agents. params may hold a new agent, whose token is
-// shown once, or a rejected submission, shown again in its form.
+// renderAgents lists the agents. params may hold an agent whose new token
+// is shown once, or a rejected submission, shown again in its form.
 func (h *Handler) renderAgents(w http.ResponseWriter, r *http.Request, params views.AgentListParams) {
 	var agents []*storage.Agent
 	if actor(r).Can("agents.read") {
@@ -80,9 +81,13 @@ func (h *Handler) renderAgents(w http.ResponseWriter, r *http.Request, params vi
 		}
 	}
 
+	// Only now, so that a list that fails to load does not use up the token.
+	if params.Revealed == nil {
+		params.Revealed, params.Replaced = h.takeAgentReveal(r, r.URL.Query().Get("created"))
+	}
 	params.LayoutParams = h.newLayoutParams(w, r, "Agents", "agents")
 	params.Agents, params.ServerURL = agents, h.cfg.ResolvedExternalURL()
-	if params.Created != nil {
+	if params.Revealed != nil {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	h.renderComponent(w, r, views.AgentListPage(params))
@@ -94,15 +99,46 @@ func (h *Handler) AgentCreate(w http.ResponseWriter, r *http.Request) {
 		h.rejectAgent(w, r, agent, err)
 		return
 	}
-	if !actor(r).Can("agents.read") {
-		h.renderAgents(w, r, views.AgentListParams{Created: agent})
+	h.revealAgent(w, r, agent, false)
+}
+
+func (h *Handler) AgentUpdate(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.pathID(w, r)
+	if !ok {
 		return
 	}
-	if id := h.storeAgentReveal(r, agent); id != "" {
+	agent := &storage.Agent{ID: id, Name: r.FormValue("name"), Location: r.FormValue("location")}
+	if err := h.app.Agents.Update(r.Context(), actor(r), agent); err != nil {
+		h.rejectAgent(w, r, agent, err)
+		return
+	}
+	h.done(w, r, "Agent updated", "/agents")
+}
+
+func (h *Handler) AgentReplaceToken(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.pathID(w, r)
+	if !ok {
+		return
+	}
+	agent, err := h.app.Agents.ReplaceToken(r.Context(), actor(r), id)
+	if err != nil {
+		h.failOn(w, r, "/agents", err)
+		return
+	}
+	h.revealAgent(w, r, agent, true)
+}
+
+// revealAgent shows the new token of agent once.
+func (h *Handler) revealAgent(w http.ResponseWriter, r *http.Request, agent *storage.Agent, replaced bool) {
+	if !actor(r).Can("agents.read") {
+		h.renderAgents(w, r, views.AgentListParams{Revealed: agent, Replaced: replaced})
+		return
+	}
+	if id := h.storeAgentReveal(r, agent, replaced); id != "" {
 		h.redirect(w, r, "/agents?created="+id)
 		return
 	}
-	h.setError(w, "Agent created, but its token could not be shown. Delete it and create it again.")
+	h.setError(w, "The token could not be shown. Replace it to get another one.")
 	h.redirect(w, r, "/agents")
 }
 

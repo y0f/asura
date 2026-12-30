@@ -196,6 +196,25 @@ func (s *Monitors) CanClone(actor Actor, source *storage.Monitor) bool {
 	return err == nil
 }
 
+// ReplaceHeartbeatToken gives a heartbeat monitor a new ping token, which is
+// not readable afterwards. The old one stops working at once.
+func (s *Monitors) ReplaceHeartbeatToken(ctx context.Context, actor Actor, id int64) (string, error) {
+	access := actor.MonitorAccess("monitors.update")
+	m, err := s.Store.GetMonitor(ctx, id, access...)
+	if err != nil {
+		return "", StoreError(err, monitorMissing, "failed to load monitor")
+	}
+	if m.Type != "heartbeat" {
+		return "", InvalidInput("only heartbeat monitors have a ping token")
+	}
+	token, err := s.Store.ReplaceHeartbeatToken(ctx, id, access...)
+	if err != nil {
+		return "", StoreError(err, monitorMissing, "failed to replace ping token")
+	}
+	s.audit.record(ctx, actor, "replace_token", monitorEntity, id, "")
+	return token, nil
+}
+
 // SetStatus records a status reported by hand for a manual monitor.
 func (s *Monitors) SetStatus(ctx context.Context, actor Actor, id int64, status, message string) error {
 	if status != "up" && status != "down" && status != "degraded" {

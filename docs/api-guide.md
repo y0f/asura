@@ -53,7 +53,7 @@ To shorten a URL to its scheme and host, also name it in `clear_secrets`, such a
 
 The addresses of ntfy, Gotify and Matrix channels are shown without a user name and password. Sending such an address back keeps them. To remove them, name the setting in `clear_secrets`, such as `server_url`.
 
-Changing **where a credential goes**, such as the target, `Host` header, proxy, agents, mail server or recipients, requires entering it again or removing it. Otherwise someone who may edit a monitor could have its password sent to themselves. The address of a proxy cannot change while monitors with saved credentials or a hidden URL path use it. Super administrators are exempt.
+Changing **where a credential goes**, such as the target, `Host` header, proxy, agents, mail server or recipients, requires entering it again or removing it. Otherwise someone who may edit a monitor could have its password sent to themselves. The address of a proxy cannot change while monitors with saved credentials or a hidden URL path use it. For the same reason, the token of an agent cannot be replaced while it receives saved credentials or a hidden URL path. Super administrators are exempt.
 
 The steps of a [multi-step check](monitors.html#http-multi-step) with saved values cannot be added to or reordered for the same reason.
 
@@ -145,7 +145,9 @@ It stops when you close the terminal. To keep it running, [install it as a servi
 | `--allow-private` | `false` | Check private addresses too |
 | `--insecure-http` | `false` | Allow a server without HTTPS, which exposes the token |
 
-The token cannot be an argument, because other users of the machine could read it. Deleting an agent removes it from its monitors.
+The token cannot be an argument, because other users of the machine could read it. If it is lost or leaked, use **Replace token** under **Agents**, then start the agent with the new one. The old token stops working at once, and the agent keeps its monitors.
+
+Deleting an agent removes it from its monitors.
 
 ### Run the agent as a service {#agent-service}
 
@@ -173,7 +175,7 @@ This needs systemd 247 or later.
    sudo journalctl -u asura-agent -n 50 --no-pager
    ```
 
-To upgrade, install the new binary as in step 2 and run `sudo systemctl restart asura-agent`.
+To upgrade, install the new binary as in step 2 and run `sudo systemctl restart asura-agent`. After you replace the token, save the new one as in step 3 and restart the service in the same way.
 
 ### Write your own agent {#agent-endpoints-x-agent-token-auth}
 

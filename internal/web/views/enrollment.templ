@@ -13,7 +13,7 @@ templ CopyField(id, label, value, action string) {
 	</div>
 }
 
-// OneTimePingURL is only used on successful creation/import responses. The
+// OneTimePingURL is only used on the responses that make a new token. The
 // caller owns no-store response headers and supplies a unique input ID.
 templ OneTimePingURL(id, pingURL string) {
 	@CopyField(id, "Ping URL", pingURL, "Copy URL")

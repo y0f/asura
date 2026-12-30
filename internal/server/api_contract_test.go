@@ -223,9 +223,16 @@ func TestResponsesMatchSpecification(t *testing.T) {
 	key("createRotation", "on-call", `{"name":"Platform","channel_ids":[1],"period":"weekly"}`, 201)
 	key("updateRotation", "on-call/1", `{"name":"Platform","channel_ids":[1],"period":"daily"}`, 200)
 	key("overrideRotation", "on-call/1/override", `{"override_channel_id":1,"override_until":"2099-01-01T00:00:00Z"}`, 200)
-	agent := key("createAgent", "agents", `{"name":"frankfurt","location":"Frankfurt, DE"}`, 201)
-	_, token, _ := strings.Cut(agent, `"token":"`)
-	token, _, _ = strings.Cut(token, `"`)
+	secret := func(body string) string {
+		_, token, _ := strings.Cut(body, `"token":"`)
+		token, _, _ = strings.Cut(token, `"`)
+		return token
+	}
+	lost := secret(key("createAgent", "agents", `{"name":"frankfurt"}`, 201))
+	key("updateAgent", "agents/1", `{"name":"frankfurt","location":"Frankfurt, DE"}`, 200)
+	key("updateAgent", "agents/1", `{"name":""}`, 400)
+	key("updateAgent", "agents/99", `{"name":"frankfurt"}`, 404)
+	key("replaceAgentToken", "agents/99/token", "", 404)
 
 	site := `{"name":"Shop","type":"http","target":"https://shop.example.com","interval":60,"timeout":10,"failure_threshold":3,"success_threshold":1,"sla_target":99.9,"group_id":1,"proxy_id":1,
 		"notification_channel_ids":[1],"escalation_policy_id":1,"monitor_tags":[{"tag_id":1,"value":"live"}],"agent_enabled":true,"agent_ids":[1],
@@ -234,9 +241,13 @@ func TestResponsesMatchSpecification(t *testing.T) {
 	key("updateMonitor", "monitors/1", site, 200)
 	key("cloneMonitor", "monitors/1/clone", "", 201)
 	key("createMonitor", "monitors", `{"name":"Office","type":"manual"}`, 201)
-	heartbeat := key("createMonitor", "monitors", `{"name":"Backup","type":"heartbeat","interval":300}`, 201)
-	_, ping, _ := strings.Cut(heartbeat, `"token":"`)
-	ping, _, _ = strings.Cut(ping, `"`)
+	token := secret(key("replaceAgentToken", "agents/1/token", "", 200))
+	c.call("getAgentJobs", "/api/v1/agent/jobs", "", lost, 401)
+	lost = secret(key("createMonitor", "monitors", `{"name":"Backup","type":"heartbeat","interval":300}`, 201))
+	ping := secret(key("replaceHeartbeatToken", "monitors/4/token", "", 200))
+	c.call("sendHeartbeat", "/api/v1/heartbeat/"+lost, "", "", 404)
+	key("replaceHeartbeatToken", "monitors/3/token", "", 400)
+	key("replaceHeartbeatToken", "monitors/99/token", "", 404)
 
 	ctx := context.Background()
 	now := time.Now().UTC()

@@ -160,6 +160,22 @@ func (s *SQLStore) GetHeartbeatByMonitorID(ctx context.Context, monitorID int64,
 	return &h, nil
 }
 
+// ReplaceHeartbeatToken ends the ping token of a heartbeat monitor and returns
+// a new one.
+func (s *SQLStore) ReplaceHeartbeatToken(ctx context.Context, monitorID int64, access ...MonitorAccess) (string, error) {
+	token, err := generateToken()
+	if err != nil {
+		return "", err
+	}
+	clause, args := monitorOwnerAccessSQL("monitor_id", access)
+	err = s.writeDB.QueryRowContext(ctx, "UPDATE heartbeats SET token=? WHERE monitor_id=?"+clause+" RETURNING monitor_id",
+		append([]any{sha256Hex(token), monitorID}, args...)...).Scan(&monitorID)
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
 // UpdateHeartbeatPing records the ping and its status, up or down, in one transaction.
 // Binding the token to the expected monitor also protects a lookup racing deletion
 // and recreation of a heartbeat.

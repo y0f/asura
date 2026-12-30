@@ -13,7 +13,7 @@ func TestCreatedAgentShowsItsTokenAndCommands(t *testing.T) {
 		"https://status.example.com": "--server https://status.example.com",
 		"http://192.0.2.1:8090":      "--server http://192.0.2.1:8090 --insecure-http",
 	} {
-		doc := render(t, AgentListPage(AgentListParams{ServerURL: server, Created: &storage.Agent{Name: "eu", Token: "secret"}}))
+		doc := render(t, AgentListPage(AgentListParams{ServerURL: server, Revealed: &storage.Agent{Name: "eu", Token: "secret"}}))
 		got := map[string]string{}
 		for n := range doc.Descendants() {
 			if n.Type == html.ElementNode && n.Data == "input" {

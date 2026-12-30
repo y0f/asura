@@ -39,7 +39,7 @@ func TestGlobalActionsUseIndependentGrants(t *testing.T) {
 	}{
 		{"agents", func(p LayoutParams) templ.Component {
 			return AgentListPage(AgentListParams{LayoutParams: p, Agents: []*storage.Agent{{ID: 1, Name: "Agent"}}})
-		}, []action{{"create", "New agent"}, {"delete", "Delete Agent"}}},
+		}, []action{{"create", "New agent"}, {"update", "Edit Agent"}, {"update", "Replace token of Agent"}, {"delete", "Delete Agent"}}},
 		{"groups", func(p LayoutParams) templ.Component {
 			return GroupListPage(GroupListParams{LayoutParams: p, Groups: []*storage.MonitorGroup{{ID: 1, Name: "Group"}}})
 		}, []action{{"create", "New group"}, {"update", "Edit Group"}, {"delete", "Delete Group"}}},

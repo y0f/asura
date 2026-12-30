@@ -201,7 +201,17 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 // another proxy without entering its private fields again.
 func HoldsCredentials(m *storage.Monitor) bool {
 	var otherProxy int64
-	next := storage.Monitor{Type: m.Type, Target: MonitorTarget(m.Type, m.Target), ProxyID: &otherProxy}
+	return refusesMove(m, storage.Monitor{ProxyID: &otherProxy})
+}
+
+// HoldsAgentCredentials is HoldsCredentials for another agent, which receives
+// fewer of the private fields.
+func HoldsAgentCredentials(m *storage.Monitor) bool {
+	return refusesMove(m, storage.Monitor{AgentEnabled: true, AgentIDs: []int64{0}})
+}
+
+func refusesMove(m *storage.Monitor, next storage.Monitor) bool {
+	next.Type, next.Target = m.Type, MonitorTarget(m.Type, m.Target)
 	old := storage.Monitor{Type: m.Type, Target: m.Target, Settings: m.Settings}
 	return MergeMonitorEdit(&next, &old, MonitorSecretKeys[m.Type], nil, false) != nil
 }
