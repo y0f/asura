@@ -428,5 +428,5 @@ Monitors that use a proxy, a saved password, token or certificate, Docker or a c
 | --- | --- |
 | No error message or response body | Your key needs [`diagnostics.read`](access-control.html#diagnostic-access) |
 | A check of a private address fails | [`allow_private_targets`](configuration.html#monitor-settings) is off |
-| Ping fails but the host is up | The system does not let Asura send pings. Include its group in the `net.ipv4.ping_group_range` kernel setting |
+| Ping fails but the host is up | If the message says `permission denied`, the system does not let Asura send pings. The installer allows them where no group may send any. After an installation by hand, or a warning from the installer, [allow them yourself](getting-started.html#allow-pings) |
 | No uptime for a heartbeat or manual monitor | Uptime and response times come from checks, which these do not have |

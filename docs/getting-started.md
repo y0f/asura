@@ -72,6 +72,35 @@ sudo journalctl -u asura -n 50 --no-pager
 
 To use it from another computer, [set up HTTPS](deployment.html) first.
 
+### Allow pings {#allow-pings}
+
+Some systems, such as Debian 12 and Ubuntu 24.04, let no group send pings, so ping monitors would fail. The installer then allows it for the group `asura` only, in `/etc/sysctl.d/00-asura-ping.conf`. If another sysctl file also sets the range, that one wins at the next start. The installer never changes a range of groups that is already set, and warns when that range leaves out `asura`.
+
+To undo it:
+
+```sh
+sudo rm /etc/sysctl.d/00-asura-ping.conf
+sudo sysctl -w net.ipv4.ping_group_range="1 0"
+```
+
+Ping monitors then fail, and running the installer again allows pings again.
+
+If you install Asura by hand, or the installer warned you, look at the range first:
+
+```sh
+sysctl net.ipv4.ping_group_range
+```
+
+The numbers are the first and last group ID that may send pings, and `1 0` means none. In that case, allow the group that Asura runs as, here `asura`:
+
+```sh
+gid=$(getent group asura | cut -d: -f3)
+echo "net.ipv4.ping_group_range = $gid $gid" | sudo tee /etc/sysctl.d/00-asura-ping.conf
+sudo sysctl -p /etc/sysctl.d/00-asura-ping.conf
+```
+
+If it shows another range without that group, widen it where it is set, so that the groups in it keep their pings.
+
 ## Build and run locally {#build-and-run-locally}
 
 You need Go 1.27.5 and the [Tailwind 4.2.1 standalone CLI](https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.2.1), saved as an executable named `tailwindcss` in the repository root.

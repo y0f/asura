@@ -12,6 +12,9 @@ CONFIG_DIR="/etc/asura"
 DATA_DIR="/var/lib/asura"
 SERVICE_USER="asura"
 GO_INSTALL_ROOT="/usr/local/lib/asura/go"
+PING_RANGE="/proc/sys/net/ipv4/ping_group_range"
+# The first name in order, so that every other file that sets the range wins.
+PING_CONFIG="/etc/sysctl.d/00-asura-ping.conf"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -132,7 +135,29 @@ install_notices() {
     install -m 644 "$SCRIPT_DIR/LICENSE" "$SCRIPT_DIR/THIRD_PARTY_NOTICES.txt" "$LICENSE_DIR/"
 }
 
-# Sourcing exposes the toolchain helpers without installing a service.
+# The service has no capabilities, because the programs of command monitors would
+# inherit them. The kernel then allows pings only to the groups in this range.
+allow_ping() {
+    local gid low high
+    gid=$(getent group "$SERVICE_USER" | cut -d: -f3)
+    if ! read -r low high 2>/dev/null < "$PING_RANGE"; then
+        warn "Could not read ${PING_RANGE}: ping monitors may not work"
+    elif (( low > high )); then
+        # The file comes first: once the range is open, a next run would not write it.
+        if mkdir -p "$(dirname "$PING_CONFIG")" &&
+            printf '# Written by install.sh: lets the group %s send pings.\nnet.ipv4.ping_group_range = %s %s\n' \
+                "$SERVICE_USER" "$gid" "$gid" > "$PING_CONFIG" &&
+            echo "$gid $gid" > "$PING_RANGE"; then
+            info "Group '${SERVICE_USER}' may send pings (${PING_CONFIG})"
+        else
+            warn "Could not set net.ipv4.ping_group_range: ping monitors may not work"
+        fi
+    elif (( gid < low || gid > high )); then
+        warn "net.ipv4.ping_group_range is ${low} ${high}, which leaves out the group '${SERVICE_USER}' (${gid}): ping monitors will not work"
+    fi
+}
+
+# Sourcing exposes the helpers without installing a service.
 [[ "${BASH_SOURCE[0]}" != "$0" ]] && return
 
 trap cleanup EXIT
@@ -170,6 +195,8 @@ else
     useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
     info "Created system user '${SERVICE_USER}'"
 fi
+
+allow_ping
 
 # ── Directories ────────────────────────────────────────────────────
 
