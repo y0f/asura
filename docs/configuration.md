@@ -49,7 +49,7 @@ Under `database`:
 | `driver` | `sqlite` | `sqlite`, or `postgres` in a [PostgreSQL build](deployment.html#optional-postgresql-build) |
 | `path` | `asura.db` | SQLite file |
 | `dsn` | none | PostgreSQL connection string |
-| `max_read_conns` | `4` | Connections for reading |
+| `max_read_conns` | `4` | Connections for reading. Public status pages use at most half of them, and always at least one |
 | `encryption_key` | none | [Encrypts stored credentials](#encryption-at-rest) |
 | `retention_days` | `90` | How long to keep check results, resolved incidents, changes, the audit log and notification history |
 | `request_log_retention_days` | `7` | How long to keep the request log |
