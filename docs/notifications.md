@@ -40,7 +40,9 @@ To change only the threshold through the API, send `{"min_severity":"critical"}`
 
 If a degraded monitor goes down, Asura sends another `incident.created` alert with the same incident ID and the new severity. The same rule applies when you raise the severity by hand. Only a severity above the highest one already announced triggers another alert.
 
-Acknowledging a warning stops reminders and escalation. Channels still receive an alert if the incident gets worse. Status page subscribers receive only one opening alert.
+Acknowledging a warning stops reminders and escalation. If the incident gets worse, Asura still sends the alert to eligible channels. Status page subscribers receive only one opening alert.
+
+Asura uses the same [PagerDuty](#pagerduty) deduplication key throughout an incident. If PagerDuty received the warning and the incident is acknowledged, [PagerDuty may not page you again](https://docs.pagerduty.com/incident-management/notifications/notification-troubleshooting/expected-notification-behavior) when it becomes critical. For a `critical`-only PagerDuty channel that skipped the warning, the upgrade is the first trigger.
 
 During maintenance, Asura holds the alert until the window ends. If the incident resolves or returns to a severity already announced, it drops the pending alert.
 
