@@ -42,7 +42,7 @@ Open <http://localhost:8090> and sign in with the API key.
 
 Only this computer can reach port 8090. The database is in the `asura-data` volume. `docker compose down` keeps it, and `docker compose down --volumes` deletes it.
 
-This installs the latest release. To choose one yourself, add a line such as `ASURA_VERSION=4.1.2` to `.env`.
+This installs the latest release. To choose one yourself, add a line such as `ASURA_VERSION=4.1.3` to `.env`.
 
 ## Linux service {#linux-service}
 

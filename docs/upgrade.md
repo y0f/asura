@@ -21,7 +21,7 @@ Make a backup first. A new version changes the database when it first starts, an
 
    ```sh
    git fetch --tags
-   git checkout v4.1.2
+   git checkout v4.1.3
    sudo bash install.sh
    ```
 
@@ -38,8 +38,8 @@ Make a backup first. A new version changes the database when it first starts, an
 
    ```sh
    git fetch --tags
-   git checkout v4.1.2
-   VERSION=v4.1.2 docker compose up -d --build
+   git checkout v4.1.3
+   VERSION=v4.1.3 docker compose up -d --build
    ```
 
 4. Check it, then sign in and look at a few monitors.
@@ -69,6 +69,36 @@ It makes a backup, tells you which changes apply, and asks before it restarts As
 You lose what Asura recorded after the backup.
 
 ## What changed {#versions}
+
+### 4.1.3 {#v4-1-3}
+
+The database changes when 4.1.3 first starts, so make a backup. Existing channels and escalation steps keep alerting for every severity. These changes may need something from you:
+
+| If you | Then |
+| --- | --- |
+| Set `subscriptions.smtp.tls_mode` | Check it first. With subscriptions on, any value but `none`, `starttls`, `starttls_required` or `smtps` now stops the server at startup |
+| Handle `incident.created` in a webhook | It can come again for the same incident, with a higher severity |
+| Plan daily, weekly or monthly maintenance ahead | It now begins with its first window. Alerts before that are no longer held back |
+| Edit ntfy or Matrix channels without being a super administrator | Enter the passwords in their addresses again when you change the server, topic or room |
+| Match PagerDuty or Opsgenie alerts by key | Content, certificate and error budget alerts have a new key for each event. An open one can get another beside it |
+| Run agents | Update them too, for longer WebSocket replies |
+| Alert PagerDuty or Opsgenie teams | Warnings no longer arrive as critical. Rules that act only on `critical` or P1 no longer page for them |
+| Report uptime or an SLA | Checks during maintenance no longer count, from the upgrade on. A report over an earlier time contains both |
+| Plan daily, weekly or monthly maintenance where the clocks change | It still repeats in UTC. Edit it and enter your time zone to keep its local time |
+| Use cron maintenance without a time zone, on a server that is not in UTC | It now also holds back SLA alerts at the server's time. Before, that one check read it in UTC |
+| Filter alerts by their text | `incident.resolved` ends with the duration, and `content.changed` has the name of the monitor |
+| Ping heartbeats with `?status=down` | That now counts as a failure |
+| Read `body` of checks through the API | It is empty when an earlier check holds the same body. `body_hash` still shows which are equal |
+| Saved a CA certificate through the API without mutual TLS | It was ignored and now counts. If it does not belong to the server or is not valid PEM, the monitor goes down, and a configuration export with it may not import. Correct or remove it before you upgrade |
+| Use very large regular expressions in conditions, such as nested repeats of thousands | Shorten them: a condition over the limit now fails |
+| Delete channels with a script | A channel that is the only one of a monitor gives a 409 |
+| Match the text of errors about settings | The texts changed, the codes did not |
+| Installed with `install.sh` on Debian 12 or Ubuntu 24.04 | It allows pings for the group `asura`, and ping monitors that were down recover |
+| See startup warnings about unknown keys | Correct or remove them; they never had an effect |
+| Scrape metrics | `asura_agent_up` needs a key with `agents.read` |
+{: .stacked}
+
+To go back to 4.1.2, [restore the backup](#go-back).
 
 ### 4.1.2 {#v4-1-2}
 

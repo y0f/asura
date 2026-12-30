@@ -12,7 +12,7 @@ body:
     attributes:
       label: Asura version
       description: The output of `asura --version`, and of the agent when it is involved.
-      placeholder: v4.1.2
+      placeholder: v4.1.3
     validations:
       required: true
   - type: dropdown
