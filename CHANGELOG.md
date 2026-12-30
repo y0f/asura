@@ -13,7 +13,7 @@ Thanks to [@chrismeller](https://github.com/chrismeller), who [suggested alerts 
 - Choose a minimum severity for each notification channel. Warnings stay in the incident history without paging the on-call team
 - Set a minimum severity for each escalation step. A step skips the alert of an incident below it, and the policy keeps its schedule
 - Show planned maintenance on status pages, from 24 hours before it starts. You choose it for each maintenance window
-- Check again soon after a failure with a retry interval, so an alert that needs several failures comes within a minute or so instead of after several intervals
+- Check again soon after a failure with a retry interval, so an alert that needs several failures comes within a minute or so instead of after several intervals. Checks by agents keep the normal interval
 - Give daily, weekly, monthly and cron maintenance a time zone. It then keeps its time of day when the clocks change
 - Change the severity of an incident on its page
 - Alerts link to their incident when `external_url` is set, and say how long it lasted when it is over
@@ -30,7 +30,7 @@ Thanks to [@chrismeller](https://github.com/chrismeller), who [suggested alerts 
 ### Changed
 
 - Checks during maintenance no longer count in uptime and SLA. History from before the upgrade stays as it is
-- PagerDuty and Opsgenie get the severity of the incident, so a warning no longer arrives as critical
+- PagerDuty and Opsgenie get the severity of the incident, so a warning no longer arrives as critical. Escalations still do
 - Dashboards, status pages and reports load faster, most of all on PostgreSQL and with a long history
 - A burst of alerts reaches a channel sooner, and a busy public status page no longer holds up checks
 - Monitors that track changes store an unchanged page once, so the database grows much more slowly
