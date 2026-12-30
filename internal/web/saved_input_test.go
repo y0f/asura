@@ -244,6 +244,32 @@ func TestMaintenanceFormSetsWhatVisitorsSee(t *testing.T) {
 	}
 }
 
+func TestMaintenanceFormSetsTheTimeZone(t *testing.T) {
+	h, store := storeHandler(t)
+	start := time.Date(2026, 1, 10, 1, 0, 0, 0, time.UTC)
+	window := &storage.MaintenanceWindow{Name: "Backup", Recurring: "daily", StartTime: start, EndTime: start.Add(time.Hour)}
+	if err := store.CreateMaintenanceWindow(t.Context(), window); err != nil {
+		t.Fatal(err)
+	}
+	for _, zone := range []string{"Europe/Amsterdam", ""} {
+		r := adminRequest("POST", "/maintenance/1", url.Values{
+			"name": {"Backup"}, "recurring": {"daily"}, "all_monitors": {"true"}, "time_zone": {zone},
+			"start_time": {"2026-01-10T01:00"}, "end_time": {"2026-01-10T02:00"},
+		})
+		r.SetPathValue("id", strconvI(window.ID))
+		h.MaintenanceUpdate(httptest.NewRecorder(), r)
+		saved, err := store.GetMaintenanceWindow(t.Context(), window.ID)
+		if err != nil || saved.TimeZone != zone {
+			t.Errorf("time zone %q: %+v %v", zone, saved, err)
+		}
+		w := httptest.NewRecorder()
+		h.Maintenance(w, adminRequest("GET", "/maintenance", nil))
+		if want := fmt.Sprintf("&#34;time_zone&#34;:&#34;%s&#34;", zone); !strings.Contains(w.Body.String(), want) {
+			t.Errorf("the dialog does not hold %s", want)
+		}
+	}
+}
+
 func TestOverrideDialogHoldsTheCurrentOverride(t *testing.T) {
 	h, store := storeHandler(t)
 	channel := &storage.NotificationChannel{Name: "Hook", Type: "webhook", Settings: []byte(`{"url":"https://hooks.example.test"}`)}

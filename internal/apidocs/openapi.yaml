@@ -619,7 +619,7 @@ paths:
       operationId: updateMaintenance
       tags: [maintenance-windows]
       summary: Update a window
-      description: Send the complete window; leaving out `active` or `monitor_ids` keeps them.
+      description: Send the complete window; leaving out `active`, `monitor_ids`, `show_on_status_pages` or `time_zone` keeps them.
       x-permissions: [maintenance.update]
       x-notes: ["Changing `active`, or making a window that is on `manual` or no longer `manual`, also needs `maintenance.toggle`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceInput"}}}}
@@ -1690,12 +1690,13 @@ components:
         end_time: {type: string, format: date-time, description: End. Not needed for `manual`., examples: ["2026-12-11T11:30:00Z"]}
         recurring: {type: string, enum: ["", daily, weekly, monthly, cron, manual], description: How it repeats. Empty runs once., examples: [""]}
         cron_expr: {type: string, maxLength: 255, description: Cron expression for `cron`., examples: [""]}
+        time_zone: {type: string, description: "Name of the time zone by which the window repeats. Empty is UTC, or the server's time zone for `cron`. An update without it keeps the current value.", examples: [Europe/Amsterdam]}
         active: {type: boolean, description: Whether a manual window is on., examples: [false]}
         show_on_status_pages: {type: boolean, description: "Whether status pages with one of the monitors show the name and times, from 24 hours before the start. An update without it keeps the current value.", examples: [false]}
     MaintenanceWindow:
       type: object
       description: A maintenance window.
-      required: [id, name, monitor_ids, start_time, end_time, active, show_on_status_pages, created_at, updated_at]
+      required: [id, name, monitor_ids, start_time, end_time, time_zone, active, show_on_status_pages, created_at, updated_at]
       properties:
         id: {$ref: "#/components/schemas/ID", description: Window id.}
         <<: *windowWrite

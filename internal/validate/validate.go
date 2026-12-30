@@ -479,6 +479,9 @@ func ValidateMaintenanceWindow(mw *storage.MaintenanceWindow) error {
 			return fmt.Errorf("invalid cron expression: %w", err)
 		}
 	}
+	if _, err := time.LoadLocation(mw.TimeZone); err != nil || mw.TimeZone == "Local" {
+		return fmt.Errorf("time_zone must be a name such as Europe/Amsterdam")
+	}
 	return nil
 }
 

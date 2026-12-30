@@ -165,8 +165,7 @@ func publicMaintenanceQuery(ctx context.Context, reader monitorReadQuery, monito
 		if len(mw.MonitorIDs) > 0 && !slices.ContainsFunc(monitors, func(m *Monitor) bool { return slices.Contains(mw.MonitorIDs, m.ID) }) {
 			continue
 		}
-		// Cron expressions are in the server's time zone.
-		start, end, ok := mw.period(now.Local(), maintenanceNotice)
+		start, end, ok := mw.period(now, maintenanceNotice)
 		if !ok {
 			continue
 		}

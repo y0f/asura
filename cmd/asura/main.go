@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	_ "time/tzdata" // Maintenance can name a time zone that the system lacks.
 
 	"github.com/y0f/asura/v4/internal/checker"
 	"github.com/y0f/asura/v4/internal/config"

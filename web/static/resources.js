@@ -68,12 +68,15 @@
     }
 
     function maintenanceEditor() {
-        const dialog = editor(this.$el, () => ({ name: '', recurring: '', cron_expr: '', start_time: '', end_time: '', monitor_ids: [], all_monitors: false, show_on_status_pages: false }));
+        const dialog = editor(this.$el, () => ({ name: '', recurring: '', cron_expr: '', time_zone: '', start_time: '', end_time: '', monitor_ids: [], all_monitors: false, show_on_status_pages: false }));
 
         return {
             ...dialog,
+            timeZones: Intl.supportedValuesOf?.('timeZone') ?? [],
             open(record) {
-                dialog.open.call(this, { ...record, start_time: wallTime(record.start_time), end_time: wallTime(record.end_time) });
+                // A window that repeats keeps its zone, even if it is empty.
+                const repeats = record.recurring && record.recurring !== 'manual';
+                dialog.open.call(this, { ...record, time_zone: repeats ? record.time_zone : shownTimeZone(), start_time: wallTime(record.start_time), end_time: wallTime(record.end_time) });
             },
         };
     }

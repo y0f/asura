@@ -193,7 +193,7 @@ func (ic *configurationImport) write(s *SQLStore) error {
 		if ic.catalogs["maintenance_windows"].ids[m.ID] != 0 {
 			continue
 		}
-		if err := ic.insert("maintenance_windows", m.ID, `INSERT INTO maintenance_windows (name,monitor_ids,start_time,end_time,recurring,cron_expr,active,show_on_status_pages,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`, m.Name, configurationJSON(ic.mapIDs("monitors", m.MonitorIDs)), formatTime(m.StartTime), formatTime(m.EndTime), m.Recurring, m.CronExpr, boolToInt(m.Active), boolToInt(m.ShowOnStatusPages), now, now); err != nil {
+		if err := ic.insert("maintenance_windows", m.ID, `INSERT INTO maintenance_windows (name,monitor_ids,start_time,end_time,recurring,cron_expr,time_zone,active,show_on_status_pages,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, m.Name, configurationJSON(ic.mapIDs("monitors", m.MonitorIDs)), formatTime(m.StartTime), formatTime(m.EndTime), m.Recurring, m.CronExpr, m.TimeZone, boolToInt(m.Active), boolToInt(m.ShowOnStatusPages), now, now); err != nil {
 			return err
 		}
 	}

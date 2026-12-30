@@ -71,6 +71,7 @@ func TestCronMaintenanceWindowEndsOnTime(t *testing.T) {
 		EndTime:   start.Add(60 * time.Minute),
 		Recurring: "cron",
 		CronExpr:  "0 2 * * *",
+		TimeZone:  "UTC",
 	}
 	if err := store.CreateMaintenanceWindow(ctx, mw); err != nil {
 		t.Fatal(err)

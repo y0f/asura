@@ -34,7 +34,7 @@ func TestConfigurationFormatPreservesPortableFieldsAndOmitsRuntime(t *testing.T)
 		Channels:           []*storage.NotificationChannel{{ID: 5, Name: "ops", Type: "webhook", Enabled: true, Settings: json.RawMessage(`{"url":"https://notify.test/secret"}`), Events: []string{"incident.created"}, MinSeverity: "major"}},
 		EscalationPolicies: []*storage.EscalationPolicy{{ID: policy, Name: "urgent", Enabled: true, Repeat: true, Steps: []*storage.EscalationPolicyStep{{StepOrder: 0, DelayMinutes: 5, MinSeverity: "minor", NotificationChannelIDs: []int64{5}}}}},
 		Rotations:          []*storage.OnCallRotation{{ID: 7, Name: "duty", ChannelIDs: []int64{5}, Period: "daily", PeriodStartedAt: anchor}},
-		Maintenance:        []*storage.MaintenanceWindow{{ID: 10, Name: "maintenance", MonitorIDs: []int64{1}, StartTime: anchor, EndTime: end, Recurring: "cron", CronExpr: "0 2 * * *", Active: true, ShowOnStatusPages: true}},
+		Maintenance:        []*storage.MaintenanceWindow{{ID: 10, Name: "maintenance", MonitorIDs: []int64{1}, StartTime: anchor, EndTime: end, Recurring: "cron", CronExpr: "0 2 * * *", TimeZone: "Europe/Amsterdam", Active: true, ShowOnStatusPages: true}},
 		StatusPages:        []*storage.StatusPage{{ID: 11, Slug: "public", Title: "Health", LogoURL: "https://example.test/logo.svg", FaviconURL: "https://example.test/favicon.ico", CustomHeaderHTML: "<p>Header</p>", PasswordHash: strings.Repeat("a", 64), PasswordEnabled: true, AnalyticsScript: "<script src=\"https://analytics.test/script.js\"></script>\n"}},
 		StatusPageMonitors: []storage.StatusPageMonitor{{PageID: 11, MonitorID: 1, SortOrder: 2, GroupName: "Web"}},
 		Agents:             []storage.ConfigurationAgent{{ID: 8, Name: "probe"}},
@@ -240,5 +240,15 @@ func TestConfigurationWithSimilarHeaderNamesCanBeImported(t *testing.T) {
 		if err := checkConfigurationJSON([]byte(body)); err == nil {
 			t.Errorf("accepted ambiguous members below headers: %s", body)
 		}
+	}
+}
+
+func TestLegacyConfigurationKeepsNewMaintenanceFields(t *testing.T) {
+	c, err := decodeConfiguration(strings.NewReader(`{"version":1,"maintenance_windows":[{"name":"backup","start_time":"2026-01-10T01:30:00Z","end_time":"2026-01-10T02:30:00Z","recurring":"daily","time_zone":"Europe/Amsterdam","show_on_status_pages":true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mw := c.Maintenance[0]; mw.TimeZone != "Europe/Amsterdam" || !mw.ShowOnStatusPages {
+		t.Errorf("imported %+v", mw)
 	}
 }

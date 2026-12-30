@@ -404,9 +404,18 @@ These checks do not count towards uptime and [SLA](sla.html#error-budget), wheth
 | Mode | Active |
 | --- | --- |
 | One time | From start to end |
-| Daily, weekly, monthly | From the first one on, at the same time and for as long. Days and times are in UTC. A month without the day of the first one uses its last day |
-| Cron expression | From each time the expression matches, for as long as start to end. Times are in the server's time zone |
+| Daily, weekly, monthly | From the first one on, at the same time and for as long. A month without the day of the first one uses its last day |
+| Cron expression | From each time the expression matches, for as long as start to end |
 | Manual | While you have it switched on |
+
+Maintenance that repeats keeps its time of day in its **time zone**, also when daylight saving time begins or ends. Without a time zone, a cron expression follows the server's clock and the others follow UTC.
+
+On the day the clocks change:
+
+| Mode | An hour is skipped | An hour is repeated |
+| --- | --- | --- |
+| Daily, weekly, monthly | A start in that hour moves an hour later. The window is never shorter than usual | A start in that hour is the first of the two. A window that includes the hour lasts an hour longer |
+| Cron expression | A time in that hour does not match | A time in that hour matches twice |
 
 Visitors of your status pages see a window only if you [show it there](status-pages.html#maintenance).
 

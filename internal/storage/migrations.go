@@ -1,6 +1,6 @@
 package storage
 
-const schemaVersion = 47
+const schemaVersion = 48
 
 // Database triggers also invalidate queued checks after trusted setters,
 // assignment cascades and proxy edits. Advancing a revision itself cannot
@@ -228,6 +228,7 @@ CREATE TABLE IF NOT EXISTS maintenance_windows (
 	cron_expr   TEXT    NOT NULL DEFAULT '',
 	active      INTEGER NOT NULL DEFAULT 0,
 	show_on_status_pages INTEGER NOT NULL DEFAULT 0,
+	time_zone   TEXT    NOT NULL DEFAULT '',
 	created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
 	updated_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
@@ -877,5 +878,9 @@ ALTER TABLE notification_channels ADD COLUMN min_severity TEXT NOT NULL DEFAULT 
 	{
 		version: 47,
 		sql:     `ALTER TABLE check_results ADD COLUMN maintenance INTEGER NOT NULL DEFAULT 0;`,
+	},
+	{
+		version: 48,
+		sql:     `ALTER TABLE maintenance_windows ADD COLUMN time_zone TEXT NOT NULL DEFAULT '';`,
 	},
 }

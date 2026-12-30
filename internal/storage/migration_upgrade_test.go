@@ -82,6 +82,11 @@ func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLStore)) *SQLStore
 			}
 		}
 	}
+	if v < 48 {
+		if _, err := s.writeDB.Exec("ALTER TABLE maintenance_windows DROP COLUMN time_zone"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if v < 47 {
 		if _, err := s.writeDB.Exec("ALTER TABLE check_results DROP COLUMN maintenance"); err != nil {
 			t.Fatal(err)

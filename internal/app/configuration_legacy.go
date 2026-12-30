@@ -194,7 +194,7 @@ func legacyConfigurationSnapshot(file *legacyData) (*storage.ConfigurationSnapsh
 		if len(mw.MonitorIDs) != 0 {
 			return nil, fmt.Errorf("v1 maintenance monitor IDs cannot be mapped safely because version 1 files omit monitor identities; export the configuration again from the source or restore the full database backup")
 		}
-		c.Maintenance = append(c.Maintenance, &storage.MaintenanceWindow{ID: int64(i + 1), Name: mw.Name, StartTime: mw.StartTime, EndTime: mw.EndTime, Recurring: mw.Recurring, CronExpr: mw.CronExpr, Active: mw.Active})
+		c.Maintenance = append(c.Maintenance, &storage.MaintenanceWindow{ID: int64(i + 1), Name: mw.Name, StartTime: mw.StartTime, EndTime: mw.EndTime, Recurring: mw.Recurring, CronExpr: mw.CronExpr, TimeZone: mw.TimeZone, Active: mw.Active, ShowOnStatusPages: mw.ShowOnStatusPages})
 	}
 	for i, p := range file.StatusPages {
 		id := int64(i + 1)

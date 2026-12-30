@@ -27,6 +27,10 @@
 
     function inUTC() { return preferences.get('times') === 'utc'; }
 
+    function shownTimeZone() {
+        return inUTC() ? 'UTC' : new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    }
+
     function inputValue(date) { return date.toISOString().slice(0, 19).replace(/:00$/, ''); }
 
     // A form shows the time of day where the visitor is and posts it in UTC.
@@ -48,7 +52,7 @@
     }
 
     function formatTimes() {
-        const zone = inUTC() ? 'UTC' : new Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const zone = shownTimeZone();
         for (const element of document.querySelectorAll('[data-time-zone]')) element.textContent = zone;
 
         for (const element of document.querySelectorAll('time[data-format]')) {
@@ -60,6 +64,7 @@
 
     window.formatTime = formatTime;
     window.wallTime = wallTime;
+    window.shownTimeZone = shownTimeZone;
     document.addEventListener('formdata', postInUTC);
     document.addEventListener('DOMContentLoaded', formatTimes);
     document.addEventListener('htmx:afterSwap', formatTimes);

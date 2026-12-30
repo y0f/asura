@@ -129,6 +129,7 @@ type ConfigurationMaintenance struct {
 	EndTime           time.Time `json:"end_time"`
 	Recurring         string    `json:"recurring,omitempty"`
 	CronExpr          string    `json:"cron_expr,omitempty"`
+	TimeZone          string    `json:"time_zone,omitempty"`
 	Active            bool      `json:"active"`
 	ShowOnStatusPages bool      `json:"show_on_status_pages,omitempty"`
 }
@@ -203,7 +204,7 @@ func configurationFile(c *storage.ConfigurationSnapshot, hideSecrets bool) *Conf
 		f.OnCallRotations = append(f.OnCallRotations, ConfigurationRotation{ID: r.ID, Name: r.Name, ChannelIDs: r.ChannelIDs, Period: r.Period, CurrentIndex: r.CurrentIndex, PeriodStartedAt: r.PeriodStartedAt, OverrideChannelID: r.OverrideChannelID, OverrideUntil: r.OverrideUntil})
 	}
 	for _, m := range c.Maintenance {
-		f.MaintenanceWindows = append(f.MaintenanceWindows, ConfigurationMaintenance{ID: m.ID, Name: m.Name, MonitorIDs: m.MonitorIDs, StartTime: m.StartTime, EndTime: m.EndTime, Recurring: m.Recurring, CronExpr: m.CronExpr, Active: m.Active, ShowOnStatusPages: m.ShowOnStatusPages})
+		f.MaintenanceWindows = append(f.MaintenanceWindows, ConfigurationMaintenance{ID: m.ID, Name: m.Name, MonitorIDs: m.MonitorIDs, StartTime: m.StartTime, EndTime: m.EndTime, Recurring: m.Recurring, CronExpr: m.CronExpr, TimeZone: m.TimeZone, Active: m.Active, ShowOnStatusPages: m.ShowOnStatusPages})
 	}
 	pageMonitors := make(map[int64][]ConfigurationPageMonitor)
 	for _, m := range c.StatusPageMonitors {
@@ -254,7 +255,7 @@ func (f *ConfigurationFile) snapshot() *storage.ConfigurationSnapshot {
 		c.Rotations = append(c.Rotations, &storage.OnCallRotation{ID: r.ID, Name: r.Name, ChannelIDs: r.ChannelIDs, Period: r.Period, CurrentIndex: r.CurrentIndex, PeriodStartedAt: r.PeriodStartedAt, OverrideChannelID: r.OverrideChannelID, OverrideUntil: r.OverrideUntil})
 	}
 	for _, m := range f.MaintenanceWindows {
-		c.Maintenance = append(c.Maintenance, &storage.MaintenanceWindow{ID: m.ID, Name: m.Name, MonitorIDs: m.MonitorIDs, StartTime: m.StartTime, EndTime: m.EndTime, Recurring: m.Recurring, CronExpr: m.CronExpr, Active: m.Active, ShowOnStatusPages: m.ShowOnStatusPages})
+		c.Maintenance = append(c.Maintenance, &storage.MaintenanceWindow{ID: m.ID, Name: m.Name, MonitorIDs: m.MonitorIDs, StartTime: m.StartTime, EndTime: m.EndTime, Recurring: m.Recurring, CronExpr: m.CronExpr, TimeZone: m.TimeZone, Active: m.Active, ShowOnStatusPages: m.ShowOnStatusPages})
 	}
 	for _, p := range f.StatusPages {
 		c.StatusPages = append(c.StatusPages, &storage.StatusPage{ID: p.ID, Slug: p.Slug, Title: p.Title, Description: p.Description, CustomCSS: p.CustomCSS, ShowIncidents: p.ShowIncidents, Enabled: p.Enabled, APIEnabled: p.APIEnabled, SortOrder: p.SortOrder, LogoURL: p.LogoURL, FaviconURL: p.FaviconURL, CustomHeaderHTML: p.CustomHeaderHTML, PasswordHash: p.PasswordHash, PasswordEnabled: p.PasswordHash != "", AnalyticsScript: p.AnalyticsScript})
