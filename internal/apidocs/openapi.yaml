@@ -104,7 +104,7 @@ paths:
       description: Returns the monitors this key can read, with their current state. Filters combine, and are applied before totals are counted.
       x-permissions: [monitors.read]
       parameters:
-        - {name: q, in: query, description: "Start of the monitor name. Targets and settings are never searched.", schema: {type: string, maxLength: 255}, example: api}
+        - {name: q, in: query, description: "Part of the monitor name. Targets and settings are never searched.", schema: {type: string, maxLength: 255}, example: api}
         - {name: type, in: query, description: Monitor type., schema: {$ref: "#/components/schemas/MonitorType"}}
         - {name: status, in: query, description: Current state., schema: {type: string, enum: [up, down, degraded, paused, pending]}}
         - {name: group, in: query, description: Monitor group id., schema: {$ref: "#/components/schemas/ID"}}

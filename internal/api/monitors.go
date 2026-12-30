@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/y0f/asura/v4/internal/app"
 	"github.com/y0f/asura/v4/internal/httputil"
@@ -116,8 +117,8 @@ func monitorListFilter(q *httputil.Query, caller app.Actor) (storage.MonitorList
 	if f.Type != "" && !validate.ValidMonitorTypes[f.Type] {
 		return f, fmt.Errorf("type must be a valid monitor type")
 	}
-	if len(f.Search) > 255 {
-		return f, fmt.Errorf("q must be a monitor name prefix of at most 255 UTF-8 bytes")
+	if utf8.RuneCountInString(f.Search) > 255 {
+		return f, fmt.Errorf("q must be at most 255 characters")
 	}
 	return f, q.Err()
 }
