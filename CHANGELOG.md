@@ -10,7 +10,6 @@
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
-- With an agent, an outage that makes checks run into a long timeout reaches the failure threshold
 
 ### Security
 
