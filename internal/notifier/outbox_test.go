@@ -364,17 +364,23 @@ func TestChannelGetsABurstInOrder(t *testing.T) {
 		enqueue(t, store, storage.OutboxEvent{Key: want[i], Type: "test", Payload: storage.OutboxPayload{Message: want[i]}})
 	}
 	d := newTestDispatcher(t, store)
-	var mu sync.Mutex
-	var got []string
+	sent := make(chan string, len(want))
 	d.RegisterSender(senderFunc(func(_ context.Context, _ *storage.NotificationChannel, p *Payload) error {
-		mu.Lock()
-		defer mu.Unlock()
-		got = append(got, p.Message)
+		sent <- p.Message
 		return nil
 	}))
 	stop := start(t, d.Run)
-	waitFor(t, func() bool { return d.Stats().Delivered == uint64(len(want)) })
-	stop()
+	defer stop()
+	var got []string
+	deadline := time.After(10 * time.Second)
+	for range want {
+		select {
+		case message := <-sent:
+			got = append(got, message)
+		case <-deadline:
+			t.Fatalf("only %q arrived", got)
+		}
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("sent %q", got)
 	}
