@@ -30,6 +30,10 @@ func (s *SQLStore) GetDailyUptime(ctx context.Context, monitorID int64, from, to
 	return results, nil
 }
 
+// lateCheckHours is how many of the last summed hours uptime still counts from
+// the checks, because a check can be saved after its hour was summed.
+const lateCheckHours = 3
+
 // dailyUptimeQuery reads rollups and raw gaps through a caller-owned snapshot.
 func dailyUptimeQuery(ctx context.Context, reader monitorReadQuery, monitorID int64, from, to time.Time) ([]*DailyUptime, error) {
 	from, to = from.UTC(), to.UTC()
@@ -88,13 +92,43 @@ func dailyUptimeQuery(ctx context.Context, reader monitorReadQuery, monitorID in
 	if cursor.Before(to) {
 		gaps = append(gaps, [2]time.Time{cursor, to})
 	}
+	var checkpoint, purged string
+	if err := reader.QueryRowContext(ctx, `SELECT
+		COALESCE((SELECT value FROM meta WHERE key='rollup_before'), ''),
+		COALESCE((SELECT value FROM meta WHERE key='hourly_purged_before'), '')`).Scan(&checkpoint, &purged); err != nil {
+		return nil, fmt.Errorf("read rollup checkpoint: %w", err)
+	}
+	// The checkpoint lies in the future after a clock that was ahead is corrected.
+	summed := parseTime(checkpoint)
+	if now := time.Now().UTC().Truncate(time.Hour); summed.After(now) {
+		summed = now
+	}
+	summed = summed.Add(-lateCheckHours * time.Hour)
+	const hourFormat = "2006-01-02T15"
+	// Checks can be kept longer than the hourly sums.
+	firstSum, _ := time.Parse(hourFormat, purged)
+	const checks = `SELECT SUBSTR(created_at,1,10), 1, CASE WHEN status='up' THEN 1 ELSE 0 END, CASE WHEN status='down' THEN 1 ELSE 0 END
+		FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND created_at>=? AND created_at<?`
 	for _, gap := range gaps {
+		// Whole hours from first until closed come from their sums.
+		first, closed := gap[0].Add(time.Hour-1).Truncate(time.Hour), gap[1].Truncate(time.Hour)
+		if first.Before(firstSum) {
+			first = firstSum
+		}
+		if summed.Before(closed) {
+			closed = summed
+		}
+		if closed.Before(first) {
+			first, closed = gap[0], gap[0]
+		}
 		rows, err := reader.QueryContext(ctx,
-			`SELECT SUBSTR(created_at,1,10) AS day, COUNT(*),
-			 COALESCE(SUM(CASE WHEN status='up' THEN 1 ELSE 0 END),0),
-			 COALESCE(SUM(CASE WHEN status='down' THEN 1 ELSE 0 END),0)
-			 FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND created_at>=? AND created_at<?
-			 GROUP BY SUBSTR(created_at,1,10)`, monitorID, formatTime(gap[0]), formatTime(gap[1]))
+			`SELECT day, CAST(SUM(total) AS BIGINT), CAST(SUM(up_count) AS BIGINT), CAST(SUM(down_count) AS BIGINT) FROM (
+			 SELECT SUBSTR(hour,1,10) AS day, total, up_count, down_count
+			 FROM check_result_hourly WHERE monitor_id=? AND observation_kind='probe' AND hour>=? AND hour<?
+			 UNION ALL `+checks+` UNION ALL `+checks+`) counted GROUP BY day`,
+			monitorID, first.Format(hourFormat), closed.Format(hourFormat),
+			monitorID, formatTime(gap[0]), formatTime(first),
+			monitorID, formatTime(closed), formatTime(gap[1]))
 		if err != nil {
 			return nil, fmt.Errorf("get daily uptime gap: %w", err)
 		}
