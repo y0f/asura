@@ -1,6 +1,11 @@
 package views
 
-import "github.com/y0f/asura/v4/internal/storage"
+import (
+	"cmp"
+	"strings"
+
+	"github.com/y0f/asura/v4/internal/storage"
+)
 
 type checkHistoryColumns struct {
 	Response, Code, Certificate bool
@@ -17,6 +22,18 @@ func (p MonitorDetailParams) historyColumns() checkHistoryColumns {
 		columns.Certificate = columns.Certificate || check.CertExpiry != nil
 	}
 	return columns
+}
+
+// changedLines leaves out the unchanged lines of a diff. Bodies that differ
+// only in bytes that are not text have no other lines.
+func changedLines(diff string) string {
+	var changed []string
+	for line := range strings.Lines(diff) {
+		if !strings.HasPrefix(line, " ") {
+			changed = append(changed, strings.TrimSpace(line))
+		}
+	}
+	return cmp.Or(strings.Join(changed, " "), diff)
 }
 
 // checkSource says where a check ran. An agent's name needs agents.read.

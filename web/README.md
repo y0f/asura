@@ -18,7 +18,7 @@ Look here before you write markup:
 
 | File in `internal/web/views` | Components |
 | --- | --- |
-| `components.templ` | `PageHeader`, `StatCard`, `StatusPill`, `SeverityPill`, `State`, `Pager`, `RelTime`, `Timestamp`, `EmptyState`, `ToolbarNewButton`, `EditIconLink`, `DeleteButton` |
+| `components.templ` | `PageHeader`, `StatCard`, `StatusPill`, `SeverityPill`, `State`, `Pager`, `RelTime`, `Timestamp`, `EmptyState`, `ToolbarNewButton`, `EditIconLink`, `DeleteButton`, `LongText` |
 | `dialogs.templ` | `FormModal`, `ConfirmModal`, `Toast` |
 | `forms.templ` | `FormSection`, `FormActions`, `FormError`, `InputField`, `SelectField`, `TextAreaField`, `CodeField`, `SwitchField`, `SecretField`, `PayloadField`, `SecretURLField` |
 | `icons.templ` | `Icon` |
