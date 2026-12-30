@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/y0f/asura/v4/internal/storage"
@@ -143,5 +145,48 @@ func TestGoogleChatTextCannotMentionOrLink(t *testing.T) {
 	}
 	if shown := strings.ReplaceAll(text, "\u200b", ""); shown != "[ALERT] Incident #1 opened for <users/all> R&D: <https://evil.example|open>" {
 		t.Errorf("text reads %q", shown)
+	}
+}
+
+func TestPagingKeepsDifferentMonitorAlertsApart(t *testing.T) {
+	monitor := &storage.Monitor{ID: 5, Name: "api"}
+	store, err := storage.NewSQLiteStore(filepath.Join(t.TempDir(), "asura.db"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	budget := func(period string, level int) *Payload {
+		event := storage.SLABreachEvent(monitor, period, level)
+		p, err := (&Dispatcher{store: store}).payload(t.Context(), &storage.OutboxDelivery{
+			EventType: event.Type, MonitorID: event.MonitorID, Payload: event.Payload, OccurredAt: time.Now(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	payloads := []*Payload{
+		budget("2026-12", storage.SLABudgetLow),
+		budget("2026-12", storage.SLABudgetSpent),
+		budget("2027-01", storage.SLABudgetLow),
+		{EventType: "content.changed", Monitor: monitor, Change: &storage.ContentChange{MonitorID: 5}},
+		{EventType: "cert.changed", Monitor: monitor},
+		{EventType: "cert.changed", Monitor: &storage.Monitor{ID: 6, Name: "web"}},
+	}
+	for _, tc := range []struct {
+		sender        Sender
+		settings, key string
+	}{
+		{&PagerDutySender{}, `{"routing_key":"key"}`, "dedup_key"},
+		{&OpsgenieSender{}, `{"api_key":"key"}`, "alias"},
+	} {
+		seen := map[any]string{}
+		for i, request := range sendAll(t, tc.sender, tc.settings, payloads...) {
+			key, event := request.body[tc.key], payloads[i].EventType
+			if other, ok := seen[key]; ok {
+				t.Errorf("%s: %s joins the open alert of %s: %v", tc.sender.Type(), event, other, key)
+			}
+			seen[key] = event
+		}
 	}
 }
