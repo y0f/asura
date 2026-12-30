@@ -17,6 +17,7 @@ import (
 	"github.com/y0f/asura/v4/internal/web/views"
 )
 
+// The proxy examples in deploy/nginx.conf and docs/deployment.md also use this name.
 const sessionCookie = "asura_session"
 
 func hashSessionToken(token string) string {
