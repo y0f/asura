@@ -218,6 +218,32 @@ func TestMaintenanceFormKeepsTimes(t *testing.T) {
 	}
 }
 
+func TestMaintenanceFormSetsWhatVisitorsSee(t *testing.T) {
+	h, store := storeHandler(t)
+	window := &storage.MaintenanceWindow{Name: "By hand", Recurring: "manual"}
+	if err := store.CreateMaintenanceWindow(t.Context(), window); err != nil {
+		t.Fatal(err)
+	}
+	for _, shown := range []bool{true, false} {
+		form := url.Values{"name": {"By hand"}, "recurring": {"manual"}, "all_monitors": {"true"}}
+		if shown {
+			form.Set("show_on_status_pages", "on")
+		}
+		r := adminRequest("POST", "/maintenance/1", form)
+		r.SetPathValue("id", strconvI(window.ID))
+		h.MaintenanceUpdate(httptest.NewRecorder(), r)
+		saved, err := store.GetMaintenanceWindow(t.Context(), window.ID)
+		if err != nil || saved.ShowOnStatusPages != shown {
+			t.Errorf("switch %v: %+v %v", shown, saved, err)
+		}
+		w := httptest.NewRecorder()
+		h.Maintenance(w, adminRequest("GET", "/maintenance", nil))
+		if want := fmt.Sprintf("&#34;show_on_status_pages&#34;:%v", shown); !strings.Contains(w.Body.String(), want) {
+			t.Errorf("the dialog does not hold %s", want)
+		}
+	}
+}
+
 func TestOverrideDialogHoldsTheCurrentOverride(t *testing.T) {
 	h, store := storeHandler(t)
 	channel := &storage.NotificationChannel{Name: "Hook", Type: "webhook", Settings: []byte(`{"url":"https://hooks.example.test"}`)}

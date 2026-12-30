@@ -43,7 +43,7 @@ func maintenanceRecord(w *storage.MaintenanceWindow, allMonitors bool) string {
 	return ToJSON(map[string]any{
 		"id": w.ID, "name": w.Name, "recurring": w.Recurring, "cron_expr": w.CronExpr,
 		"start_time": input(w.StartTime), "end_time": input(w.EndTime), "monitor_ids": w.MonitorIDs,
-		"all_monitors": allMonitors,
+		"all_monitors": allMonitors, "show_on_status_pages": w.ShowOnStatusPages,
 	})
 }
 
@@ -227,6 +227,9 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 							<legend class="form-label">Monitors</legend>
 							@monitorPicker("monitor_ids", "form.monitor_ids", ToJSON(p.MonitorChoices))
 						</fieldset>
+						<div class="switch-list">
+							@SwitchField(Field{ID: "show_on_status_pages", Label: "Show on status pages", Hint: "Pages with one of these monitors show the name and times, from 24 hours before the start.", Attrs: templ.Attributes{"x-model": "form.show_on_status_pages"}})
+						</div>
 						@DialogActions() {
 							<button type="submit" class="btn-primary" x-text="editId ? 'Save changes' : 'Create window'"></button>
 						}

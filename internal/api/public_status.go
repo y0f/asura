@@ -87,6 +87,7 @@ func (h *Handler) PublicStatusPage(w http.ResponseWriter, r *http.Request) {
 			"description": sp.Description,
 		},
 		"overall_status": overall,
+		"maintenance":    snapshot.Maintenance,
 		"monitors":       publicMonitors(snapshot),
 		"incidents":      nonNil(snapshot.Incidents),
 	})

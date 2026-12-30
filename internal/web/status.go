@@ -98,6 +98,7 @@ func (h *Handler) renderStatusPage(w http.ResponseWriter, r *http.Request, pageI
 		Groups:               groups,
 		HasGroups:            len(groups) > 1 || (len(groups) == 1 && groups[0].Name != ""),
 		Overall:              httputil.OverallStatus(snapshot.Monitors),
+		Maintenance:          snapshot.Maintenance,
 		Incidents:            snapshot.Incidents,
 		HasIncidents:         len(snapshot.Incidents) > 0,
 		SubscriptionsEnabled: h.cfg.Subscriptions.Enabled && page.ShowIncidents,

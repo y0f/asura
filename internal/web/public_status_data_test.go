@@ -43,12 +43,15 @@ func TestPublicStatusMissingDataAndReadErrors(t *testing.T) {
 	if err := store.SetStatusPageMonitors(ctx, sp.ID, []storage.StatusPageMonitor{{MonitorID: m.ID}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.CreateMaintenanceWindow(ctx, &storage.MaintenanceWindow{Name: "Database upgrade", Recurring: "manual", Active: true, ShowOnStatusPages: true}); err != nil {
+		t.Fatal(err)
+	}
 	wrapped := &publicReadStore{Store: store}
 	h.useStore(wrapped)
 	w := httptest.NewRecorder()
 	h.StatusPageByID(w, httptest.NewRequest("GET", "/services", nil), sp.ID)
 	body := w.Body.String()
-	if w.Code != http.StatusOK || wrapped.snapshotCalls != 1 || !strings.Contains(body, "Awaiting status data") || strings.Contains(body, "100.00%") || strings.Contains(body, "window.bad") {
+	if w.Code != http.StatusOK || wrapped.snapshotCalls != 1 || !strings.Contains(body, "Awaiting status data") || !strings.Contains(body, "Database upgrade") || strings.Contains(body, "100.00%") || strings.Contains(body, "window.bad") {
 		t.Fatalf("missing data/branding response: %d calls=%d body=%s", w.Code, wrapped.snapshotCalls, body)
 	}
 	if w.Header().Get("Referrer-Policy") != "same-origin" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src 'self' data: https://images.example;") {

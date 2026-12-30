@@ -272,7 +272,7 @@ func TestResponsesMatchSpecification(t *testing.T) {
 	key("setIncidentSeverity", "incidents/1/severity", `{"severity":"warning"}`, 200)
 	key("resolveIncident", "incidents/1/resolve", "", 200)
 	key("getIncident", "incidents/1", "", 200)
-	window := `{"name":"Upgrade","monitor_ids":[1],"recurring":"manual"}`
+	window := `{"name":"Upgrade","monitor_ids":[1],"recurring":"manual","show_on_status_pages":true}`
 	key("createMaintenance", "maintenance", window, 201)
 	key("updateMaintenance", "maintenance/1", window, 200)
 	key("toggleMaintenance", "maintenance/1/toggle", `{"active":true}`, 200)

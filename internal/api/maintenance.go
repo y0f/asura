@@ -41,13 +41,14 @@ func (h *Handler) UpdateMaintenance(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		storage.MaintenanceWindow
-		Active     *bool    `json:"active"`
-		MonitorIDs *[]int64 `json:"monitor_ids"`
+		Active            *bool    `json:"active"`
+		ShowOnStatusPages *bool    `json:"show_on_status_pages"`
+		MonitorIDs        *[]int64 `json:"monitor_ids"`
 	}
 	if !h.decode(w, r, &input) {
 		return
 	}
-	update := app.MaintenanceUpdate{Window: input.MaintenanceWindow, Active: input.Active, MonitorIDs: input.MonitorIDs}
+	update := app.MaintenanceUpdate{Window: input.MaintenanceWindow, Active: input.Active, ShowOnStatusPages: input.ShowOnStatusPages, MonitorIDs: input.MonitorIDs}
 	if _, err := h.app.Maintenance.Update(r.Context(), actor(r), id, update); err != nil {
 		h.fail(w, r, err)
 		return

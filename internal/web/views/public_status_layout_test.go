@@ -39,6 +39,22 @@ func TestPublicStatusUsesLabelsAndEscapesServiceIdentity(t *testing.T) {
 	}
 }
 
+func TestPublicPageShowsMaintenance(t *testing.T) {
+	start := time.Date(2026, 12, 11, 10, 30, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	text := textOf(render(t, PublicStatusPage(PublicStatusPageParams{Maintenance: []storage.PublicMaintenance{
+		{Name: "Move <1>", Active: true}, {Name: "Upgrade", StartTime: &start, EndTime: &end},
+	}})))
+	for _, want := range []string{"Move <1>", "In progress", "Until further notice", "Upgrade", "Scheduled", "Dec 11, 10:30 UTC", "Dec 11, 11:30 UTC"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the page omits %q", want)
+		}
+	}
+	if text := textOf(render(t, PublicStatusPage(PublicStatusPageParams{}))); strings.Contains(text, "maintenance") {
+		t.Error("a page without maintenance mentions it")
+	}
+}
+
 func TestPublicUptimeCoversItsPeriod(t *testing.T) {
 	now := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
 	m := MonitorWithUptime{Monitor: &storage.Monitor{Name: "API", Type: "http"}, Days: []*storage.DailyUptime{
