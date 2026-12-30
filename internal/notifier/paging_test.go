@@ -114,6 +114,33 @@ func TestPagerDutyMaintenanceIsOneQuietAlert(t *testing.T) {
 	}
 }
 
+func TestPagingFollowsTheSeverityOfTheIncident(t *testing.T) {
+	for _, tc := range []struct{ event, severity, pagerduty, opsgenie string }{
+		{"incident.created", "critical", "critical", "P1"},
+		{"incident.created", "major", "error", "P2"},
+		{"incident.created", "minor", "warning", "P3"},
+		{"incident.created", "warning", "warning", "P3"},
+		{"incident.created", "", "critical", "P1"}, // its saved details were unreadable
+		{"incident.reminder", "critical", "critical", "P1"},
+		{"incident.reminder", "warning", "warning", "P3"},
+		{"incident.escalated", "warning", "critical", "P1"},
+		{"test", "warning", "critical", "P1"},
+		{"content.changed", "", "warning", "P3"},
+	} {
+		p := &Payload{EventType: tc.event, Monitor: &storage.Monitor{ID: 1, Name: "api"}}
+		if tc.severity != "" {
+			p.Incident = &storage.Incident{ID: 1, MonitorID: 1, MonitorName: "api", Severity: tc.severity}
+		}
+		details, _ := sendAll(t, &PagerDutySender{}, `{"routing_key":"key"}`, p)[0].body["payload"].(map[string]any)
+		if details["severity"] != tc.pagerduty {
+			t.Errorf("%s %s: PagerDuty severity %v, want %s", tc.event, tc.severity, details["severity"], tc.pagerduty)
+		}
+		if got := sendAll(t, &OpsgenieSender{}, `{"api_key":"key"}`, p)[0].body["priority"]; got != tc.opsgenie {
+			t.Errorf("%s %s: Opsgenie priority %v, want %s", tc.event, tc.severity, got, tc.opsgenie)
+		}
+	}
+}
+
 func TestPagerDutySendsDetailsOnlyWithASeverity(t *testing.T) {
 	incident := &storage.Incident{ID: 1, MonitorID: 1, MonitorName: "api"}
 	for event, triggers := range map[string]bool{

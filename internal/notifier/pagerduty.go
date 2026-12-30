@@ -26,7 +26,7 @@ func (s *PagerDutySender) Send(ctx context.Context, channel *storage.Notificatio
 		return permanent(fmt.Errorf("pagerduty routing_key is required"))
 	}
 
-	action, severity := pagerdutyAction(payload.EventType)
+	action, severity := pagerdutyAction(payload)
 	dedupKey := payload.dedupKey()
 
 	event := map[string]any{
@@ -47,9 +47,11 @@ func (s *PagerDutySender) Send(ctx context.Context, channel *storage.Notificatio
 	return postJSON(ctx, "pagerduty", "https://events.pagerduty.com/v2/enqueue", false, event)
 }
 
-func pagerdutyAction(eventType string) (string, string) {
-	switch eventType {
-	case "incident.created", "incident.reminder", "incident.escalated", "content.changed", "test":
+func pagerdutyAction(payload *Payload) (string, string) {
+	switch payload.EventType {
+	case "incident.created", "incident.reminder":
+		return "trigger", pagerdutySeverity(payload.severity())
+	case "incident.escalated", "test":
 		return "trigger", "critical"
 	case "incident.acknowledged":
 		return "acknowledge", ""
@@ -59,5 +61,16 @@ func pagerdutyAction(eventType string) (string, string) {
 		return "trigger", "info"
 	default:
 		return "trigger", "warning"
+	}
+}
+
+func pagerdutySeverity(severity string) string {
+	switch severity {
+	case "major":
+		return "error"
+	case "minor", "warning":
+		return "warning"
+	default:
+		return "critical"
 	}
 }

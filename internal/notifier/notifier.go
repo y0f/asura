@@ -45,6 +45,14 @@ func (p *Payload) noteSuffix() string {
 	return " (" + p.Note + ")"
 }
 
+// severity is empty when the outbox could not read what it remembered.
+func (p *Payload) severity() string {
+	if p.Incident == nil {
+		return ""
+	}
+	return p.Incident.Severity
+}
+
 func (p *Payload) occurredAt() time.Time {
 	if p.OccurredAt != nil {
 		return p.OccurredAt.UTC()
