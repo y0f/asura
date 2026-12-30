@@ -18,6 +18,9 @@ templ StatusPageFormPage(p StatusPageFormParams) {
 			}
 			@statusPageBranding(p)
 			@statusPageAccess(p)
+			if p.showsSubscribers() {
+				@statusPageSubscribers(p)
+			}
 			@FormActions(p.BasePath+"/status-pages", p.submitLabel())
 		</form>
 	}
@@ -123,6 +126,49 @@ templ statusPageAccess(p StatusPageFormParams) {
 		}
 		if p.SuperAdmin && p.HasAnalytics {
 			@CodeField(Field{ID: "analytics_script", Label: "Analytics script", Hint: "The content policy blocks this script. Clear it to remove it.", Optional: true, Attrs: templ.Attributes{"rows": "3"}}, page.AnalyticsScript)
+		}
+	}
+}
+
+templ statusPageSubscribers(p StatusPageFormParams) {
+	@FormSection(Section{ID: "subscribers-title", Title: "Subscribers", Intro: "Who subscribed to this page. Webhook URLs stay hidden, because they can hold a token."}) {
+		if len(p.Subscribers) == 0 {
+			<p>No confirmed subscribers yet.</p>
+		} else {
+			<div x-data="subscriberList" data-subscribers={ p.subscriberRows() } x-cloak class="picker">
+				<div class="picker-bar">
+					<h3>{ Count(int64(len(p.Subscribers)), "confirmed subscriber", "confirmed subscribers") }</h3>
+					<div class="search-field">
+						@Icon("search")
+						<input type="search" x-model="filter" placeholder="Filter subscribers" aria-label="Filter subscribers" @keydown.enter.prevent class="form-input"/>
+					</div>
+				</div>
+				<template x-for="subscriber in matches().slice(0, limit)" :key="subscriber.id">
+					<div class="picker-row">
+						<span class="picker-name"><span class="row-title" x-text="subscriber.name"></span> <span class="text-muted" x-text="`since ${formatTime(new Date(subscriber.since), 'date')}`"></span></span>
+						<span></span>
+						if p.Can("subscribers.delete") {
+							<button
+								type="button"
+								:data-url={ "`" + p.action() + "/subscribers/${subscriber.id}/delete`" }
+								:data-title="`Remove ${subscriber.name}?`"
+								data-message="Updates from this page are no longer sent there."
+								data-action="Remove"
+								@click="confirmPost($el)"
+								:aria-label="`Remove ${subscriber.name}`"
+								title="Remove"
+								class="row-action row-action-danger"
+							>
+								@Icon("x")
+							</button>
+						}
+					</div>
+				</template>
+				<p class="picker-bar" x-show="!matches().length">No subscribers match.</p>
+				<div class="picker-bar" x-show="matches().length > limit">
+					<button type="button" @click="limit = Infinity" class="btn-secondary btn-sm" x-text="`Show all ${matches().length}`"></button>
+				</div>
+			</div>
 		}
 	}
 }

@@ -176,6 +176,10 @@
         return picker(JSON.parse(this.$el.dataset.monitors));
     }
 
+    function subscriberList() {
+        return picker(JSON.parse(this.$el.dataset.subscribers));
+    }
+
     // The monitors on a status page, kept in display order: groups in the order
     // of their first monitor.
     function statusMonitors() {
@@ -224,5 +228,6 @@
         Alpine.data('formError', formError);
         Alpine.data('monitorPicker', monitorPicker);
         Alpine.data('statusMonitors', statusMonitors);
+        Alpine.data('subscriberList', subscriberList);
     });
 })();

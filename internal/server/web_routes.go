@@ -116,6 +116,7 @@ func statusPages(h *web.Handler) []page {
 		{"POST /status-pages", h.StatusPageCreate, []string{"status_pages.create"}},
 		{"POST /status-pages/{id}", h.StatusPageUpdate, []string{"status_pages.update"}},
 		{"POST /status-pages/{id}/delete", h.StatusPageDelete, []string{"status_pages.delete"}},
+		{"POST /status-pages/{id}/subscribers/{subId}/delete", h.SubscriberDelete, []string{"subscribers.delete"}},
 	}
 }
 

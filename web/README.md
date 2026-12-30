@@ -81,7 +81,7 @@ The favicon files in `web/static` and `docs/assets` are copies; keep them the sa
 | `times.js` | Times in the visitor's zone |
 | `shell.js` | Sidebar and command palette. Keeps the focus and opened `details` through live updates |
 | `components.js` | Dialogs, confirmation, toasts and copying |
-| `forms.js` | Save bar, the warning before leaving, form errors and monitor pickers |
+| `forms.js` | Save bar, the warning before leaving, form errors, monitor pickers and the subscriber list |
 | `monitors.js`, `monitor-chart.js` | Monitor list, form and chart |
 | `notifications-form.js` | Channel form |
 | `resources.js` | Groups, tags, escalation policies, rotations, agents, maintenance and imports |

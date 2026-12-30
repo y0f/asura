@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/y0f/asura/v4/internal/storage"
 )
@@ -18,6 +19,13 @@ type StatusPageFormParams struct {
 	CanManageMonitors bool
 	Rejection         Rejection
 	HasAnalytics      bool // the saved page has an analytics script
+	Subscribers       []*storage.StatusPageSubscriber
+	TakesSubscribers  bool // the saved page accepts subscriptions
+}
+
+// showsSubscribers leaves the section out where nobody can subscribe or has.
+func (p StatusPageFormParams) showsSubscribers() bool {
+	return p.editing() && p.Can("subscribers.read") && (p.TakesSubscribers || len(p.Subscribers) > 0)
 }
 
 func (p StatusPageFormParams) editing() bool {
@@ -89,4 +97,24 @@ func (p StatusPageFormParams) monitorChoices() string {
 		}
 	})
 	return ToJSON(choices)
+}
+
+// subscriberRow is read by subscriberList in web/static/forms.js.
+type subscriberRow struct {
+	ID    int64     `json:"id"`
+	Name  string    `json:"name"`
+	Since time.Time `json:"since"`
+}
+
+// subscriberRows names a webhook by its number, because its URL can hold a
+// credential.
+func (p StatusPageFormParams) subscriberRows() string {
+	rows := make([]subscriberRow, len(p.Subscribers))
+	for i, s := range p.Subscribers {
+		rows[i] = subscriberRow{ID: s.ID, Name: s.Email, Since: s.CreatedAt}
+		if s.Type == "webhook" {
+			rows[i].Name = fmt.Sprintf("Webhook %d", s.ID)
+		}
+	}
+	return ToJSON(rows)
 }

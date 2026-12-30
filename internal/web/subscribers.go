@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/y0f/asura/v4/internal/app"
@@ -130,6 +131,24 @@ func (h *Handler) subscriberLink(w http.ResponseWriter, r *http.Request, pageID 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	h.renderComponent(w, r, views.SubscriberPage(page))
+}
+
+func (h *Handler) SubscriberDelete(w http.ResponseWriter, r *http.Request) {
+	pageID, ok := h.pathID(w, r)
+	if !ok {
+		return
+	}
+	id, err := httputil.ParsePathID(r, "subId")
+	if err != nil {
+		h.notFound(w, r)
+		return
+	}
+	if err := h.app.Subscribers.Delete(r.Context(), actor(r), pageID, id); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.setFlash(w, "Subscriber removed")
+	h.redirect(w, r, fmt.Sprintf("/status-pages/%d/edit#subscribers-title", pageID))
 }
 
 func (h *Handler) redirectToNotice(w http.ResponseWriter, r *http.Request, page *storage.StatusPage, notice string) {
