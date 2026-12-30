@@ -33,8 +33,8 @@ func agentOnline(a *storage.Agent) bool {
 	return a.LastHeartbeat != nil && time.Since(*a.LastHeartbeat) < 2*time.Minute
 }
 
-func (p AgentListParams) runCommand(token string) string {
-	command := fmt.Sprintf("ASURA_AGENT_TOKEN=%s ./asura-agent-linux-amd64 --server %s", token, p.ServerURL)
+func (p AgentListParams) runCommand(arch string) string {
+	command := fmt.Sprintf("ASURA_AGENT_TOKEN=%s ./asura-agent-linux-%s --server %s", p.Created.Token, arch, p.ServerURL)
 	if strings.HasPrefix(p.ServerURL, "http://") {
 		command += " --insecure-http"
 	}
@@ -148,11 +148,19 @@ func AgentListPage(p AgentListParams) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</h2><p class=\"card-intro\">Copy this command now: its token is not shown again. Run it where you put the agent from the <a href=\"https://y0f.github.io/asura/api-guide.html#running-an-agent\" class=\"text-link\">release</a>, then select the agent on the monitors that it should check.</p>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</h2><p class=\"card-intro\">Copy the command for your machine now: the token is not shown again. Run it where you put the agent from the <a href=\"https://y0f.github.io/asura/api-guide.html#running-an-agent\" class=\"text-link\">release</a>, or use the token to install a <a href=\"https://y0f.github.io/asura/api-guide.html#agent-service\" class=\"text-link\">service</a>. Then select the agent on the monitors that it should check.</p>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = CopyField("agent-command", "Run command", p.runCommand(p.Created.Token), "Copy command").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = CopyField("agent-command", "Run command for amd64", p.runCommand("amd64"), "Copy command").Render(ctx, templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = CopyField("agent-command-arm64", "Run command for arm64", p.runCommand("arm64"), "Copy command").Render(ctx, templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = CopyField("agent-token", "Token", p.Created.Token, "Copy token").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -175,7 +183,7 @@ func AgentListPage(p AgentListParams) templ.Component {
 						var templ_7745c5c3_Var7 string
 						templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(a.Name)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/agents.templ`, Line: 73, Col: 40}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/agents.templ`, Line: 75, Col: 40}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 						if templ_7745c5c3_Err != nil {
@@ -189,7 +197,7 @@ func AgentListPage(p AgentListParams) templ.Component {
 							var templ_7745c5c3_Var8 string
 							templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(a.Location)
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/agents.templ`, Line: 76, Col: 24}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/agents.templ`, Line: 78, Col: 24}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 							if templ_7745c5c3_Err != nil {
@@ -282,7 +290,7 @@ func AgentListPage(p AgentListParams) templ.Component {
 					var templ_7745c5c3_Var10 string
 					templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(p.BasePath + "/agents")).ResolveURL(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/agents.templ`, Line: 113, Col: 71}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/agents.templ`, Line: 115, Col: 71}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 					if templ_7745c5c3_Err != nil {

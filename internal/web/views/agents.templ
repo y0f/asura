@@ -24,8 +24,8 @@ func agentOnline(a *storage.Agent) bool {
 	return a.LastHeartbeat != nil && time.Since(*a.LastHeartbeat) < 2*time.Minute
 }
 
-func (p AgentListParams) runCommand(token string) string {
-	command := fmt.Sprintf("ASURA_AGENT_TOKEN=%s ./asura-agent-linux-amd64 --server %s", token, p.ServerURL)
+func (p AgentListParams) runCommand(arch string) string {
+	command := fmt.Sprintf("ASURA_AGENT_TOKEN=%s ./asura-agent-linux-%s --server %s", p.Created.Token, arch, p.ServerURL)
 	if strings.HasPrefix(p.ServerURL, "http://") {
 		command += " --insecure-http"
 	}
@@ -50,8 +50,10 @@ templ AgentListPage(p AgentListParams) {
 			if p.Created != nil {
 				<section class="card" aria-labelledby="agent-created">
 					<h2 id="agent-created">{ fmt.Sprintf("Agent “%s” created", p.Created.Name) }</h2>
-					<p class="card-intro">Copy this command now: its token is not shown again. Run it where you put the agent from the <a href="https://y0f.github.io/asura/api-guide.html#running-an-agent" class="text-link">release</a>, then select the agent on the monitors that it should check.</p>
-					@CopyField("agent-command", "Run command", p.runCommand(p.Created.Token), "Copy command")
+					<p class="card-intro">Copy the command for your machine now: the token is not shown again. Run it where you put the agent from the <a href="https://y0f.github.io/asura/api-guide.html#running-an-agent" class="text-link">release</a>, or use the token to install a <a href="https://y0f.github.io/asura/api-guide.html#agent-service" class="text-link">service</a>. Then select the agent on the monitors that it should check.</p>
+					@CopyField("agent-command", "Run command for amd64", p.runCommand("amd64"), "Copy command")
+					@CopyField("agent-command-arm64", "Run command for arm64", p.runCommand("arm64"), "Copy command")
+					@CopyField("agent-token", "Token", p.Created.Token, "Copy token")
 				</section>
 			}
 			if p.Can("agents.read") {

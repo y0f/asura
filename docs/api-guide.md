@@ -123,9 +123,9 @@ An agent checks monitors from another location. It connects to your server, so i
 
 ### Run an agent {#running-an-agent}
 
-1. Under **Agents**, create an agent and copy its run command, which is shown once.
-2. Download `asura-agent` from the [release](https://github.com/y0f/asura/releases) that your server runs.
-3. Start it:
+1. Under **Agents**, create an agent and copy the run command for your machine, amd64 or arm64. It is shown once.
+2. Download the agent for that machine from the [release](https://github.com/y0f/asura/releases) that your server runs.
+3. Start it, here on amd64:
 
    ```sh
    chmod +x asura-agent-linux-amd64
@@ -133,6 +133,8 @@ An agent checks monitors from another location. It connects to your server, so i
    ```
 
 4. Select the agent on the monitors it should check.
+
+It stops when you close the terminal. To keep it running, [install it as a service](#agent-service).
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
@@ -144,6 +146,34 @@ An agent checks monitors from another location. It connects to your server, so i
 | `--insecure-http` | `false` | Allow a server without HTTPS, which exposes the token |
 
 The token cannot be an argument, because other users of the machine could read it. Deleting an agent removes it from its monitors.
+
+### Run the agent as a service {#agent-service}
+
+This needs systemd 247 or later.
+
+1. Download `asura-agent.service` from the same release. In its `ExecStart` line, enter the address of your server and add any other flags.
+2. Install both files. On arm64, use `asura-agent-linux-arm64`:
+
+   ```sh
+   sudo install -m 755 asura-agent-linux-amd64 /usr/local/bin/asura-agent
+   sudo install -m 644 asura-agent.service /etc/systemd/system/
+   ```
+
+3. Save the token in a file that only root can read. Paste it after the second command, then press Enter and Ctrl+D:
+
+   ```sh
+   sudo install -m 600 /dev/null /etc/asura-agent.token
+   sudo tee /etc/asura-agent.token > /dev/null
+   ```
+
+4. Start the service and read its log:
+
+   ```sh
+   sudo systemctl enable --now asura-agent
+   sudo journalctl -u asura-agent -n 50 --no-pager
+   ```
+
+To upgrade, install the new binary as in step 2 and run `sudo systemctl restart asura-agent`.
 
 ### Write your own agent {#agent-endpoints-x-agent-token-auth}
 

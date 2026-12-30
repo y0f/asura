@@ -1,0 +1,34 @@
+[Unit]
+Description=Asura Agent
+Documentation=https://y0f.github.io/asura/api-guide.html#agent-service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=token:/etc/asura-agent.token
+ExecStart=/usr/local/bin/asura-agent --token-file ${CREDENTIALS_DIRECTORY}/token --server https://monitor.example.com
+Restart=always
+RestartSec=5
+
+# Hardening
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Many systems let only this capability send pings.
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target
