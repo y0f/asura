@@ -23,7 +23,7 @@ func TestConfigurationFormatPreservesPortableFieldsAndOmitsRuntime(t *testing.T)
 	m.Tags = []string{"legacy"}
 	m.MonitorTags = []storage.MonitorTag{{TagID: 9, Value: "platform"}}
 	m.NotificationChannelIDs, m.AgentIDs = []int64{5}, []int64{8}
-	m.TrackChanges, m.UpsideDown, m.SLATarget, m.AnomalySensitivity = true, true, 99.9, "high"
+	m.TrackChanges, m.UpsideDown, m.RetryInterval, m.SLATarget, m.AnomalySensitivity = true, true, 20, 99.9, "high"
 	anchor := time.Date(2026, 11, 8, 10, 0, 0, 0, time.UTC)
 	end := anchor.Add(time.Hour)
 	c := &storage.ConfigurationSnapshot{

@@ -334,6 +334,9 @@ templ monitorConfiguration(p MonitorDetailParams) {
 			<dl class="facts">
 				if p.Monitor.HasSampledMetrics() {
 					@fact("Interval", fmt.Sprintf("%d s", p.Monitor.Interval))
+					if p.Monitor.RetryInterval > 0 {
+						@fact("Retry interval", fmt.Sprintf("%d s", p.Monitor.RetryInterval))
+					}
 					@fact("Timeout", fmt.Sprintf("%d s", p.Monitor.Timeout))
 					@fact("Failures before alert", fmt.Sprint(p.Monitor.FailureThreshold))
 					@fact("Successes to recover", fmt.Sprint(p.Monitor.SuccessThreshold))

@@ -1272,6 +1272,7 @@ components:
         failure_threshold: {type: integer, minimum: 1, description: Failed checks in a row before an incident opens., examples: [3]}
         success_threshold: {type: integer, minimum: 1, description: Good checks in a row before it resolves., examples: [1]}
         upside_down: {type: boolean, description: Swap up and down., examples: [false]}
+        retry_interval: {type: integer, minimum: 0, maximum: 86400, description: "Seconds between checks after a failure, until `failure_threshold` is reached. From 5 up to `interval`; `0` keeps the normal interval. Agents do not use it.", examples: [0]}
         resend_interval: {type: integer, minimum: 0, maximum: 86400, description: Seconds between reminders while an incident is open. `0` sends none., examples: [0]}
         sla_target: {type: number, minimum: 0, maximum: 100, description: Uptime goal in percent. `0` turns it off., examples: [99.9]}
         anomaly_sensitivity: {type: string, enum: ["", "off", low, medium, high], description: How readily a slow response counts as degraded., examples: [medium]}
@@ -1293,7 +1294,7 @@ components:
     Monitor:
       type: object
       description: A monitor and its current state.
-      required: [id, name, type, target, interval, timeout, enabled, tags, track_changes, failure_threshold, success_threshold, upside_down, agent_enabled, resend_interval, sla_target, created_at, updated_at]
+      required: [id, name, type, target, interval, timeout, enabled, tags, track_changes, failure_threshold, success_threshold, upside_down, agent_enabled, retry_interval, resend_interval, sla_target, created_at, updated_at]
       properties:
         id: {$ref: "#/components/schemas/ID", description: Monitor id.}
         <<: *monitorWrite

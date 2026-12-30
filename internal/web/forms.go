@@ -80,7 +80,14 @@ func optionalID(value string) *int64 {
 
 // formInt treats a blank or malformed number as zero, the unset value.
 func formInt(r *http.Request, name string) int {
-	value, _ := strconv.Atoi(r.FormValue(name))
+	raw := r.FormValue(name)
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		// A number field also accepts and submits 1e1 for 10.
+		if number, err := strconv.ParseFloat(raw, 64); err == nil && number == math.Trunc(number) && math.Abs(number) <= math.MaxInt32 {
+			return int(number)
+		}
+	}
 	return value
 }
 

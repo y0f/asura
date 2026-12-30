@@ -42,6 +42,7 @@ type ConfigurationMonitor struct {
 	FailureThreshold       int                       `json:"failure_threshold"`
 	SuccessThreshold       int                       `json:"success_threshold"`
 	UpsideDown             bool                      `json:"upside_down"`
+	RetryInterval          int                       `json:"retry_interval,omitempty"`
 	ResendInterval         int                       `json:"resend_interval"`
 	SLATarget              float64                   `json:"sla_target"`
 	AnomalySensitivity     string                    `json:"anomaly_sensitivity,omitempty"`
@@ -159,7 +160,7 @@ type ConfigurationPageMonitor struct {
 func configurationFile(c *storage.ConfigurationSnapshot, hideSecrets bool) *ConfigurationFile {
 	f := &ConfigurationFile{Version: 2, ExportedAt: time.Now().UTC(), Redacted: hideSecrets, Agents: c.Agents}
 	for _, m := range c.Monitors {
-		out := ConfigurationMonitor{ID: m.ID, Name: m.Name, Description: m.Description, Type: m.Type, Target: m.Target, Interval: m.Interval, Timeout: m.Timeout, Enabled: m.Enabled, LegacyTags: m.Tags, Settings: m.Settings, Assertions: m.Assertions, TrackChanges: m.TrackChanges, FailureThreshold: m.FailureThreshold, SuccessThreshold: m.SuccessThreshold, UpsideDown: m.UpsideDown, ResendInterval: m.ResendInterval, SLATarget: m.SLATarget, AnomalySensitivity: m.AnomalySensitivity, GroupID: m.GroupID, ProxyID: m.ProxyID, EscalationPolicyID: m.EscalationPolicyID, NotificationChannelIDs: m.NotificationChannelIDs, AgentEnabled: m.AgentEnabled, AgentIDs: m.AgentIDs}
+		out := ConfigurationMonitor{ID: m.ID, Name: m.Name, Description: m.Description, Type: m.Type, Target: m.Target, Interval: m.Interval, Timeout: m.Timeout, Enabled: m.Enabled, LegacyTags: m.Tags, Settings: m.Settings, Assertions: m.Assertions, TrackChanges: m.TrackChanges, FailureThreshold: m.FailureThreshold, SuccessThreshold: m.SuccessThreshold, UpsideDown: m.UpsideDown, RetryInterval: m.RetryInterval, ResendInterval: m.ResendInterval, SLATarget: m.SLATarget, AnomalySensitivity: m.AnomalySensitivity, GroupID: m.GroupID, ProxyID: m.ProxyID, EscalationPolicyID: m.EscalationPolicyID, NotificationChannelIDs: m.NotificationChannelIDs, AgentEnabled: m.AgentEnabled, AgentIDs: m.AgentIDs}
 		if hideSecrets {
 			out.Target, out.Settings, out.Assertions = "", json.RawMessage(`{}`), json.RawMessage(`[]`)
 		}
@@ -221,7 +222,7 @@ func configurationFile(c *storage.ConfigurationSnapshot, hideSecrets bool) *Conf
 func (f *ConfigurationFile) snapshot() *storage.ConfigurationSnapshot {
 	c := &storage.ConfigurationSnapshot{Agents: f.Agents, HeartbeatGrace: make(map[int64]int)}
 	for _, m := range f.Monitors {
-		out := &storage.Monitor{ID: m.ID, Name: m.Name, Description: m.Description, Type: m.Type, Target: m.Target, Interval: m.Interval, Timeout: m.Timeout, Enabled: m.Enabled, Tags: m.LegacyTags, Settings: m.Settings, Assertions: m.Assertions, TrackChanges: m.TrackChanges, FailureThreshold: m.FailureThreshold, SuccessThreshold: m.SuccessThreshold, UpsideDown: m.UpsideDown, ResendInterval: m.ResendInterval, SLATarget: m.SLATarget, AnomalySensitivity: m.AnomalySensitivity, GroupID: m.GroupID, ProxyID: m.ProxyID, EscalationPolicyID: m.EscalationPolicyID, NotificationChannelIDs: m.NotificationChannelIDs, AgentEnabled: m.AgentEnabled, AgentIDs: m.AgentIDs}
+		out := &storage.Monitor{ID: m.ID, Name: m.Name, Description: m.Description, Type: m.Type, Target: m.Target, Interval: m.Interval, Timeout: m.Timeout, Enabled: m.Enabled, Tags: m.LegacyTags, Settings: m.Settings, Assertions: m.Assertions, TrackChanges: m.TrackChanges, FailureThreshold: m.FailureThreshold, SuccessThreshold: m.SuccessThreshold, UpsideDown: m.UpsideDown, RetryInterval: m.RetryInterval, ResendInterval: m.ResendInterval, SLATarget: m.SLATarget, AnomalySensitivity: m.AnomalySensitivity, GroupID: m.GroupID, ProxyID: m.ProxyID, EscalationPolicyID: m.EscalationPolicyID, NotificationChannelIDs: m.NotificationChannelIDs, AgentEnabled: m.AgentEnabled, AgentIDs: m.AgentIDs}
 		for _, tag := range m.Tags {
 			out.MonitorTags = append(out.MonitorTags, storage.MonitorTag{TagID: tag.TagID, Value: tag.Value})
 		}

@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS monitors (
 	success_threshold BIGINT NOT NULL DEFAULT 1,
 	upside_down     BIGINT NOT NULL DEFAULT 0,
 	agent_enabled   BIGINT NOT NULL DEFAULT 1,
+	retry_interval  BIGINT NOT NULL DEFAULT 0,
 	resend_interval BIGINT NOT NULL DEFAULT 0,
 	sla_target           DOUBLE PRECISION    NOT NULL DEFAULT 0,
 	anomaly_sensitivity  TEXT COLLATE "C"    NOT NULL DEFAULT 'off',

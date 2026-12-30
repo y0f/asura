@@ -26,7 +26,7 @@ func configurationFixture() *ConfigurationSnapshot {
 		},
 		EscalationPolicies: []*EscalationPolicy{{ID: policy, Name: "production", Description: "route", Enabled: true, Repeat: true, Steps: []*EscalationPolicyStep{{StepOrder: 0, DelayMinutes: 4, NotificationChannelIDs: []int64{32, 31}}}}},
 		Monitors: []*Monitor{
-			{ID: 51, Name: "same display name", Description: "first", Type: "http", Target: "https://example.test", Interval: 60, Timeout: 10, Enabled: true, Tags: []string{"legacy"}, Settings: json.RawMessage(`{"basic_auth_pass":"monitor-secret"}`), Assertions: json.RawMessage(`[]`), TrackChanges: true, FailureThreshold: 3, SuccessThreshold: 2, UpsideDown: true, ResendInterval: 10, SLATarget: 99.9, AnomalySensitivity: "high", GroupID: &group, ProxyID: &proxy, EscalationPolicyID: &policy, NotificationChannelIDs: []int64{32, 31}, MonitorTags: []MonitorTag{{TagID: 12, Value: "platform"}}},
+			{ID: 51, Name: "same display name", Description: "first", Type: "http", Target: "https://example.test", Interval: 60, Timeout: 10, Enabled: true, Tags: []string{"legacy"}, Settings: json.RawMessage(`{"basic_auth_pass":"monitor-secret"}`), Assertions: json.RawMessage(`[]`), TrackChanges: true, FailureThreshold: 3, SuccessThreshold: 2, UpsideDown: true, RetryInterval: 20, ResendInterval: 10, SLATarget: 99.9, AnomalySensitivity: "high", GroupID: &group, ProxyID: &proxy, EscalationPolicyID: &policy, NotificationChannelIDs: []int64{32, 31}, MonitorTags: []MonitorTag{{TagID: 12, Value: "platform"}}},
 			{ID: 52, Name: "same display name", Description: "heartbeat", Type: "heartbeat", Interval: 60, Timeout: 10, Enabled: true, GroupID: &group},
 		},
 		Rotations:          []*OnCallRotation{{ID: 61, Name: "duty", ChannelIDs: []int64{32, 31}, Period: "daily", CurrentIndex: 1, PeriodStartedAt: anchor, OverrideChannelID: &override, OverrideUntil: &until}},
@@ -77,7 +77,7 @@ func TestConfigurationRoundTripRemapsEveryRelationship(t *testing.T) {
 	if *m.GroupID != got.Groups[0].ID || *m.ProxyID != got.Proxies[0].ID || *m.EscalationPolicyID != got.EscalationPolicies[0].ID || m.MonitorTags[0].TagID != got.Tags[0].ID || m.MonitorTags[0].Value != "platform" || len(got.Tags) != 2 || !reflect.DeepEqual(m.NotificationChannelIDs, []int64{got.Channels[0].ID, got.Channels[1].ID}) {
 		t.Fatal("monitor relations or unused tags lost")
 	}
-	if m.Settings == nil || string(m.Settings) != string(data.Monitors[0].Settings) || m.AnomalySensitivity != "high" || m.SLATarget != 99.9 || !m.UpsideDown || !m.TrackChanges || m.FailureThreshold != 3 || m.SuccessThreshold != 2 || m.ResendInterval != 10 || m.Tags[0] != "legacy" {
+	if m.Settings == nil || string(m.Settings) != string(data.Monitors[0].Settings) || m.AnomalySensitivity != "high" || m.SLATarget != 99.9 || !m.UpsideDown || !m.TrackChanges || m.FailureThreshold != 3 || m.SuccessThreshold != 2 || m.RetryInterval != 20 || m.ResendInterval != 10 || m.Tags[0] != "legacy" {
 		t.Fatal("monitor configuration changed")
 	}
 	if got.Proxies[0].AuthPass != "proxy-secret" || string(got.Channels[0].Settings) != string(data.Channels[0].Settings) || got.StatusPages[0].PasswordHash != "$fixture-hash" || got.StatusPages[0].CustomHeaderHTML != data.StatusPages[0].CustomHeaderHTML || got.StatusPages[0].AnalyticsScript != data.StatusPages[0].AnalyticsScript || got.StatusPages[0].LogoURL != data.StatusPages[0].LogoURL || !got.StatusPages[0].PasswordEnabled {

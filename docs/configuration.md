@@ -179,7 +179,7 @@ If the log says that checks are running late, raise `workers`.
 
 ### Adaptive intervals {#adaptive-intervals}
 
-Asura checks a stable monitor less often: after 60 successes in a row, the interval grows in steps to twice its value. When such a monitor fails, the next check comes after half the interval, and then at the normal one. Set `adaptive_intervals: false` to always use the interval you chose.
+Asura checks a stable monitor less often: after 60 successes in a row, the interval grows in steps to twice its value. When such a monitor fails, the next check comes after half the interval, and then at the normal one. A [retry interval](monitors.html#retry-interval) can bring these checks forward. Set `adaptive_intervals: false` to always use the interval you chose.
 
 ## Subscriptions {#subscriptions}
 

@@ -55,7 +55,7 @@ func TestCloneMonitorCopiesFields(t *testing.T) {
 		Interval: 30, Timeout: 5, Enabled: true,
 		FailureThreshold: 5, SuccessThreshold: 2,
 		Tags: []string{"prod", "api"}, UpsideDown: true,
-		ResendInterval: 120, GroupID: &gid,
+		RetryInterval: 10, ResendInterval: 120, GroupID: &gid,
 	}
 	srv.store.(*storage.SQLStore).CreateMonitor(ctx, m)
 
@@ -81,6 +81,9 @@ func TestCloneMonitorCopiesFields(t *testing.T) {
 	}
 	if !clone.UpsideDown {
 		t.Error("upside_down should be true")
+	}
+	if clone.RetryInterval != 10 {
+		t.Errorf("retry_interval: got %d", clone.RetryInterval)
 	}
 	if clone.ResendInterval != 120 {
 		t.Errorf("resend_interval: got %d", clone.ResendInterval)

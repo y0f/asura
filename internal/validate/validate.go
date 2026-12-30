@@ -149,6 +149,9 @@ func validateMonitorLimits(m *storage.Monitor) error {
 	if m.SuccessThreshold < 1 {
 		return fmt.Errorf("success_threshold must be at least 1")
 	}
+	if m.RetryInterval != 0 && (m.RetryInterval < 5 || m.RetryInterval > m.Interval) {
+		return fmt.Errorf("retry_interval must be 0, or from 5 seconds up to the interval")
+	}
 	if m.ResendInterval < 0 {
 		return fmt.Errorf("resend_interval must be non-negative")
 	}

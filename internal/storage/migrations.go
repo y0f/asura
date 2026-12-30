@@ -1,6 +1,6 @@
 package storage
 
-const schemaVersion = 45
+const schemaVersion = 46
 
 // Database triggers also invalidate queued checks after trusted setters,
 // assignment cascades and proxy edits. Advancing a revision itself cannot
@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS monitors (
 	success_threshold INTEGER NOT NULL DEFAULT 1,
 	upside_down     INTEGER NOT NULL DEFAULT 0,
 	agent_enabled   INTEGER NOT NULL DEFAULT 1,
+	retry_interval  INTEGER NOT NULL DEFAULT 0,
 	resend_interval INTEGER NOT NULL DEFAULT 0,
 	sla_target           REAL    NOT NULL DEFAULT 0,
 	anomaly_sensitivity  TEXT    NOT NULL DEFAULT 'off',
@@ -867,5 +868,9 @@ ALTER TABLE notification_channels ADD COLUMN min_severity TEXT NOT NULL DEFAULT 
 	{
 		version: 45,
 		sql:     `ALTER TABLE maintenance_windows ADD COLUMN show_on_status_pages INTEGER NOT NULL DEFAULT 0;`,
+	},
+	{
+		version: 46,
+		sql:     `ALTER TABLE monitors ADD COLUMN retry_interval INTEGER NOT NULL DEFAULT 0;`,
 	},
 }

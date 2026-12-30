@@ -394,10 +394,24 @@ func (s *Scheduler) UpdateInterval(monitorID int64, interval time.Duration) {
 	}
 	s.effectiveInterval[monitorID] = nano
 
-	// When the interval shrinks (adaptive snap-to-fast on failure), pull the
-	// pending nextRun forward so the new cadence takes effect immediately
-	// instead of waiting for the next naturally-scheduled dispatch.
-	candidate := max(entry.lastRun+nano, time.Now().UnixNano())
+	// When the interval shrinks (adaptive snap-to-fast on failure), the new
+	// cadence takes effect immediately instead of after the next dispatch.
+	s.pullForward(entry, nano)
+}
+
+// RetryWithin brings the next run forward to at most interval after the last
+// one. The runs after it keep the effective interval.
+func (s *Scheduler) RetryWithin(monitorID int64, interval time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, ok := s.entries[monitorID]; ok {
+		s.pullForward(entry, int64(interval))
+	}
+}
+
+// pullForward never delays a run. The caller must hold s.mu.
+func (s *Scheduler) pullForward(entry *schedulerEntry, interval int64) {
+	candidate := max(entry.lastRun+interval, time.Now().UnixNano())
 	if candidate < entry.nextRun {
 		entry.nextRun = candidate
 		s.reorder(entry)
