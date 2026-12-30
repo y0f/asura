@@ -276,7 +276,8 @@ func (s *SQLStore) failIncidentTx(ctx context.Context, tx *sqlTransaction, monit
 		if err := recordFailedCheckTx(ctx, tx, inc, cause, now); err != nil {
 			return nil, false, err
 		}
-		if incidentSeverityRank(severity) > incidentSeverityRank(inc.Severity) {
+		// A severity that was announced and then lowered by hand stays lowered.
+		if incidentSeverityRank(severity) > max(incidentSeverityRank(inc.Severity), incidentSeverityRank(inc.AlertedSeverity)) {
 			if _, err := tx.ExecContext(ctx, "UPDATE incidents SET severity=? WHERE id=?", severity, inc.ID); err != nil {
 				return nil, false, err
 			}

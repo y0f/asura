@@ -59,14 +59,17 @@ func TestIncidentSeverityIncreaseAlertsOnce(t *testing.T) {
 	}
 }
 
-// The next failing check raises a lowered severity again, which is no news.
-func TestLoweredSeverityDoesNotAlertTwice(t *testing.T) {
+// Escalation steps look at the severity, so the next failing check must not
+// undo that someone lowered it.
+func TestLoweredSeverityStaysLowered(t *testing.T) {
 	s := testStore(t)
 	mon := newTestMonitor(t, s, "site")
 	newTestChannel(t, s, "all", EventIncidentCreated, EventIncidentResolved)
 	inc := mustFail(t, s, mon)
 	setSeverity(t, s, inc, "minor")
-	mustFail(t, s, mon)
+	if inc = mustFail(t, s, mon); inc.Severity != "minor" {
+		t.Errorf("the next failure raised the severity to %s", inc.Severity)
+	}
 	wantOutboxEvents(t, s, EventIncidentCreated)
 }
 
