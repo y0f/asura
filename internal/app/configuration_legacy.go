@@ -125,7 +125,7 @@ func legacyConfigurationSnapshot(file *legacyData) (*storage.ConfigurationSnapsh
 		if err != nil {
 			return nil, err
 		}
-		c.Channels = append(c.Channels, &storage.NotificationChannel{ID: id, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Settings: ch.Settings, Events: ch.Events})
+		c.Channels = append(c.Channels, &storage.NotificationChannel{ID: id, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Settings: ch.Settings, Events: ch.Events, MinSeverity: ch.MinSeverity})
 	}
 	for _, m := range file.Monitors {
 		id, err := addName(monitors, m.Name, "monitor")

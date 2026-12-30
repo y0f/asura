@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,10 +16,11 @@ func (s *SQLStore) CreateNotificationChannel(ctx context.Context, ch *Notificati
 	if err != nil {
 		return fmt.Errorf("encrypt settings: %w", err)
 	}
+	ch.MinSeverity = cmp.Or(ch.MinSeverity, defaultMinSeverity)
 	id, err := insertID(ctx, s.writeDB,
-		`INSERT INTO notification_channels (name, type, enabled, settings, events, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		ch.Name, ch.Type, boolToInt(ch.Enabled), settings, string(events), now, now)
+		`INSERT INTO notification_channels (name, type, enabled, settings, events, min_severity, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		ch.Name, ch.Type, boolToInt(ch.Enabled), settings, string(events), ch.MinSeverity, now, now)
 	if err != nil {
 		return err
 	}
@@ -34,8 +36,7 @@ func (s *SQLStore) GetNotificationChannel(ctx context.Context, id int64) (*Notif
 
 func (s *SQLStore) ListNotificationChannels(ctx context.Context) ([]*NotificationChannel, error) {
 	rows, err := s.readDB.QueryContext(ctx,
-		`SELECT id, name, type, enabled, settings, events, created_at, updated_at
-		 FROM notification_channels ORDER BY id`)
+		"SELECT "+notificationColumns+" FROM notification_channels ORDER BY id")
 	if err != nil {
 		return nil, err
 	}

@@ -29,7 +29,7 @@ With **Repeat**, the policy starts over after the last step. It waits for the de
 ## How it works {#how-it-works}
 
 - The monitor's normal alerts are sent as well.
-- Steps ignore a channel's choice of events and a monitor's choice of channels, but not whether the channel is enabled.
+- Steps send to the enabled channels they name. They ignore the monitor's routing and each channel's event and [severity filters](notifications.html#minimum-severity).
 - Steps can be up to 30 seconds late. During maintenance they wait until it ends.
 - Incidents that were already open when you assign a policy do not use it.
 - A step always alerts the channels it names. An [on-call rotation](api-guide.html#on-call-rotations) does not change that.

@@ -250,7 +250,7 @@ func subscriberEvent(kind string) bool {
 }
 
 func outboxChannels(ctx context.Context, tx *sqlTransaction, event OutboxEvent) ([]int64, error) {
-	query, args := "SELECT id, events FROM notification_channels WHERE enabled=1", []any(nil)
+	query, args := "SELECT id, events, min_severity FROM notification_channels WHERE enabled=1", []any(nil)
 	if event.ChannelIDs != nil {
 		if len(event.ChannelIDs) == 0 {
 			return nil, nil
@@ -270,15 +270,29 @@ func outboxChannels(ctx context.Context, tx *sqlTransaction, event OutboxEvent) 
 	var ids []int64
 	for rows.Next() {
 		var id int64
-		var filter string
-		if err := rows.Scan(&id, &filter); err != nil {
+		var filter, minimum string
+		if err := rows.Scan(&id, &filter, &minimum); err != nil {
 			return nil, err
 		}
-		if event.ChannelIDs != nil || channelAccepts(filter, event.Type) {
+		if event.ChannelIDs != nil || (channelAccepts(filter, event.Type) && event.meetsMinimum(minimum)) {
 			ids = append(ids, id)
 		}
 	}
 	return ids, rows.Err()
+}
+
+// Acknowledgement and resolution follow the highest announced severity, so
+// a channel that received the alert still gets the all-clear after a downgrade.
+func (event OutboxEvent) meetsMinimum(minimum string) bool {
+	inc := event.Payload.Incident
+	if inc == nil {
+		return true
+	}
+	severity := inc.Severity
+	if event.Type == EventIncidentResolved || event.Type == EventIncidentAcknowledged {
+		severity = inc.AlertedSeverity
+	}
+	return incidentSeverityRank(severity) >= incidentSeverityRank(minimum)
 }
 
 // channelAccepts treats an unreadable filter as a match: the delivery then

@@ -121,6 +121,10 @@ func TestUpgradeFromV42KeepsSeverities(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	channels, err := s.ListNotificationChannels(t.Context())
+	if err != nil || len(channels) != 1 || channels[0].MinSeverity != "warning" {
+		t.Fatalf("migrated channels = %+v, %v", channels, err)
+	}
 	mustFail(t, s, mon)
 	mustRecover(t, s, mon)
 	wantOutboxEvents(t, s, EventIncidentResolved)

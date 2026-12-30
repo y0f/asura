@@ -204,7 +204,8 @@ CREATE TABLE IF NOT EXISTS notification_channels (
 	settings   TEXT    NOT NULL DEFAULT '{}',
 	events     TEXT    NOT NULL DEFAULT '[]',
 	created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-	updated_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+	updated_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+	min_severity TEXT NOT NULL DEFAULT 'warning'
 );
 
 CREATE TABLE IF NOT EXISTS maintenance_windows (
@@ -820,6 +821,7 @@ UPDATE incidents SET alerted_severity=severity
 WHERE status='acknowledged' OR (status='open' AND announcement_pending=0);
 DROP INDEX idx_incidents_pending;
 CREATE INDEX idx_incidents_pending ON incidents(id)
-WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1);`,
+WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1);
+ALTER TABLE notification_channels ADD COLUMN min_severity TEXT NOT NULL DEFAULT 'warning';`,
 	},
 }

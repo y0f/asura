@@ -83,6 +83,9 @@ func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLStore)) *SQLStore
 		}
 	}
 	if v < 43 {
+		if _, err := s.writeDB.Exec("ALTER TABLE notification_channels DROP COLUMN min_severity"); err != nil {
+			t.Fatal(err)
+		}
 		if v >= 37 {
 			if _, err := s.writeDB.Exec(`DROP INDEX idx_incidents_pending;
 CREATE INDEX idx_incidents_pending ON incidents(id)

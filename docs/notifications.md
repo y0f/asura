@@ -26,6 +26,16 @@ A channel receives every event unless you select some:
 
 During [maintenance](monitors.html#maintenance), nothing is sent about incidents, except that one announced earlier is resolved.
 
+## Minimum severity {#minimum-severity}
+
+Under **Notifications**, edit a channel and set **Minimum severity**. The levels from lowest to highest are `warning` (the default), `minor`, `major` and `critical`. The setting only changes delivery. All incidents stay in [history](monitors.html#incident-severity).
+
+For example, set team chat to `warning` and a pager to `critical`. When anomaly detection or a **Degrade only** condition opens a warning, only chat receives it. If the monitor goes down, both receive the critical alert. Both receive the resolution even if someone lowers the severity first.
+
+Opening alerts and reminders use the current severity. Acknowledgements and resolutions use the highest severity announced. Other events, such as certificate changes, have no severity. [Escalation steps](escalation-policies.html#how-it-works) select their own channels.
+
+To change only the threshold through the API, send `{"min_severity":"critical"}` to `PUT /api/v1/notifications/{id}`.
+
 ## When an incident gets worse {#severity}
 
 If a degraded monitor goes down, Asura sends another `incident.created` alert with the same incident ID and the new severity. The same rule applies when you raise the severity by hand. Only a severity above the highest one already announced triggers another alert.
@@ -36,7 +46,7 @@ During maintenance, Asura holds the alert until the window ends. If the incident
 
 ## Choose channels for a monitor {#per-monitor-routing}
 
-A monitor alerts every enabled channel, or only the ones you select on it (`notification_channel_ids` in the API). A channel's choice of events still applies. Escalation policies ignore both.
+A monitor alerts every enabled channel, or only the ones you select on it (`notification_channel_ids` in the API). The channel's event and severity filters still apply. Escalation steps use their own routing.
 
 ## Channel settings {#channels}
 

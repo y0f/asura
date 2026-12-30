@@ -56,7 +56,7 @@ func validateImportedConfiguration(c *storage.ConfigurationSnapshot) error {
 			return fmt.Errorf("notification channel must not be null")
 		}
 		if err := validate.ValidateNotificationChannel(ch); err != nil {
-			return fmt.Errorf("channel %d: invalid name, type, settings or events", ch.ID)
+			return fmt.Errorf("channel %d: invalid name, type, settings, events or minimum severity", ch.ID)
 		}
 	}
 	for _, policy := range c.EscalationPolicies {

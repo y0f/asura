@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Choose a minimum severity for each notification channel to keep warnings in incident history without paging the on-call team.
+
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.

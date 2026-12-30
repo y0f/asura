@@ -143,14 +143,15 @@ type IncidentEvent struct {
 
 // NotificationChannel configures how alerts are delivered.
 type NotificationChannel struct {
-	ID        int64           `json:"id"`
-	Name      string          `json:"name"`
-	Type      string          `json:"type"` // of a sender in package notifier
-	Enabled   bool            `json:"enabled"`
-	Settings  json.RawMessage `json:"settings"`
-	Events    []string        `json:"events"` // incident.created, incident.resolved, etc.
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID          int64           `json:"id"`
+	Name        string          `json:"name"`
+	Type        string          `json:"type"` // of a sender in package notifier
+	Enabled     bool            `json:"enabled"`
+	Settings    json.RawMessage `json:"settings"`
+	Events      []string        `json:"events"`       // incident.created, incident.resolved, etc.
+	MinSeverity string          `json:"min_severity"` // of the incidents it hears about; empty means warning
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
 // MaintenanceWindow defines a period where alerts are suppressed.

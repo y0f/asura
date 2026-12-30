@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -134,7 +135,7 @@ func (ic *configurationImport) write(s *SQLStore) error {
 		if ic.catalogs["notification_channels"].ids[ch.ID] != 0 {
 			continue
 		}
-		if err := ic.insert("notification_channels", ch.ID, "INSERT INTO notification_channels (name,type,enabled,settings,events,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", ch.Name, ch.Type, boolToInt(ch.Enabled), ic.channelSettings[ch.ID], configurationJSON(ch.Events), now, now); err != nil {
+		if err := ic.insert("notification_channels", ch.ID, "INSERT INTO notification_channels (name,type,enabled,settings,events,min_severity,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)", ch.Name, ch.Type, boolToInt(ch.Enabled), ic.channelSettings[ch.ID], configurationJSON(ch.Events), cmp.Or(ch.MinSeverity, defaultMinSeverity), now, now); err != nil {
 			return err
 		}
 	}
