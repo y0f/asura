@@ -40,9 +40,11 @@ type monitorSources map[string]*sourceState
 
 func agentSource(id int64) string { return "agent:" + strconv.FormatInt(id, 10) }
 
+// sourceStaleAfter includes the timeout, as a location is not silent while its
+// check still runs.
 func sourceStaleAfter(mon *storage.Monitor) time.Duration {
 	d := 3 * time.Duration(mon.Interval) * time.Second
-	return max(d, 2*time.Minute)
+	return max(d, 2*time.Minute) + time.Duration(mon.Timeout)*time.Second
 }
 
 func statusSeverity(status string) int {
