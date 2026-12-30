@@ -182,13 +182,15 @@ func recurringPeriod(mw *MaintenanceWindow, zone *time.Location, at time.Time, n
 	// One more day back, because a skipped hour can make an occurrence end later.
 	for d := -int(dur/(24*time.Hour)) - 2; ; d++ {
 		day := occ.AddDate(0, 0, d)
-		start = fromWallTime(day, zone)
-		if start.After(at.Add(notice)) {
-			return start, end, false
-		}
-		end = fromWallTime(day.Add(dur), zone)
+		start, end = fromWallTime(day, zone), fromWallTime(day.Add(dur), zone)
 		if end.Sub(start) < dur {
 			end = start.Add(dur)
+		}
+		if day.Equal(first) { // Its times say which pass of a repeated hour is meant.
+			start, end = mw.StartTime.Truncate(time.Second), mw.EndTime
+		}
+		if start.After(at.Add(notice)) {
+			return start, end, false
 		}
 		if end.After(at) && !day.Before(first) && onDay(day) {
 			return start, end, true
@@ -238,22 +240,27 @@ func loadZone(name string) (*time.Location, error) {
 	return zone, err
 }
 
+// occurrenceNotice is longer than the time between two monthly occurrences.
+const occurrenceNotice = 63 * 24 * time.Hour
+
 // Occurrence returns the daily, weekly or monthly maintenance in progress, or
-// else the next one, to show when it repeats. In a shorter month that uses its
-// last day instead, it returns the one after, which is on the usual day.
+// else the next one, to show when it repeats.
 func (mw *MaintenanceWindow) Occurrence(at time.Time) (start, end time.Time) {
-	const notice = 63 * 24 * time.Hour // Longer than two months.
-	start, end, ok := mw.period(at, notice)
-	if !ok {
-		return mw.StartTime, mw.EndTime
+	if start, end, ok := mw.period(at, occurrenceNotice); ok {
+		return start, end
 	}
+	return mw.StartTime, mw.EndTime
+}
+
+// UsualDay returns a start on the usual day of monthly maintenance when the
+// given occurrence is on the last day of a shorter month instead.
+func (mw *MaintenanceWindow) UsualDay(start, end time.Time) (time.Time, bool) {
 	zone, err := loadZone(mw.TimeZone)
-	if err == nil && mw.Recurring == "monthly" && start.In(zone).Day() != mw.StartTime.In(zone).Day() {
-		if nextStart, nextEnd, ok := mw.period(end, notice); ok {
-			return nextStart, nextEnd
-		}
+	if err != nil || mw.Recurring != "monthly" || start.In(zone).Day() >= mw.StartTime.In(zone).Day() {
+		return time.Time{}, false
 	}
-	return start, end
+	usual, _, ok := mw.period(end, occurrenceNotice)
+	return usual, ok
 }
 
 // period returns the maintenance in progress at the given time, or else the next

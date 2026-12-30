@@ -120,6 +120,8 @@ func TestDailyMaintenanceWhenTheClockChanges(t *testing.T) {
 		{"across the repeated hour", "Europe/Amsterdam", "01-10T22:00:00+01:00", "01-11T06:00:00+01:00", "10-24T12:00:00Z", "10-24 20:00 to 10-25 05:00"},
 		{"the night after", "Europe/Amsterdam", "01-10T02:00:00+01:00", "01-10T03:00:00+01:00", "10-25T12:00:00Z", "10-26 01:00 to 10-26 02:00"},
 		{"first one across the repeated hour", "Europe/Amsterdam", "10-24T22:00:00+02:00", "10-25T06:00:00+01:00", "10-25T12:00:00Z", "10-25 21:00 to 10-26 05:00"},
+		{"first one from the first to the second pass", "Europe/Amsterdam", "10-25T02:15:00+02:00", "10-25T02:45:00+01:00", "10-25T01:00:00Z", "10-25 00:15 to 10-25 01:45"},
+		{"first one in the second pass", "Europe/Amsterdam", "10-25T02:15:00+01:00", "10-25T02:45:00+01:00", "10-24T12:00:00Z", "10-25 01:15 to 10-25 01:45"},
 		{"first one within the repeated hour", "Europe/Amsterdam", "10-25T02:45:00+02:00", "10-25T02:15:00+01:00", "10-25T12:00:00Z", "10-26 01:45 to 10-26 02:15"},
 	} {
 		parse := func(value string) time.Time {
@@ -132,7 +134,7 @@ func TestDailyMaintenanceWhenTheClockChanges(t *testing.T) {
 		}
 		mw := &MaintenanceWindow{Recurring: "daily", TimeZone: tc.zone, StartTime: parse(tc.start), EndTime: parse(tc.end)}
 		start, end, ok := mw.period(parse(tc.after), 24*time.Hour)
-		if !ok || !isInWindow(mw, start) || isInWindow(mw, end) {
+		if !ok || isInWindow(mw, start.Add(-time.Minute)) || !isInWindow(mw, start) || isInWindow(mw, end) {
 			t.Errorf("%s: %s to %s is not in force", tc.name, start, end)
 		}
 		const format = "01-02 15:04"
@@ -147,7 +149,7 @@ func TestMaintenanceShowsOneOccurrence(t *testing.T) {
 		{"monthly", "2026-01-10T01:30:00+01:00", "2026-01-10T02:30:00+01:00", "2026-07-01T00:00:00Z", "2026-07-09 23:30 to 2026-07-10 00:30"},
 		{"daily", "2026-01-10T02:30:00+01:00", "2026-01-10T03:30:00+01:00", "2026-03-28T12:00:00Z", "2026-03-29 01:30 to 2026-03-29 02:30"},
 		{"weekly", "2026-01-12T00:30:00+01:00", "2026-01-12T01:30:00+01:00", "2026-07-14T12:00:00Z", "2026-07-19 22:30 to 2026-07-19 23:30"},
-		{"monthly", "2026-01-31T12:00:00+01:00", "2026-01-31T13:00:00+01:00", "2026-02-10T00:00:00Z", "2026-03-31 10:00 to 2026-03-31 11:00"},
+		{"monthly", "2026-01-31T12:00:00+01:00", "2026-01-31T13:00:00+01:00", "2026-02-10T00:00:00Z", "2026-02-28 11:00 to 2026-02-28 12:00, usually on day 31"},
 		{"daily", "2027-01-10T02:30:00+01:00", "2027-01-10T03:30:00+01:00", "2026-03-28T12:00:00Z", "2027-01-10 01:30 to 2027-01-10 02:30"},
 	} {
 		times := make([]time.Time, 3)
@@ -160,7 +162,11 @@ func TestMaintenanceShowsOneOccurrence(t *testing.T) {
 		mw := &MaintenanceWindow{Recurring: tc.recurring, TimeZone: "Europe/Amsterdam", StartTime: times[0], EndTime: times[1]}
 		start, end := mw.Occurrence(times[2])
 		const format = "2006-01-02 15:04"
-		if got := start.UTC().Format(format) + " to " + end.UTC().Format(format); got != tc.want {
+		got := start.UTC().Format(format) + " to " + end.UTC().Format(format)
+		if usual, ok := mw.UsualDay(start, end); ok {
+			got += ", usually on day " + usual.Format("2")
+		}
+		if got != tc.want {
 			t.Errorf("%s from %s: %s, want %s", tc.recurring, tc.start, got, tc.want)
 		}
 	}

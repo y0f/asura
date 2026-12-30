@@ -132,6 +132,11 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 												case "monthly":
 													{ "Every month on day " }
 													@Timestamp(start, "monthday")
+													if usual, ok := w.UsualDay(start, end); ok {
+														{ " (" }
+														@Timestamp(usual, "monthday")
+														{ " in longer months)" }
+													}
 												default:
 													{ capitalize(w.Recurring) }
 											}
