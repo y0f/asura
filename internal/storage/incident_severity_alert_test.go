@@ -3,6 +3,7 @@ package storage
 import (
 	"fmt"
 	"testing"
+	"time"
 )
 
 func degrade(t *testing.T, s *SQLStore, mon *Monitor) *Incident {
@@ -128,6 +129,32 @@ func TestUpgradeFromV42KeepsSeverities(t *testing.T) {
 	mustFail(t, s, mon)
 	mustRecover(t, s, mon)
 	wantOutboxEvents(t, s, EventIncidentResolved)
+}
+
+func TestUpgradeFromV42KeepsOpeningSeverityAfterDowngrade(t *testing.T) {
+	for _, purge := range []bool{false, true} {
+		t.Run(fmt.Sprintf("purged=%t", purge), func(t *testing.T) {
+			var mon *Monitor
+			s := reopenAtVersion(t, 42, func(s *SQLStore) {
+				mon = newTestMonitor(t, s, "site")
+				newTestChannel(t, s, "all")
+				inc := mustFail(t, s, mon)
+				setSeverity(t, s, inc, "minor")
+				if purge {
+					finish(t, s, claim(t, s, 1)[0])
+					if _, err := s.PurgeOutbox(t.Context(), time.Now().Add(time.Hour)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			pager := newMinSeverityChannel(t, s, "critical")
+			if purge {
+				mustFail(t, s, mon) // The original critical alert must not repeat.
+			}
+			mustRecover(t, s, mon)
+			wantLane(t, s, pager, EventIncidentResolved)
+		})
+	}
 }
 
 func TestSeverityAlertRollsBackWithTransition(t *testing.T) {

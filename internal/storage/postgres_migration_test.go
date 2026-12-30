@@ -281,7 +281,9 @@ func TestPostgresUpgradeFromV300MatchesFreshSchema(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO schema_version(version) VALUES(41);
 		INSERT INTO meta(key,value) VALUES('tokens_hashed','1');
 		INSERT INTO monitors(name,type,target) VALUES('released','http','https://example.invalid');
-		INSERT INTO incidents(monitor_id,status,cause) VALUES(1,'open','down')`); err != nil {
+		INSERT INTO incidents(monitor_id,status,cause,severity) VALUES(1,'open','down','minor');
+		INSERT INTO incident_events(incident_id,type,message)
+		VALUES(1,'severity_changed','Severity changed from critical to minor by bob')`); err != nil {
 		t.Fatal(err)
 	}
 	opened, err := Open(t.Context(), Options{Driver: "postgres", DSN: dsn, MaxReadConns: 1})
@@ -291,6 +293,9 @@ func TestPostgresUpgradeFromV300MatchesFreshSchema(t *testing.T) {
 	upgraded := opened
 	t.Cleanup(func() { upgraded.Close() })
 	newTestChannel(t, upgraded, "webhook")
+	if _, _, err := upgraded.RecordIncidentFailure(t.Context(), 1, "critical", "down"); err != nil {
+		t.Fatal(err)
+	}
 	if _, resolved, err := upgraded.RecordIncidentRecovery(t.Context(), 1); err != nil || !resolved {
 		t.Fatalf("upgrade lost the open incident: %v %v", resolved, err)
 	}
