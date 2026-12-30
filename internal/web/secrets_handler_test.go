@@ -306,6 +306,13 @@ func TestReplacedAgentTokenIsRevealedOnce(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.AgentReplaceToken(w, r)
 	page := w.Header().Get("Location")
+	h.store = failingCollectionStore{Store: store, fail: "agents"}
+	w = httptest.NewRecorder()
+	h.Agents(w, adminRequest("GET", page, nil))
+	if strings.Contains(w.Body.String(), "ASURA_AGENT_TOKEN=") {
+		t.Fatal("the list did not fail")
+	}
+	h.store = store
 	w = httptest.NewRecorder()
 	h.Agents(w, adminRequest("GET", page, nil))
 	_, token, _ := strings.Cut(w.Body.String(), "ASURA_AGENT_TOKEN=")

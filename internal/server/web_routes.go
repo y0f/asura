@@ -43,7 +43,7 @@ func (s *Server) registerWeb(mux *http.ServeMux) {
 // sent to and is shown at.
 func rejectedEdits(h *web.Handler) []page {
 	pages := []page{{"GET /on-call/{id}/override", h.RedirectTo("/on-call"), nil}}
-	for _, list := range []string{"/tags", "/notifications", "/escalation-policies", "/maintenance", "/proxies", "/on-call", "/status-pages"} {
+	for _, list := range []string{"/tags", "/notifications", "/escalation-policies", "/maintenance", "/proxies", "/on-call", "/status-pages", "/agents"} {
 		pages = append(pages, page{"GET " + list + "/{id}", h.RedirectTo(list), nil})
 	}
 	return pages

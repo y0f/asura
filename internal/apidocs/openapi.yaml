@@ -912,6 +912,7 @@ paths:
       summary: Update an agent
       description: Replaces the name and location. The token and the monitor assignments stay as they are.
       x-permissions: [agents.update]
+      x-notes: ["Without `agents.read`, the answer holds only the `id`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/AgentInput"}}}}
       responses:
         <<: *object

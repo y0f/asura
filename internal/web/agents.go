@@ -65,8 +65,7 @@ func (h *Handler) takeAgentReveal(r *http.Request, id string) (agent *storage.Ag
 }
 
 func (h *Handler) Agents(w http.ResponseWriter, r *http.Request) {
-	agent, replaced := h.takeAgentReveal(r, r.URL.Query().Get("created"))
-	h.renderAgents(w, r, views.AgentListParams{Revealed: agent, Replaced: replaced})
+	h.renderAgents(w, r, views.AgentListParams{})
 }
 
 // renderAgents lists the agents. params may hold an agent whose new token
@@ -82,6 +81,10 @@ func (h *Handler) renderAgents(w http.ResponseWriter, r *http.Request, params vi
 		}
 	}
 
+	// Only now, so that a list that fails to load does not use up the token.
+	if params.Revealed == nil {
+		params.Revealed, params.Replaced = h.takeAgentReveal(r, r.URL.Query().Get("created"))
+	}
 	params.LayoutParams = h.newLayoutParams(w, r, "Agents", "agents")
 	params.Agents, params.ServerURL = agents, h.cfg.ResolvedExternalURL()
 	if params.Revealed != nil {

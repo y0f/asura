@@ -186,6 +186,12 @@ func (s failingCollectionStore) ListMaintenanceWindows(ctx context.Context, acce
 	}
 	return s.Store.ListMaintenanceWindows(ctx, access...)
 }
+func (s failingCollectionStore) ListAgents(ctx context.Context) ([]*storage.Agent, error) {
+	if s.fail == "agents" {
+		return nil, errors.New("injected query failure")
+	}
+	return s.Store.ListAgents(ctx)
+}
 
 func TestScopedCollectionFailuresDoNotRenderHealthyEmptyPages(t *testing.T) {
 	h, store, groups, _ := webCollectionFixture(t)
