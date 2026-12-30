@@ -22,6 +22,7 @@ Asura is a self-hosted uptime monitor for Linux: a Go server with an embedded we
 - A failed read is an error, never an empty result.
 - SQL must work on SQLite and PostgreSQL. Never edit a migration that a release contains.
 - A bug fix comes with a test that failed before it.
+- Title a pull request `type(scope): what it does`, as `CONTRIBUTING.md` explains, and leave `CHANGELOG.md` to the release.
 - Pushing a `v*` tag publishes a release. Only do it when a maintainer asks, and never move a tag.
 
 ## Skills

@@ -1,0 +1,36 @@
+name: Pull request title
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    # Dependabot writes its own titles, which can be longer.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|refactor|docs|test|build|ci|deps|chore|revert)(\([a-z0-9-]+\))?!?: [^ ].*$'
+          if ! [[ $TITLE =~ $pattern ]]; then
+            echo "::error::Use a title such as 'fix(checker): accept large WebSocket replies'. CONTRIBUTING.md lists the types."
+            exit 1
+          fi
+          if [ "${#TITLE}" -gt 72 ]; then
+            echo "::error::The title has ${#TITLE} characters. Use at most 72."
+            exit 1
+          fi
