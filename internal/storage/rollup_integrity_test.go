@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"maps"
 	"math"
+	"math/rand/v2"
 	"testing"
 	"time"
 )
@@ -172,6 +174,100 @@ func TestUptimeRollupGapsAndPartialDays(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUptimeOfRandomHistories(t *testing.T) {
+	now := time.Date(2026, 1, 6, 14, 20, 0, 0, time.UTC)
+	start := now.AddDate(0, 0, -4)
+	for _, tc := range []struct {
+		name      string
+		late      int
+		kept      time.Time
+		keptHours time.Time
+	}{
+		{"checks saved after their hour was summed", 20, start, start},
+		{"checks removed after two days", 0, now.AddDate(0, 0, -2).Truncate(time.Hour), start},
+		{"hourly sums removed before the checks", 0, start, now.AddDate(0, 0, -1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rng := rand.New(rand.NewPCG(1, 2))
+			s := testStore(t)
+			m := newTestMonitor(t, s, "random")
+			checks := make(map[time.Time]string)
+			add := func(at time.Time) {
+				if checks[at] == "" {
+					checks[at] = []string{"up", "up", "down", "degraded"}[rng.IntN(4)]
+					insertRollupCheck(t, s, m.ID, at, checks[at], 100)
+				}
+			}
+			for at := start; at.Before(now); at = at.Add(time.Duration(1+rng.IntN(1800)) * time.Second) {
+				add(at)
+				if rng.IntN(40) == 0 {
+					at = at.Add(time.Duration(rng.IntN(10)) * time.Hour)
+				}
+			}
+			if _, err := s.purgeCheckHistory(t.Context(), tc.kept, now); err != nil {
+				t.Fatal(err)
+			}
+			if tc.keptHours.After(start) {
+				if _, err := s.PurgeHourlyBefore(t.Context(), tc.keptHours); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range tc.late {
+				add(now.Truncate(time.Hour).Add(-time.Duration(1+rng.IntN(lateCheckHours*3600)) * time.Second))
+			}
+			for range 200 {
+				from := start.Add(time.Duration(rng.Int64N(int64(now.Sub(start))))).Truncate(time.Second)
+				to := now
+				if rng.IntN(2) == 0 {
+					to = from.Add(time.Duration(rng.Int64N(int64(now.Sub(from))))).Truncate(time.Second)
+				}
+				want := make(map[string]DailyUptime)
+				for at, status := range checks {
+					hour := at.Truncate(time.Hour)
+					wholeHour := !hour.Before(from) && !hour.Add(time.Hour).After(to)
+					if at.Before(from) || !at.Before(to) || at.Before(tc.kept) && !wholeHour {
+						continue
+					}
+					day := want[at.Format("2006-01-02")]
+					day.TotalChecks++
+					switch status {
+					case "up":
+						day.UpChecks++
+					case "down":
+						day.DownChecks++
+					}
+					want[at.Format("2006-01-02")] = day
+				}
+				days, err := s.GetDailyUptime(t.Context(), m.ID, from, to)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := make(map[string]DailyUptime)
+				for _, d := range days {
+					got[d.Date] = DailyUptime{TotalChecks: d.TotalChecks, UpChecks: d.UpChecks, DownChecks: d.DownChecks}
+				}
+				if len(days) != len(want) || !maps.Equal(got, want) {
+					t.Fatalf("%s to %s: %v, want %v", from, to, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestUptimeAfterAClockThatWasAhead(t *testing.T) {
+	s := testStore(t)
+	m := newTestMonitor(t, s, "clock ahead")
+	now := time.Now().UTC()
+	if err := s.RollupPending(t.Context(), now.Add(5*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	insertRollupCheck(t, s, m.ID, now.Add(-time.Hour), "up", 100)
+	pct, err := uptimePercent(t.Context(), s, m.ID, now.Add(-3*time.Hour), now)
+	if err != nil || pct != 100 {
+		t.Errorf("uptime = %g, %v, want the check saved since", pct, err)
 	}
 }
 
