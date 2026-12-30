@@ -111,3 +111,22 @@ func TestAgentResultNotStaleFromOtherSources(t *testing.T) {
 		t.Errorf("status = %q, want down", st.Status)
 	}
 }
+
+// A check that fails by timing out reports later than its interval. Until then
+// its location is not silent, so its failures still add up.
+func TestSlowFailuresReachTheThresholdBesideAnAgent(t *testing.T) {
+	p := &Pipeline{}
+	mon := &storage.Monitor{ID: 1, Interval: 30, Timeout: 300}
+	st := &storage.MonitorStatus{MonitorID: 1, Status: "up"}
+	start := time.Now()
+	for second := 30; second <= 900; second += 30 {
+		now := start.Add(time.Duration(second) * time.Second)
+		if second%mon.Timeout == 0 {
+			p.commitSourceResult(mon, p.prepareSourceResult(mon, st, localSource, "down", "timeout", now, now))
+		}
+		applyAgent(p, mon, st, "agent:1", "up", now, now)
+	}
+	if st.Status != "down" || st.ConsecFails != 3 {
+		t.Errorf("after 3 timeouts: %s with %d failures, want down with 3", st.Status, st.ConsecFails)
+	}
+}
