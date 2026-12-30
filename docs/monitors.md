@@ -387,7 +387,7 @@ Checks continue during maintenance. Asura waits until the window ends to announc
 | Mode | Active |
 | --- | --- |
 | One time | From start to end |
-| Daily, weekly, monthly | At the same time, for as long as the first one. Days and times are in UTC. A month without the day of the first one uses its last day |
+| Daily, weekly, monthly | From the first one on, at the same time and for as long. Days and times are in UTC. A month without the day of the first one uses its last day |
 | Cron expression | From each time the expression matches, for as long as start to end. Times are in the server's time zone |
 | Manual | While you have it switched on |
 

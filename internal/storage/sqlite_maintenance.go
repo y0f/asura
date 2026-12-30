@@ -172,12 +172,13 @@ func inRecurringWindow(mw *MaintenanceWindow, at time.Time, onDay func(time.Time
 		return false
 	}
 	at = at.UTC()
-	h, m, sec := mw.StartTime.UTC().Clock()
+	first := mw.StartTime.UTC().Truncate(time.Second)
+	h, m, sec := first.Clock()
 	occ := time.Date(at.Year(), at.Month(), at.Day(), h, m, sec, 0, time.UTC)
 	maxBack := int(dur/(24*time.Hour)) + 1
 	for d := 0; d <= maxBack; d++ {
 		o := occ.AddDate(0, 0, -d)
-		if o.After(at) || !onDay(o) {
+		if o.After(at) || o.Before(first) || !onDay(o) {
 			continue
 		}
 		if at.Before(o.Add(dur)) {

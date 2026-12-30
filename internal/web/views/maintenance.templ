@@ -58,6 +58,8 @@ func maintenanceState(w *storage.MaintenanceWindow) (label, tone string) {
 		return "Active", "warn"
 	case w.Recurring == "manual":
 		return "Inactive", "muted"
+	case w.Recurring != "" && w.Recurring != "cron" && now.Before(w.StartTime):
+		return "Scheduled", "neutral"
 	case w.Recurring != "":
 		return "Recurring", "neutral"
 	case now.Before(w.StartTime):
