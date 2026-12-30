@@ -130,7 +130,7 @@ func (h *Handler) MaintenanceUpdate(w http.ResponseWriter, r *http.Request) {
 		h.rejectMaintenance(w, r, id, window, err)
 		return
 	}
-	update := app.MaintenanceUpdate{Window: *window, ShowOnStatusPages: &window.ShowOnStatusPages}
+	update := app.MaintenanceUpdate{Window: *window, ShowOnStatusPages: &window.ShowOnStatusPages, TimeZone: &window.TimeZone}
 	if r.Form.Has("active") {
 		update.Active = &window.Active
 	}
@@ -206,6 +206,7 @@ func (h *Handler) parseMaintenanceForm(r *http.Request) (*storage.MaintenanceWin
 		Name:              r.FormValue("name"),
 		Recurring:         r.FormValue("recurring"),
 		CronExpr:          strings.TrimSpace(r.FormValue("cron_expr")),
+		TimeZone:          strings.TrimSpace(r.FormValue("time_zone")),
 		Active:            formOn(r, "active"),
 		ShowOnStatusPages: formOn(r, "show_on_status_pages"),
 	}

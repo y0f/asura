@@ -73,10 +73,89 @@ func TestRecurringMaintenanceWaitsForItsFirstWindow(t *testing.T) {
 	}
 }
 
+func TestRecurringMaintenanceFollowsItsTimeZone(t *testing.T) {
+	s := testStore(t)
+	mon := newTestMonitor(t, s, "job")
+	start := time.Date(2026, 1, 11, 23, 30, 0, 0, time.UTC) // Monday 00:30 in Amsterdam
+	for _, tc := range []struct{ recurring, zone, winter, summer string }{
+		{"daily", "", "2026-01-19T23:45:00Z", "2026-07-19T23:45:00Z"},
+		{"daily", "Europe/Amsterdam", "2026-01-19T23:45:00Z", "2026-07-19T22:45:00Z"},
+		{"weekly", "Europe/Amsterdam", "2026-01-18T23:45:00Z", "2026-07-19T22:45:00Z"},
+		{"monthly", "Europe/Amsterdam", "2026-02-11T23:45:00Z", "2026-07-11T22:45:00Z"},
+		{"cron", "Europe/Amsterdam", "2026-01-18T23:45:00Z", "2026-07-19T22:45:00Z"},
+	} {
+		mw := &MaintenanceWindow{Name: "job", Recurring: tc.recurring, CronExpr: "30 0 * * 1", TimeZone: tc.zone, StartTime: start, EndTime: start.Add(30 * time.Minute)}
+		if err := s.CreateMaintenanceWindow(t.Context(), mw); err != nil {
+			t.Fatal(err)
+		}
+		for _, inside := range []string{tc.winter, tc.summer} {
+			at, err := time.Parse(time.RFC3339, inside)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for after, want := range map[time.Duration]bool{-time.Hour: false, 0: true, time.Hour: false} {
+				got, err := s.IsMonitorInMaintenance(t.Context(), mon.ID, at.Add(after))
+				if err != nil || got != want {
+					t.Errorf("%s in %q at %s: %v %v, want %v", tc.recurring, tc.zone, at.Add(after), got, err, want)
+				}
+			}
+		}
+		if err := s.DeleteMaintenanceWindow(t.Context(), mw.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDailyMaintenanceWhenTheClockChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name, zone, start, end string // of the first window
+		after, want            string // the next one, in UTC
+	}{
+		{"skipped", "Europe/Amsterdam", "01-10T02:00:00+01:00", "01-10T03:00:00+01:00", "03-28T12:00:00Z", "03-29 01:00 to 03-29 02:00"},
+		{"start skipped", "America/New_York", "01-10T02:30:00-05:00", "01-10T04:00:00-05:00", "03-07T12:00:00Z", "03-08 07:30 to 03-08 09:00"},
+		{"end skipped", "Europe/Amsterdam", "01-10T01:00:00+01:00", "01-10T02:30:00+01:00", "03-28T12:00:00Z", "03-29 00:00 to 03-29 01:30"},
+		{"across the skipped hour", "Europe/Amsterdam", "01-10T22:00:00+01:00", "01-11T06:00:00+01:00", "03-28T12:00:00Z", "03-28 21:00 to 03-29 05:00"},
+		{"repeated", "Europe/Amsterdam", "01-10T02:00:00+01:00", "01-10T03:00:00+01:00", "10-24T12:00:00Z", "10-25 00:00 to 10-25 02:00"},
+		{"start repeated", "America/New_York", "01-10T01:30:00-05:00", "01-10T04:00:00-05:00", "10-31T12:00:00Z", "11-01 05:30 to 11-01 09:00"},
+		{"across the repeated hour", "Europe/Amsterdam", "01-10T22:00:00+01:00", "01-11T06:00:00+01:00", "10-24T12:00:00Z", "10-24 20:00 to 10-25 05:00"},
+		{"the night after", "Europe/Amsterdam", "01-10T02:00:00+01:00", "01-10T03:00:00+01:00", "10-25T12:00:00Z", "10-26 01:00 to 10-26 02:00"},
+		{"first one across the repeated hour", "Europe/Amsterdam", "10-24T22:00:00+02:00", "10-25T06:00:00+01:00", "10-25T12:00:00Z", "10-25 21:00 to 10-26 05:00"},
+		{"first one within the repeated hour", "Europe/Amsterdam", "10-25T02:45:00+02:00", "10-25T02:15:00+01:00", "10-25T12:00:00Z", "10-26 01:45 to 10-26 02:15"},
+	} {
+		parse := func(value string) time.Time {
+			t.Helper()
+			parsed, err := time.Parse(time.RFC3339, "2026-"+value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return parsed
+		}
+		mw := &MaintenanceWindow{Recurring: "daily", TimeZone: tc.zone, StartTime: parse(tc.start), EndTime: parse(tc.end)}
+		start, end, _ := mw.period(parse(tc.after), 24*time.Hour)
+		const format = "01-02 15:04"
+		if got := start.UTC().Format(format) + " to " + end.UTC().Format(format); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCronMaintenanceWithoutTimeZoneFollowsTheServer(t *testing.T) {
+	local := time.Local
+	time.Local = time.FixedZone("server", 5*60*60)
+	t.Cleanup(func() { time.Local = local })
+	fires := time.Date(2026, 1, 1, 2, 0, 0, 0, time.Local)
+	mw := &MaintenanceWindow{Recurring: "cron", CronExpr: "0 2 * * *", StartTime: fires, EndTime: fires.Add(time.Hour)}
+	for _, at := range []time.Time{fires, fires.UTC()} {
+		if !isInWindow(mw, at) || isInWindow(mw, at.Add(5*time.Hour)) {
+			t.Errorf("at %s: not in the server's time zone", at)
+		}
+	}
+}
+
 func TestCronMaintenanceLastsExactlyAsLongAsItsWindow(t *testing.T) {
 	start := time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
 	for _, length := range []time.Duration{time.Second, 30 * time.Second, time.Minute, 90 * time.Second, time.Hour} {
-		mw := &MaintenanceWindow{Recurring: "cron", CronExpr: "0 2 * * *", StartTime: start, EndTime: start.Add(length)}
+		mw := &MaintenanceWindow{Recurring: "cron", CronExpr: "0 2 * * *", TimeZone: "UTC", StartTime: start, EndTime: start.Add(length)}
 		fires := time.Date(2026, 11, 3, 2, 0, 0, 0, time.UTC)
 		for _, tc := range []struct {
 			after time.Duration

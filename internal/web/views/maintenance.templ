@@ -41,7 +41,7 @@ func maintenanceRecord(w *storage.MaintenanceWindow, allMonitors bool) string {
 		return t.UTC().Format("2006-01-02T15:04:05")
 	}
 	return ToJSON(map[string]any{
-		"id": w.ID, "name": w.Name, "recurring": w.Recurring, "cron_expr": w.CronExpr,
+		"id": w.ID, "name": w.Name, "recurring": w.Recurring, "cron_expr": w.CronExpr, "time_zone": w.TimeZone,
 		"start_time": input(w.StartTime), "end_time": input(w.EndTime), "monitor_ids": w.MonitorIDs,
 		"all_monitors": allMonitors, "show_on_status_pages": w.ShowOnStatusPages,
 	})
@@ -84,17 +84,27 @@ func toneTextClass(tone string) string {
 	return "text-" + tone
 }
 
-// sameClockToday moves a recurring window's UTC time of day to today, so that
-// it localizes with today's UTC offset.
-func sameClockToday(t time.Time) time.Time {
-	t, now := t.UTC(), time.Now().UTC()
-	return time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC)
+// inItsZone returns t in the time zone by which daily, weekly and monthly
+// maintenance repeats.
+func inItsZone(w *storage.MaintenanceWindow, t time.Time) time.Time {
+	zone, err := time.LoadLocation(w.TimeZone)
+	if err != nil {
+		return t.UTC()
+	}
+	return t.In(zone)
 }
 
-// sameClockOn is sameClockToday on the coming weekday.
-func sameClockOn(t time.Time, weekday time.Weekday) time.Time {
+// sameClockToday moves t's time of day to today, so that it localizes with
+// today's UTC offset.
+func sameClockToday(t time.Time) time.Time {
+	now := time.Now().In(t.Location())
+	return time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, t.Location())
+}
+
+// sameClockOnItsWeekday is sameClockToday on the coming weekday of t.
+func sameClockOnItsWeekday(t time.Time) time.Time {
 	today := sameClockToday(t)
-	return today.AddDate(0, 0, int(weekday-today.Weekday()+7)%7)
+	return today.AddDate(0, 0, int(t.Weekday()-today.Weekday()+7)%7)
 }
 
 templ MaintenanceListPage(p MaintenanceListParams) {
@@ -127,17 +137,20 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 							for _, w := range p.Windows {
 								<tr>
 									<td class="row-title">{ w.Name }</td>
-									<td class="whitespace-nowrap">
+									<td class={ templ.KV("whitespace-nowrap", w.Recurring != "cron") }>
 										if w.Recurring == "manual" {
 											Started and stopped by hand
 										} else if w.Recurring == "cron" {
 											<code class="badge font-mono">{ w.CronExpr }</code>
 											<span class="text-muted">{ fmt.Sprintf("%.0f min window", w.EndTime.Sub(w.StartTime).Minutes()) }</span>
+											if w.TimeZone != "" {
+												<span class="text-muted">{ "in " + w.TimeZone }</span>
+											}
 										} else if w.Recurring != "" {
 											switch w.Recurring {
 												case "weekly":
 													{ "Every " }
-													@Timestamp(sameClockOn(w.StartTime, w.StartTime.UTC().Weekday()), "weekday")
+													@Timestamp(sameClockOnItsWeekday(inItsZone(w, w.StartTime)), "weekday")
 												case "monthly":
 													{ "Every month on day " }
 													@Timestamp(w.StartTime, "monthday")
@@ -145,9 +158,9 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 													{ capitalize(w.Recurring) }
 											}
 											<span class="text-muted">
-												@Timestamp(sameClockToday(w.StartTime), "time")
+												@Timestamp(sameClockToday(inItsZone(w, w.StartTime)), "time")
 												{ " – " }
-												@Timestamp(sameClockToday(w.EndTime), "time")
+												@Timestamp(sameClockToday(inItsZone(w, w.EndTime)), "time")
 												if beforeFirstWindow(w) {
 													{ ", from " }
 													@Timestamp(w.StartTime, "date")
@@ -205,12 +218,18 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 							<option value="monthly">Monthly</option>
 						}
 						@fieldsWhen("form.recurring === 'cron'") {
-							@InputField("text", Field{ID: "cron_expr", Label: "Cron expression", Hint: "minute hour day-of-month month day-of-week, in the server's time zone", Attrs: templ.Attributes{"x-model": "form.cron_expr", "required": true, "placeholder": "0 2 * * *"}})
+							@InputField("text", Field{ID: "cron_expr", Label: "Cron expression", Hint: "minute hour day-of-month month day-of-week", Attrs: templ.Attributes{"x-model": "form.cron_expr", "required": true, "placeholder": "0 2 * * *"}})
 						}
 						@fieldsWhen("form.recurring !== 'manual'") {
 							@DateTimeField(Field{ID: "start_time", Label: "Start", Width: "half", Attrs: templ.Attributes{"x-model": "form.start_time", "required": true}})
 							@DateTimeField(Field{ID: "end_time", Label: "End", Width: "half", Attrs: templ.Attributes{"x-model": "form.end_time", "required": true}})
-							<p x-show="['daily', 'weekly', 'monthly'].includes(form.recurring)" class="form-hint">Repeats at the same time in UTC, so daylight saving time moves it by an hour.</p>
+						}
+						@fieldsWhen("form.recurring && form.recurring !== 'manual'") {
+							@InputField("text", Field{ID: "time_zone", Label: "Repeats in time zone", Hint: "Keeps the time there when the clocks change. Empty is UTC, or the server's time zone for a cron expression.", Optional: true, Attrs: templ.Attributes{"x-model": "form.time_zone", "list": "time-zones", "autocomplete": "off", "spellcheck": "false"}}) {
+								<datalist id="time-zones">
+									<template x-for="zone in timeZones" :key="zone"><option :value="zone"></option></template>
+								</datalist>
+							}
 						}
 						<template x-if="form.recurring === 'manual'">
 							<div>

@@ -21,6 +21,7 @@ type MaintenanceUpdate struct {
 	Window            storage.MaintenanceWindow
 	Active            *bool
 	ShowOnStatusPages *bool
+	TimeZone          *string
 	MonitorIDs        *[]int64
 }
 
@@ -44,6 +45,9 @@ func (s *Maintenance) Update(ctx context.Context, actor Actor, id int64, in Main
 	if in.MonitorIDs != nil {
 		window.MonitorIDs = append([]int64{}, *in.MonitorIDs...)
 	}
+	if in.TimeZone != nil {
+		window.TimeZone = *in.TimeZone
+	}
 	if err := validate.ValidateMaintenanceWindow(&window); err != nil {
 		return nil, inputError(err)
 	}
@@ -56,6 +60,9 @@ func (s *Maintenance) Update(ctx context.Context, actor Actor, id int64, in Main
 		next.ShowOnStatusPages = current.ShowOnStatusPages
 		if in.ShowOnStatusPages != nil {
 			next.ShowOnStatusPages = *in.ShowOnStatusPages
+		}
+		if in.TimeZone == nil {
+			next.TimeZone = current.TimeZone
 		}
 		if in.MonitorIDs == nil {
 			next.MonitorIDs = current.MonitorIDs

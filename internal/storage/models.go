@@ -163,6 +163,7 @@ type MaintenanceWindow struct {
 	EndTime           time.Time `json:"end_time"`
 	Recurring         string    `json:"recurring,omitempty"` // "", "manual", "cron", "daily", "weekly", "monthly"
 	CronExpr          string    `json:"cron_expr,omitempty"`
+	TimeZone          string    `json:"time_zone"` // empty = UTC, or the server's zone for "cron"
 	Active            bool      `json:"active"`
 	ShowOnStatusPages bool      `json:"show_on_status_pages"`
 	CreatedAt         time.Time `json:"created_at"`

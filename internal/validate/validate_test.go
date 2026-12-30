@@ -210,6 +210,9 @@ func TestValidateMaintenanceWindow(t *testing.T) {
 		{"zero end", &storage.MaintenanceWindow{Name: "MW", StartTime: now}, "end_time is required"},
 		{"end before start", &storage.MaintenanceWindow{Name: "MW", StartTime: later, EndTime: now}, "end_time must be after"},
 		{"invalid recurring", &storage.MaintenanceWindow{Name: "MW", StartTime: now, EndTime: later, Recurring: "yearly"}, "recurring must be one of"},
+		{"time zone", &storage.MaintenanceWindow{Name: "MW", StartTime: now, EndTime: later, Recurring: "daily", TimeZone: "Europe/Amsterdam"}, ""},
+		{"unknown time zone", &storage.MaintenanceWindow{Name: "MW", StartTime: now, EndTime: later, Recurring: "daily", TimeZone: "Europe/Atlantis"}, "time_zone must be"},
+		{"time zone of the server", &storage.MaintenanceWindow{Name: "MW", StartTime: now, EndTime: later, Recurring: "daily", TimeZone: "Local"}, "time_zone must be"},
 	}
 
 	for _, tt := range tests {
