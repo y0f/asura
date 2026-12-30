@@ -101,6 +101,7 @@ func permissionRoutes() []permissionRoute {
 	}
 	add(false, "GET", "/metrics", "metrics.read")
 	add(false, "DELETE", "/api/v1/status-pages/999/subscribers/999", "subscribers.delete")
+	add(true, "POST", "/status-pages/999/subscribers/999/delete", "subscribers.delete")
 	add(false, "POST", "/api/v1/db/vacuum", "database.maintain")
 	add(true, "POST", "/settings/vacuum", "database.maintain")
 	return routes

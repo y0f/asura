@@ -42,6 +42,7 @@ func (h *Handler) StatusPageForm(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) renderStatusPageForm(w http.ResponseWriter, r *http.Request, id int64, draft *app.StatusPageInput, rejected views.Rejection) {
 	var page *storage.StatusPage
 	var members []storage.StatusPageMonitor
+	var subscribers []*storage.StatusPageSubscriber
 	if id > 0 {
 		var err error
 		if page, err = h.store.GetStatusPage(r.Context(), id); err != nil {
@@ -51,6 +52,12 @@ func (h *Handler) renderStatusPageForm(w http.ResponseWriter, r *http.Request, i
 		if members, err = h.store.ListStatusPageMonitors(r.Context(), id); err != nil {
 			h.failRead(w, r, err, "failed to load status page monitors")
 			return
+		}
+		if actor(r).Key.HasPermission("subscribers.read") {
+			if subscribers, err = h.store.ListConfirmedSubscribers(r.Context(), id); err != nil {
+				h.failRead(w, r, err, "failed to load subscribers")
+				return
+			}
 		}
 	}
 	monitors, err := h.listMonitorChoices(r, "monitors.read")
@@ -63,6 +70,7 @@ func (h *Handler) renderStatusPageForm(w http.ResponseWriter, r *http.Request, i
 		monitors, members = nil, nil
 	}
 	hasAnalytics := page != nil && page.AnalyticsScript != ""
+	takesSubscribers := h.cfg.Subscriptions.Enabled && page != nil && page.ShowIncidents
 	if draft != nil {
 		page = draftStatusPage(page, draft)
 		if canManage && draft.Monitors != nil {
@@ -89,6 +97,8 @@ func (h *Handler) renderStatusPageForm(w http.ResponseWriter, r *http.Request, i
 		CanManageMonitors: canManage,
 		Rejection:         rejected,
 		HasAnalytics:      hasAnalytics,
+		Subscribers:       subscribers,
+		TakesSubscribers:  takesSubscribers,
 	}))
 }
 

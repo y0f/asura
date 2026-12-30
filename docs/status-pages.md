@@ -66,6 +66,8 @@ Visitors can get an email or webhook when an incident opens or is resolved, once
 
 Email subscribers must confirm within 24 hours, through a link in their mail. Every later email has a link to unsubscribe, which keeps working when you turn subscriptions off. Webhook URLs must use HTTPS. When a server does not answer within 10 seconds three times in a row, Asura tries it once a minute until it does. A page accepts 10,000 subscribers.
 
+To see who is subscribed, or to remove somebody, edit the page and go to **Subscribers**. The list needs the permission `subscribers.read`, and removing also `subscribers.delete`. A webhook has a number there, because its URL can hold a token.
+
 A webhook receives JSON with `event`, `status_page`, `monitor`, `incident`, `timestamp` and `delivery_id`. It can [arrive twice](notifications.html#webhook-repeats).
 
 For a page at `/status`, there is also an RSS feed at `/status/rss`.
