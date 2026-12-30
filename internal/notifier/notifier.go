@@ -126,10 +126,17 @@ func (d *Dispatcher) deliver(ctx context.Context, del *storage.OutboxDelivery) e
 	if err != nil {
 		return err
 	}
-	// A reminder uses the current incident, which may have been downgraded
-	// while the delivery was waiting.
-	if del.EventType == storage.EventIncidentReminder && !storage.SeverityAtLeast(payload.Incident.Severity, ch.MinSeverity) {
-		return errSkip
+	// Actionable alerts use the current incident, which may have been
+	// downgraded while the delivery was waiting.
+	switch del.EventType {
+	case storage.EventIncidentReminder:
+		if !storage.SeverityAtLeast(payload.Incident.Severity, ch.MinSeverity) {
+			return errSkip
+		}
+	case storage.EventIncidentEscalated:
+		if !storage.SeverityAtLeast(payload.Incident.Severity, del.Payload.EscalationMinSeverity) {
+			return errSkip
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout(ch.Type))
 	defer cancel()

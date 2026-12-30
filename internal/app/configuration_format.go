@@ -105,6 +105,7 @@ type ConfigurationEscalation struct {
 type ConfigurationEscalationStep struct {
 	StepOrder              int     `json:"step_order"`
 	DelayMinutes           int     `json:"delay_minutes"`
+	MinSeverity            string  `json:"min_severity,omitempty"`
 	NotificationChannelIDs []int64 `json:"notification_channel_ids"`
 }
 
@@ -192,7 +193,7 @@ func configurationFile(c *storage.ConfigurationSnapshot, hideSecrets bool) *Conf
 	for _, p := range c.EscalationPolicies {
 		out := ConfigurationEscalation{ID: p.ID, Name: p.Name, Description: p.Description, Enabled: p.Enabled, Repeat: p.Repeat}
 		for _, step := range p.Steps {
-			out.Steps = append(out.Steps, ConfigurationEscalationStep{StepOrder: step.StepOrder, DelayMinutes: step.DelayMinutes, NotificationChannelIDs: step.NotificationChannelIDs})
+			out.Steps = append(out.Steps, ConfigurationEscalationStep{StepOrder: step.StepOrder, DelayMinutes: step.DelayMinutes, MinSeverity: step.MinSeverity, NotificationChannelIDs: step.NotificationChannelIDs})
 		}
 		f.EscalationPolicies = append(f.EscalationPolicies, out)
 	}
@@ -243,7 +244,7 @@ func (f *ConfigurationFile) snapshot() *storage.ConfigurationSnapshot {
 	for _, p := range f.EscalationPolicies {
 		out := &storage.EscalationPolicy{ID: p.ID, Name: p.Name, Description: p.Description, Enabled: p.Enabled, Repeat: p.Repeat}
 		for _, step := range p.Steps {
-			out.Steps = append(out.Steps, &storage.EscalationPolicyStep{StepOrder: step.StepOrder, DelayMinutes: step.DelayMinutes, NotificationChannelIDs: step.NotificationChannelIDs})
+			out.Steps = append(out.Steps, &storage.EscalationPolicyStep{StepOrder: step.StepOrder, DelayMinutes: step.DelayMinutes, MinSeverity: step.MinSeverity, NotificationChannelIDs: step.NotificationChannelIDs})
 		}
 		c.EscalationPolicies = append(c.EscalationPolicies, out)
 	}

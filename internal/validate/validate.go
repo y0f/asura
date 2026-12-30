@@ -86,6 +86,9 @@ func ValidateEscalationPolicy(ep *storage.EscalationPolicy) error {
 		if step.DelayMinutes < 0 || int64(step.DelayMinutes) > int64(math.MaxInt64)/int64(time.Minute) {
 			return fmt.Errorf("step %d: delay_minutes must be nonnegative and fit a duration", i+1)
 		}
+		if step.MinSeverity != "" && !incident.ValidSeverity(step.MinSeverity) {
+			return fmt.Errorf("step %d: min_severity must be one of: critical, major, minor, warning", i+1)
+		}
 		if len(step.NotificationChannelIDs) == 0 {
 			return fmt.Errorf("step %d: at least one notification channel is required", i+1)
 		}

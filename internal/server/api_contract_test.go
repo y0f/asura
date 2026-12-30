@@ -210,9 +210,16 @@ func TestResponsesMatchSpecification(t *testing.T) {
 	}
 	key("testNotificationChannel", "notifications/1/test", "", 200)
 	policy := `{"name":"Production","enabled":true,"steps":[{"delay_minutes":0,"notification_channel_ids":[1]}]}`
-	key("createEscalationPolicy", "escalation-policies", policy, 201)
-	key("updateEscalationPolicy", "escalation-policies/1", policy, 200)
-	key("getEscalationPolicy", "escalation-policies/1", "", 200)
+	if body := key("createEscalationPolicy", "escalation-policies", policy, 201); !strings.Contains(body, `"min_severity":"warning"`) {
+		t.Errorf("missing default step severity: %s", body)
+	}
+	steps := `{"steps":[{"min_severity":"major","notification_channel_ids":[1]}]}`
+	key("updateEscalationPolicy", "escalation-policies/1", steps, 200)
+	key("updateEscalationPolicy", "escalation-policies/1", strings.Replace(steps, "major", "high", 1), 400)
+	key("updateEscalationPolicy", "escalation-policies/1", `{"enabled":true}`, 200)
+	if body := key("getEscalationPolicy", "escalation-policies/1", "", 200); !strings.Contains(body, `"min_severity":"major"`) {
+		t.Errorf("update lost step severity: %s", body)
+	}
 	key("createRotation", "on-call", `{"name":"Platform","channel_ids":[1],"period":"weekly"}`, 201)
 	key("updateRotation", "on-call/1", `{"name":"Platform","channel_ids":[1],"period":"daily"}`, 200)
 	key("overrideRotation", "on-call/1/override", `{"override_channel_id":1,"override_until":"2099-01-01T00:00:00Z"}`, 200)

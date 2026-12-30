@@ -90,7 +90,7 @@ templ EscalationPolicyListPage(p EscalationPolicyListParams) {
 													{ fmt.Sprintf("After %d min", step.DelayMinutes) }
 												}
 											</span>
-											→ { p.channelNames(step.NotificationChannelIDs) }
+											→ { p.channelNames(step.NotificationChannelIDs) + severitySummary(step.MinSeverity) }
 										</span>
 									</li>
 								}
@@ -150,8 +150,15 @@ templ escalationStep(channels []*storage.NotificationChannel) {
 				<input type="number" min="0" required name="step_delay_minutes[]" x-model.number="step.delay_minutes" class="form-input num"/>
 				<span>minutes</span>
 			</span>
-			then notify
 		</label>
+		<label class="field">
+			<span class="form-label">Minimum severity</span>
+			<select class="form-select" name="step_min_severity[]" x-model="step.min_severity">
+				@minimumSeverityOptions()
+			</select>
+			<span class="form-hint">Below this level, skip the alert and continue to the next step.</span>
+		</label>
+		<span class="form-label">Notify</span>
 		<div class="cluster">
 			for _, ch := range channels {
 				<label class="chip">

@@ -1,6 +1,6 @@
 package storage
 
-const schemaVersion = 43
+const schemaVersion = 44
 
 // Database triggers also invalidate queued checks after trusted setters,
 // assignment cascades and proxy edits. Advancing a revision itself cannot
@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS escalation_policy_steps (
 	step_order               INTEGER NOT NULL,
 	delay_minutes            INTEGER NOT NULL DEFAULT 0,
 	notification_channel_ids TEXT    NOT NULL DEFAULT '[]',
+	min_severity             TEXT NOT NULL DEFAULT 'warning',
 	UNIQUE(policy_id, step_order)
 );
 
@@ -823,5 +824,9 @@ DROP INDEX idx_incidents_pending;
 CREATE INDEX idx_incidents_pending ON incidents(id)
 WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1);
 ALTER TABLE notification_channels ADD COLUMN min_severity TEXT NOT NULL DEFAULT 'warning';`,
+	},
+	{
+		version: 44,
+		sql:     `ALTER TABLE escalation_policy_steps ADD COLUMN min_severity TEXT NOT NULL DEFAULT 'warning';`,
 	},
 }

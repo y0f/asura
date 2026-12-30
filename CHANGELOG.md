@@ -4,6 +4,7 @@
 
 ### Added
 
+- Set a minimum severity for each escalation step. Steps below the threshold skip the alert and keep the policy on schedule.
 - Choose a minimum severity for each notification channel to keep warnings in incident history without paging the on-call team.
 
 ### Fixed

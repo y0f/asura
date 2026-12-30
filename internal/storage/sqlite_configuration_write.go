@@ -147,7 +147,7 @@ func (ic *configurationImport) write(s *SQLStore) error {
 			return err
 		}
 		for _, step := range p.Steps {
-			if _, err := ic.tx.ExecContext(ic.ctx, "INSERT INTO escalation_policy_steps (policy_id,step_order,delay_minutes,notification_channel_ids) VALUES (?,?,?,?)", ic.catalogs["escalation_policies"].ids[p.ID], step.StepOrder, step.DelayMinutes, configurationJSON(ic.mapIDs("notification_channels", step.NotificationChannelIDs))); err != nil {
+			if _, err := ic.tx.ExecContext(ic.ctx, "INSERT INTO escalation_policy_steps (policy_id,step_order,delay_minutes,min_severity,notification_channel_ids) VALUES (?,?,?,?,?)", ic.catalogs["escalation_policies"].ids[p.ID], step.StepOrder, step.DelayMinutes, cmp.Or(step.MinSeverity, defaultMinSeverity), configurationJSON(ic.mapIDs("notification_channels", step.NotificationChannelIDs))); err != nil {
 				return fmt.Errorf("import escalation step: %w", err)
 			}
 		}

@@ -1186,3 +1186,27 @@ func TestSubscribersDoNotHearOfHiddenIncidents(t *testing.T) {
 	mustFail(t, s, mon)
 	wantOutboxEvents(t, s)
 }
+
+func TestEscalationUsesCurrentIncidentSeverity(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	mon := newTestMonitor(t, s, "site")
+	ch := newMinSeverityChannel(t, s, "critical")
+	inc := degrade(t, s, mon)
+	policy := saveEscalationPolicy(t, s, escalationCandidate(ch.ID))
+	startEscalation(t, s, inc.ID, policy.ID, time.Now())
+	state, err := escalationState(ctx, s, inc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The runner saw a warning. A manual raise committed before it could advance.
+	setSeverity(t, s, inc, "major")
+	step := EscalationStepAlert{Number: 1, Total: 1, ChannelIDs: []int64{ch.ID}, MinSeverity: "major"}
+	if sent, err := s.AdvanceEscalation(ctx, state, nil, step); err != nil || !sent {
+		t.Fatalf("step did not fire at major: %v %v", sent, err)
+	}
+	wantLane(t, s, ch, EventIncidentEscalated)
+	if got := claim(t, s, 1); len(got) != 1 || got[0].Payload.EscalationMinSeverity != "major" {
+		t.Fatal("delivery did not retain the step threshold")
+	}
+}

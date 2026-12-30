@@ -32,7 +32,7 @@ func TestConfigurationFormatPreservesPortableFieldsAndOmitsRuntime(t *testing.T)
 		Tags:               []*storage.Tag{{ID: 9, Name: "owner", Color: "#808080"}},
 		Proxies:            []*storage.Proxy{{ID: proxy, Name: "egress", Protocol: "http", Host: "proxy.test", Port: 8080, AuthUser: "user", AuthPass: "proxy-secret", Enabled: true}},
 		Channels:           []*storage.NotificationChannel{{ID: 5, Name: "ops", Type: "webhook", Enabled: true, Settings: json.RawMessage(`{"url":"https://notify.test/secret"}`), Events: []string{"incident.created"}, MinSeverity: "major"}},
-		EscalationPolicies: []*storage.EscalationPolicy{{ID: policy, Name: "urgent", Enabled: true, Repeat: true, Steps: []*storage.EscalationPolicyStep{{StepOrder: 0, DelayMinutes: 5, NotificationChannelIDs: []int64{5}}}}},
+		EscalationPolicies: []*storage.EscalationPolicy{{ID: policy, Name: "urgent", Enabled: true, Repeat: true, Steps: []*storage.EscalationPolicyStep{{StepOrder: 0, DelayMinutes: 5, MinSeverity: "minor", NotificationChannelIDs: []int64{5}}}}},
 		Rotations:          []*storage.OnCallRotation{{ID: 7, Name: "duty", ChannelIDs: []int64{5}, Period: "daily", PeriodStartedAt: anchor}},
 		Maintenance:        []*storage.MaintenanceWindow{{ID: 10, Name: "maintenance", MonitorIDs: []int64{1}, StartTime: anchor, EndTime: end, Recurring: "cron", CronExpr: "0 2 * * *", Active: true}},
 		StatusPages:        []*storage.StatusPage{{ID: 11, Slug: "public", Title: "Health", LogoURL: "https://example.test/logo.svg", FaviconURL: "https://example.test/favicon.ico", CustomHeaderHTML: "<p>Header</p>", PasswordHash: strings.Repeat("a", 64), PasswordEnabled: true, AnalyticsScript: "<script src=\"https://analytics.test/script.js\"></script>\n"}},
