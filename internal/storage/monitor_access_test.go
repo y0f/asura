@@ -225,3 +225,15 @@ func TestMonitorNameSearchDoesNotProbeHiddenTargetSecrets(t *testing.T) {
 		t.Fatalf("name search lost current group scope: %+v %v", result, err)
 	}
 }
+
+func TestSearchTakesABackslashLiterally(t *testing.T) {
+	s := testStore(t)
+	createTestMonitor(t, s, t.Context(), `DC1\web`)
+	createTestMonitor(t, s, t.Context(), "DC1web")
+	for search, want := range map[string]int64{`DC1\w`: 1, `dc1\`: 1, `\`: 1, "web": 2} {
+		page, err := s.ListMonitors(t.Context(), MonitorListFilter{Search: search}, Pagination{Page: 1, PerPage: 10})
+		if err != nil || page.Total != want {
+			t.Errorf("search %q: %+v %v, want %d", search, page, err, want)
+		}
+	}
+}
