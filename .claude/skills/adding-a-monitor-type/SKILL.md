@@ -10,7 +10,7 @@ description: Adds or changes a monitor type (check protocol) or a notification c
 | Where | What |
 | --- | --- |
 | `internal/model` | The settings struct |
-| `internal/checker` | The checker, registered in `DefaultRegistry` |
+| `internal/checker` | The checker, registered in `DefaultRegistry`. A type whose target is a host also goes in `withASCIIHost` |
 | `internal/validate/validate.go` | `ValidMonitorTypes`, the error that lists them, and the rules for the target |
 | `internal/validate/settings.go` | A `case` with the settings struct. Without it every setting is refused |
 | `internal/redact/settings.go` | `MonitorSecretKeys`, if a setting is a credential |

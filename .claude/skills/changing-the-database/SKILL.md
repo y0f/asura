@@ -22,6 +22,8 @@ A new version needs all of these:
 | `postgres.go` | Embed it, append to `postgresMigrations`, raise `postgresBaselineVersion` |
 | `postgres_schema.sql` | The same change for new PostgreSQL databases |
 
+If the column holds configuration, export and import must carry it too, or a move to another server loses it: both directions in `internal/app/configuration_format.go`, and the `INSERT` in `sqlite_configuration_write.go`, or in `sqlite_monitors.go` for a monitor. Cover it in `configuration_format_test.go` and `configuration_test.go`.
+
 Tests upgrade old databases from `testdata` and compare them with a new one. Without `ASURA_TEST_POSTGRES_DSN` the PostgreSQL half is skipped, so a pass says nothing about it.
 
 ## Queries

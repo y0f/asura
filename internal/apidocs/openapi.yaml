@@ -127,6 +127,7 @@ paths:
       x-notes:
         - "Assigning a channel, proxy, tag, agent or escalation policy also needs `monitors.assign` and read access to that object. A group needs read access to it and `monitors.create` in it."
         - "`command` and `docker` monitors run on the server host, so only a super administrator can create them."
+        - "Without `monitors.read` on the monitor, the answer holds only the `id`. For a `heartbeat` monitor that is the `id` in `monitor`, next to the ping token in `heartbeat`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MonitorCreate"}, examples: {
         HTTP: {value: {name: Checkout API, type: http, target: "https://shop.example.com/health", interval: 60, timeout: 10, settings: {method: GET, expected_status: 200}}},
         Heartbeat: {value: {name: Nightly backup, type: heartbeat, interval: 86400, settings: {grace: 900}}}}}}}
@@ -157,6 +158,7 @@ paths:
         - "Leaving out `target`, `settings` or `assertions` also keeps the current value, unless `type` changes. To remove every assertion, send `\"clear_secrets\": [\"assertions\"]`."
         - "A blank credential keeps the saved one. Name it in `clear_secrets` to remove it. See [Stored credentials](api-guide.html#stored-credentials)."
         - "For a heartbeat monitor, send the inner `monitor` object, not the wrapper `GET` returns."
+        - "Without `monitors.read` on the monitor, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MonitorUpdate"}, example: {name: Checkout API, type: http, target: "https://shop.example.com/health", interval: 30, timeout: 10, failure_threshold: 3, success_threshold: 1, sla_target: 99.9, settings: {method: GET, expected_status: 200}}}}}
       responses:
         <<: *object
@@ -200,7 +202,9 @@ paths:
       summary: Clone a monitor
       description: Copies the monitor and its assignments under the name `<name> (copy)`. The copy starts paused.
       x-permissions: [monitors.read, monitors.clone]
-      x-notes: ["Copied assignments need the same permissions as assigning them by hand."]
+      x-notes:
+        - "Copied assignments need the same permissions as assigning them by hand."
+        - "Without `monitors.read` on the copy, the answer holds only the `id`. For a `heartbeat` monitor that is the `id` in `monitor`, next to the ping token in `heartbeat`."
       responses:
         <<: *object
         "201": {description: The copy., content: {application/json: {schema: {oneOf: [{$ref: "#/components/schemas/Monitor"}, {$ref: "#/components/schemas/HeartbeatMonitor"}]}}}}
@@ -277,7 +281,7 @@ paths:
       operationId: getMonitorMetrics
       tags: [monitors]
       summary: Get uptime and latency
-      description: Uptime, check counts and response-time percentiles over a period. Uptime and check counts leave out checks during maintenance. Manual and heartbeat monitors have no samples, so their values are `null`.
+      description: Uptime, check counts and response-time percentiles over a period. Uptime and check counts leave out checks during maintenance, but the percentiles include them. Manual and heartbeat monitors have no samples, so their values are `null`.
       x-permissions: [monitors.read]
       parameters:
         - {name: from, in: query, description: Start of the period. Defaults to 24 hours ago., schema: {type: string, format: date-time}}
@@ -376,6 +380,7 @@ paths:
       summary: Acknowledge an incident
       description: Tells the team someone is on it. Reminders and escalation stop.
       x-permissions: [incidents.acknowledge]
+      x-notes: ["Without `incidents.read` on the monitor, the answer holds only the `id`."]
       responses:
         <<: *conflict
         "200": {description: The incident., content: {application/json: {schema: {$ref: "#/components/schemas/Incident"}}}}
@@ -387,6 +392,7 @@ paths:
       summary: Resolve an incident
       description: Closes the incident now. If the monitor is still failing, the next failed checks open a new one.
       x-permissions: [incidents.resolve]
+      x-notes: ["Without `incidents.read` on the monitor, the answer holds only the `id`."]
       responses:
         <<: *conflict
         "200": {description: The incident., content: {application/json: {schema: {$ref: "#/components/schemas/Incident"}}}}
@@ -398,6 +404,7 @@ paths:
       summary: Change an incident's severity
       description: Overrides the severity Asura assigned. Raising an unresolved incident above its highest announced severity sends another `incident.created` alert with the same incident ID.
       x-permissions: [incidents.severity]
+      x-notes: ["Without `incidents.read` on the monitor, the answer holds only the `id`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SeverityChange"}}}}
       responses:
         <<: *conflict
@@ -420,6 +427,7 @@ paths:
       summary: Create a channel
       description: Adds a place to send alerts. Each type's `settings` are listed in the [notification guide](notifications.html).
       x-permissions: [notifications.create]
+      x-notes: ["Without `notifications.read`, the answer holds only the `id`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ChannelInput"}, examples: {
         Slack: {value: {name: Ops, type: slack, settings: {webhook_url: "https://hooks.slack.com/services/T000/B000/XXXX"}, events: [incident.created, incident.resolved]}},
         Webhook: {value: {name: Automation, type: webhook, settings: {url: "https://example.com/hook", secret: hmac-secret}}}}}}}
@@ -435,7 +443,9 @@ paths:
       summary: Update a channel
       description: Changes the fields you send and keeps the rest.
       x-permissions: [notifications.update]
-      x-notes: ["Pointing a saved credential at a different server, account or recipient requires entering it again, or clearing it."]
+      x-notes:
+        - "Pointing a saved credential at a different server, account or recipient requires entering it again, or clearing it."
+        - "Without `notifications.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ChannelInput"}, example: {name: Ops primary, enabled: true}}}}
       responses:
         <<: *object
@@ -493,7 +503,9 @@ paths:
       tags: [escalation-policies]
       summary: Create a policy
       x-permissions: [escalation_policies.create, notifications.read]
-      x-notes: ["A new policy is off unless you send `enabled: true`."]
+      x-notes:
+        - "A new policy is off unless you send `enabled: true`."
+        - "Without `escalation_policies.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyInput"}, example: {name: Production, enabled: true, repeat: false, steps: [{delay_minutes: 0, notification_channel_ids: [1]}, {delay_minutes: 15, min_severity: critical, notification_channel_ids: [2, 3]}]}}}}
       responses:
         <<: *query
@@ -515,7 +527,9 @@ paths:
       summary: Update a policy
       description: Changes the fields you send and keeps the rest.
       x-permissions: [escalation_policies.update]
-      x-notes: ["Changing `steps` also needs `notifications.read`."]
+      x-notes:
+        - "Changing `steps` also needs `notifications.read`."
+        - "Without `escalation_policies.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyInput"}, example: {name: Production, repeat: true}}}}
       responses:
         <<: *object
@@ -542,7 +556,9 @@ paths:
       tags: [on-call-rotations]
       summary: Create a rotation
       x-permissions: [on_call.create]
-      x-notes: ["Also needs `notifications.read` to choose channels, and `on_call.override` when it includes an override."]
+      x-notes:
+        - "Also needs `notifications.read` to choose channels, and `on_call.override` when it includes an override."
+        - "Without `on_call.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/RotationCreate"}, example: {name: Platform, channel_ids: [1, 2], period: weekly}}}}
       responses:
         <<: *query
@@ -566,7 +582,9 @@ paths:
       summary: Update a rotation
       description: Changes the fields you send and keeps the rest. Changing the period, members or current index starts a new period.
       x-permissions: [on_call.update]
-      x-notes: ["Changing members also needs `notifications.read`; changing the override also needs `on_call.override`."]
+      x-notes:
+        - "Changing members also needs `notifications.read`; changing the override also needs `on_call.override`."
+        - "Without `on_call.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/RotationUpdate"}, example: {name: Platform primary}}}}
       responses:
         <<: *object
@@ -586,7 +604,9 @@ paths:
       summary: Set or clear an override
       description: Puts a different channel on call until a given time. Send both fields as `null` to clear it.
       x-permissions: [on_call.override]
-      x-notes: ["Choosing a channel also needs `notifications.read`."]
+      x-notes:
+        - "Choosing a channel also needs `notifications.read`."
+        - "Without `on_call.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/RotationOverride"}}}}
       responses:
         <<: *object
@@ -608,6 +628,7 @@ paths:
       summary: Create a window
       description: An empty `monitor_ids` covers every monitor, which needs a key with global scope.
       x-permissions: [maintenance.create]
+      x-notes: ["Without `maintenance.read` on every monitor of the window, the answer holds only the `id`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceInput"}}}}
       responses:
         <<: *object
@@ -621,7 +642,9 @@ paths:
       summary: Update a window
       description: Send the complete window; leaving out `active`, `monitor_ids`, `show_on_status_pages` or `time_zone` keeps them.
       x-permissions: [maintenance.update]
-      x-notes: ["Changing `active`, or making a window that is on `manual` or no longer `manual`, also needs `maintenance.toggle`."]
+      x-notes:
+        - "Changing `active`, or making a window that is on `manual` or no longer `manual`, also needs `maintenance.toggle`."
+        - "Without `maintenance.read` on every monitor of the window, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceInput"}}}}
       responses:
         <<: *object
@@ -659,6 +682,7 @@ paths:
       tags: [monitor-groups]
       summary: Create a group
       x-permissions: [groups.create]
+      x-notes: ["Without `groups.read`, the answer holds only the `id`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/GroupInput"}}}}
       responses:
         <<: *query
@@ -671,6 +695,7 @@ paths:
       tags: [monitor-groups]
       summary: Update a group
       x-permissions: [groups.update]
+      x-notes: ["Without `groups.read`, the answer holds only the `id`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/GroupInput"}}}}
       responses:
         <<: *object
@@ -698,6 +723,7 @@ paths:
       tags: [tags]
       summary: Create a tag
       x-permissions: [tags.create]
+      x-notes: ["Without `tags.read`, the answer holds only the `id`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/TagInput"}}}}
       responses:
         <<: *query
@@ -711,6 +737,7 @@ paths:
       tags: [tags]
       summary: Update a tag
       x-permissions: [tags.update]
+      x-notes: ["Without `tags.read`, the answer holds only the `id`."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/TagInput"}}}}
       responses:
         <<: *conflict
@@ -739,7 +766,9 @@ paths:
       summary: Create a proxy
       description: Which check types can use which protocol is listed in the [API guide](api-guide.html#proxies).
       x-permissions: [proxies.create]
-      x-notes: ["`enabled` defaults to `false`, so a new proxy does not carry traffic until you turn it on."]
+      x-notes:
+        - "`enabled` defaults to `false`, so a new proxy does not carry traffic until you turn it on."
+        - "Without `proxies.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ProxyInput"}, example: {name: Frankfurt, protocol: socks5, host: proxy.example.com, port: 1080, enabled: true}}}}
       responses:
         <<: *query
@@ -765,6 +794,7 @@ paths:
         - "Changing the protocol, address or sign-in also needs `monitors.update` and `monitors.assign` on every monitor that uses the proxy."
         - "Only a super administrator can change the protocol or address while monitors with saved credentials or a hidden URL path use the proxy."
         - "Changing where a saved password is sent requires entering it again, or setting `clear_auth_pass`."
+        - "Without `proxies.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ProxyInput"}, example: {enabled: false}}}}
       responses:
         <<: *conflict
@@ -796,6 +826,7 @@ paths:
         - "Publishing monitors also needs `monitors.read` on each of them, and `incidents.read` when incidents are shown."
         - "Only a super administrator can set `analytics_script`."
         - "A new page is off unless you send `enabled: true`. It shows incidents unless you send `show_incidents: false`."
+        - "Without `status_pages.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/StatusPageInput"}, example: {title: Example status, slug: status, description: Current service health, enabled: true, show_incidents: true, monitors: [{monitor_id: 1, sort_order: 0, group_name: API}]}}}}
       responses:
         <<: *query
@@ -819,7 +850,9 @@ paths:
       summary: Update a page
       description: Changes the fields you send and keeps the rest. `monitors` replaces the whole list.
       x-permissions: [status_pages.update]
-      x-notes: ["An empty `password` removes password protection. A new one signs everybody out."]
+      x-notes:
+        - "An empty `password` removes password protection. A new one signs everybody out."
+        - "Without `status_pages.read`, the answer holds only the `id`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/StatusPageInput"}, example: {title: Example status, show_incidents: true}}}}
       responses:
         <<: *conflict

@@ -10,9 +10,10 @@ Pushing a tag publishes the release for everyone, so do it only when a maintaine
 1. Check that CI is green on `main`.
 2. Give the version a `## vX.Y.Z` section in `CHANGELOG.md`, from what is under `## Unreleased`. It becomes the release notes. A prerelease such as `v4.1.0-rc.1` uses the section of `v4.1.0`.
 3. If an upgrade can need action, add the version to "What changed" in `docs/upgrade.md`.
-4. For a new major version, change the module path in `go.mod` and every import, and the versions in `scripts/test-release-tag.sh`. The tag must match `go.mod`.
-5. Merge, then `git checkout main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`.
-6. Watch the run with `gh run watch`. If it fails for a reason outside the repository, rerun the failed jobs. Otherwise delete the draft, fix it on `main` and release the next patch version.
+4. Put the new version in the commands of `docs/getting-started.md` and `docs/upgrade.md`, and in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+5. For a new major version, change the module path in `go.mod` and every import, and the versions in `scripts/test-release-tag.sh`. The tag must match `go.mod`.
+6. Merge, then `git checkout main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`.
+7. Watch the run with `gh run watch`. If it fails for a reason outside the repository, rerun the failed jobs. Otherwise delete the draft, fix it on `main` and release the next patch version.
 
 ## Changelog
 
