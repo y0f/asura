@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -158,6 +159,30 @@ func TestBodyWithoutHashIsAlwaysStored(t *testing.T) {
 			t.Errorf("stored body %q, want %q", got, body)
 		}
 	}
+}
+
+func TestBodyIsStoredAgainAfterAFailedDeletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p := newCountingPipeline(t)
+		mon := createTestMonitor(t, s, &storage.Monitor{TrackChanges: true})
+		check := func() {
+			p.handleResult(t.Context(), WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", Body: "version one", BodyHash: "1"}})
+		}
+		check()
+		// What a deletion leaves when it fails after the history.
+		time.Sleep(2 * time.Hour)
+		if _, err := s.PurgeOldData(t.Context(), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.GetCheckBody(t.Context(), mon.ID, "1"); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("the history is still there: %v", err)
+		}
+		p.ReloadMonitors()
+		check()
+		if body, err := s.GetCheckBody(t.Context(), mon.ID, "1"); err != nil || body != "version one" {
+			t.Fatalf("stored body %q, %v", body, err)
+		}
+	})
 }
 
 func TestUnchangedBodyOutlivesRetention(t *testing.T) {

@@ -135,11 +135,12 @@ func stringSet(values []string) map[string]bool {
 }
 
 func (s *Monitors) Delete(ctx context.Context, actor Actor, id int64) error {
-	if err := s.Store.DeleteMonitor(ctx, id, actor.MonitorAccess("monitors.delete")...); err != nil {
+	err := s.Store.DeleteMonitor(ctx, id, actor.MonitorAccess("monitors.delete")...)
+	s.reloadMonitors() // Also after a failure, when part of the history may be gone.
+	if err != nil {
 		return StoreError(err, monitorMissing, "failed to delete monitor")
 	}
 	s.audit.record(ctx, actor, "delete", monitorEntity, id, "")
-	s.reloadMonitors()
 	return nil
 }
 

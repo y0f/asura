@@ -102,7 +102,10 @@ func (p *Pipeline) NotifyChan() <-chan NotificationEvent {
 	return p.notifyChan
 }
 
+// ReloadMonitors also forgets which bodies are stored: a deletion that failed
+// may have left a monitor without its history.
 func (p *Pipeline) ReloadMonitors() {
+	p.storedBodies.Clear()
 	p.scheduler.TriggerReload()
 }
 
