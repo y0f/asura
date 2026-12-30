@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/y0f/asura/v4/internal/assertion"
 	"github.com/y0f/asura/v4/internal/config"
@@ -600,4 +602,37 @@ func TestHeartbeatScheduleFromTheForm(t *testing.T) {
 		t.Errorf("an interval that is too long: %d", w.Code)
 	}
 	check(6*3600, 2*3600)
+}
+
+func TestNewMonitorFormOffersTheConfiguredDefaults(t *testing.T) {
+	h, store := storeHandler(t)
+	h.cfg.Monitor.DefaultInterval, h.cfg.Monitor.DefaultTimeout = 5*time.Minute, 30*time.Second
+	h.cfg.Monitor.FailureThreshold, h.cfg.Monitor.SuccessThreshold = 5, 2
+	check := func(page string, w *httptest.ResponseRecorder, want map[string]string) {
+		t.Helper()
+		for name, value := range want {
+			input := regexp.MustCompile(`<input[^>]* name="` + name + `"[^>]*>`).FindString(w.Body.String())
+			if !strings.Contains(input, ` value="`+value+`"`) {
+				t.Errorf("%s: %s is %q, want the value %s", page, name, input, value)
+			}
+		}
+	}
+
+	w := httptest.NewRecorder()
+	h.MonitorForm(w, adminRequest("GET", "/monitors/new", nil))
+	check("new", w, map[string]string{"interval": "300", "timeout": "30", "failure_threshold": "5", "success_threshold": "2"})
+
+	// This is rejected before the service fills in the blank fields.
+	w = httptest.NewRecorder()
+	h.MonitorCreate(w, adminRequest("POST", "/monitors", httpMonitorForm("", url.Values{
+		"interval": {""}, "timeout": {"7"}, "failure_threshold": {""}, "sla_target": {"101"},
+	})))
+	check("rejected", w, map[string]string{"interval": "300", "timeout": "7", "failure_threshold": "5", "success_threshold": "1"})
+
+	saved := savedMonitor(t, store, nil)
+	r := adminRequest("GET", "/monitors/1/edit", nil)
+	r.SetPathValue("id", strconvI(saved.ID))
+	w = httptest.NewRecorder()
+	h.MonitorForm(w, r)
+	check("edit", w, map[string]string{"interval": "60", "timeout": "10", "failure_threshold": "1", "success_threshold": "1"})
 }
