@@ -23,7 +23,7 @@ Visitors see the names of the monitors, their status and uptime, and when incide
 
 ## Planned maintenance {#maintenance}
 
-To announce [maintenance](monitors.html#maintenance), turn on **Show on status pages** in its window. Every page with one of its monitors then shows the window's name and times, from 24 hours before the start until the end. Manual maintenance appears while it is on, without times.
+To announce [maintenance](monitors.html#maintenance), turn on **Show on status pages** in its window. Every page with one of its monitors that is not paused then shows the window's name and times, from 24 hours before the start until the end. Manual maintenance appears while it is on, without times.
 
 Monitors that fail during maintenance still show as an outage, but their checks do not count towards uptime.
 
