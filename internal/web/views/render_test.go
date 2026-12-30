@@ -3,6 +3,7 @@ package views
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +279,26 @@ func TestTimeElementsUseRFC3339(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `datetime="2026-01-02T03:04:05Z"`) {
 		t.Fatalf("unexpected <time>: %s", buf.String())
+	}
+}
+
+func TestLinksInSentencesAreUnderlined(t *testing.T) {
+	for name, page := range map[string]templ.Component{
+		"monitor form":  MonitorFormPage(MonitorFormParams{LayoutParams: testLayout("New monitor", true), Monitor: &storage.Monitor{}}),
+		"created agent": AgentListPage(AgentListParams{LayoutParams: testLayout("Agents", true), Created: &storage.Agent{Name: "Paris"}}),
+	} {
+		found := false
+		for _, p := range elements(render(t, page), "p") {
+			for _, link := range elements(p, "a") {
+				found = true
+				if class, _ := attr(link, "class"); !slices.Contains(strings.Fields(class), "underline") {
+					t.Errorf("%s: link %q differs from its sentence only by colour: class %q", name, textOf(link), class)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no link in a sentence", name)
+		}
 	}
 }
 

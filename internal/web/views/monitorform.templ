@@ -187,7 +187,7 @@ templ monitorTagPicker(p MonitorFormParams) {
 			<p>
 				No tags available.
 				if p.Can("tags.create") {
-					<a href={ templ.SafeURL(p.BasePath + "/tags") } class="text-link">Create tags</a>
+					<a href={ templ.SafeURL(p.BasePath + "/tags") } class="text-link underline">Create tags</a>
 				}
 			</p>
 		}

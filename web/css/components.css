@@ -4,8 +4,8 @@
 /* Typography */
 .num { font-variant-numeric: tabular-nums; }
 .optional { color: var(--color-muted); font-weight: 400; }
-.text-link { color: var(--color-muted); font-size: var(--text-sm); }
-.text-link:hover { color: var(--color-white); text-decoration: underline; text-underline-offset: 3px; }
+.text-link { color: var(--color-muted); font-size: var(--text-sm); text-underline-offset: 3px; }
+.text-link:hover { color: var(--color-white); text-decoration: underline; }
 .icon { width: 1rem; height: 1rem; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .dot { width: 0.5rem; height: 0.5rem; flex-shrink: 0; border-radius: 999px; }
 
