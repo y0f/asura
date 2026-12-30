@@ -112,6 +112,9 @@ func (in MonitorUpdate) mergeSecrets(candidate, current *storage.Monitor, canRet
 	if candidate.Type != current.Type {
 		return nil
 	}
+	if _, err := validate.DecodeMonitorSettings(candidate.Type, candidate.Settings); err != nil {
+		return err
+	}
 	keys := redact.MonitorSecretKeys[candidate.Type]
 	if in.SecretKeys != nil {
 		keys = in.SecretKeys(candidate, current)

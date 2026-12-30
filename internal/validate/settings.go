@@ -21,21 +21,11 @@ type heartbeatSettings struct {
 	Grace int `json:"grace,omitempty"`
 }
 
-func validateMonitorConfiguration(m *storage.Monitor) error {
-	if !slices.Contains([]string{"", "off", "low", "medium", "high"}, m.AnomalySensitivity) {
-		return fmt.Errorf("invalid anomaly_sensitivity")
-	}
-	if longer(m.Target, 2048) || len(m.Tags) > 1000 || len(m.Settings) > 1<<20 || len(m.Assertions) > 1<<20 {
-		return fmt.Errorf("target, tags, settings or assertions exceed size limits")
-	}
-	if err := ValidateMonitorTags(m.MonitorTags); err != nil {
-		return err
-	}
-	if err := validateAssertions(m.Assertions); err != nil {
-		return err
-	}
+// DecodeMonitorSettings reads the settings of a type of monitor. Its error
+// names the field at fault, never a value.
+func DecodeMonitorSettings(kind string, raw json.RawMessage) (any, error) {
 	var settings any
-	switch m.Type {
+	switch kind {
 	case "http":
 		settings = new(storage.HTTPSettings)
 	case "http_multi":
@@ -73,7 +63,24 @@ func validateMonitorConfiguration(m *storage.Monitor) error {
 	default:
 		settings = new(struct{})
 	}
-	if err := decodeSettings(m.Settings, settings); err != nil {
+	return settings, decodeSettings(raw, settings)
+}
+
+func validateMonitorConfiguration(m *storage.Monitor) error {
+	if !slices.Contains([]string{"", "off", "low", "medium", "high"}, m.AnomalySensitivity) {
+		return fmt.Errorf("invalid anomaly_sensitivity")
+	}
+	if longer(m.Target, 2048) || len(m.Tags) > 1000 || len(m.Settings) > 1<<20 || len(m.Assertions) > 1<<20 {
+		return fmt.Errorf("target, tags, settings or assertions exceed size limits")
+	}
+	if err := ValidateMonitorTags(m.MonitorTags); err != nil {
+		return err
+	}
+	if err := validateAssertions(m.Assertions); err != nil {
+		return err
+	}
+	settings, err := DecodeMonitorSettings(m.Type, m.Settings)
+	if err != nil {
 		return err
 	}
 	switch s := settings.(type) {
@@ -87,6 +94,9 @@ func validateMonitorConfiguration(m *storage.Monitor) error {
 		if !slices.Contains([]string{"", "none", "basic", "bearer", "oauth2"}, s.AuthMethod) || !slices.Contains([]string{"", "json", "xml", "form", "raw"}, s.BodyEncoding) {
 			return fmt.Errorf("invalid HTTP authentication or body encoding")
 		}
+		return validateHTTPSettings(s)
+	case *storage.DockerSettings:
+		return validateDockerSettings(m.Target, s)
 	case *storage.MultiStepHTTPSettings:
 		if len(s.Steps) == 0 || len(s.Steps) > 5 {
 			return fmt.Errorf("multi-step HTTP requires 1 to 5 steps")
@@ -190,9 +200,11 @@ func validateAssertions(raw json.RawMessage) error {
 // ntfyDefaultPriority is what ntfy uses when a message names none.
 const ntfyDefaultPriority = 3
 
-func validateNotificationSettings(ch *storage.NotificationChannel) error {
+// DecodeNotificationSettings reads the settings of a type of channel. Its error
+// names the field at fault, never a value.
+func DecodeNotificationSettings(kind string, raw json.RawMessage) (any, error) {
 	var settings any
-	switch ch.Type {
+	switch kind {
 	case "webhook":
 		settings = new(notifier.WebhookSettings)
 	case "email":
@@ -220,9 +232,14 @@ func validateNotificationSettings(ch *storage.NotificationChannel) error {
 	case "gotify":
 		settings = new(notifier.GotifySettings)
 	default:
-		return fmt.Errorf("unsupported notification type")
+		return nil, fmt.Errorf("unsupported notification type")
 	}
-	if err := decodeSettings(ch.Settings, settings); err != nil {
+	return settings, decodeSettings(raw, settings)
+}
+
+func validateNotificationSettings(ch *storage.NotificationChannel) error {
+	settings, err := DecodeNotificationSettings(ch.Type, ch.Settings)
+	if err != nil {
 		return err
 	}
 	var invalid string

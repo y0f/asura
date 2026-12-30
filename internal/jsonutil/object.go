@@ -18,7 +18,7 @@ var settingsFields sync.Map // reflect.Type -> immutable JSON member types
 func DecodeObject(raw []byte, target any, maxBytes int) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(raw) > maxBytes || len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
-		return fmt.Errorf("expected a JSON object of at most %d bytes", maxBytes)
+		return fmt.Errorf("settings must be a valid JSON object of at most %d bytes", maxBytes)
 	}
 	if err := checkSettingsKeys(trimmed, target); err != nil {
 		return err
@@ -26,9 +26,22 @@ func DecodeObject(raw []byte, target any, maxBytes int) error {
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
+		// The decoder's own message can quote the value.
+		var wrongType *json.UnmarshalTypeError
+		if errors.As(err, &wrongType) {
+			return fieldError("settings contain a field of the wrong type", wrongType.Field)
+		}
 		return errors.New("JSON object contains an unknown field or invalid field type")
 	}
 	return nil
+}
+
+// fieldError names the field, unless it is too long to be a name.
+func fieldError(reason, name string) error {
+	if name == "" || len(name) > 100 {
+		return errors.New(reason)
+	}
+	return fmt.Errorf("%s: %q", reason, name)
 }
 
 func settingFields(t reflect.Type) map[string]reflect.Type {
@@ -84,7 +97,10 @@ func checkSettingsKeys(raw []byte, target any) error {
 				}
 				name, ok := member.(string)
 				if !ok || seen[name] {
-					return errors.New("settings contain duplicate JSON members")
+					if fields == nil && (t == nil || t.Kind() != reflect.Map) {
+						name = "" // part of a value that should not be an object
+					}
+					return fieldError("settings contain duplicate JSON members", name)
 				}
 				seen[name] = true
 				var child reflect.Type
@@ -92,7 +108,7 @@ func checkSettingsKeys(raw []byte, target any) error {
 					var exists bool
 					child, exists = fields[name]
 					if !exists {
-						return errors.New("settings contain an unknown or incorrectly capitalized field")
+						return fieldError("settings contain an unknown or incorrectly capitalized field", name)
 					}
 				} else if t != nil && t.Kind() == reflect.Map {
 					child = t.Elem()

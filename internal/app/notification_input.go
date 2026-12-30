@@ -63,6 +63,9 @@ func (in NotificationInput) apply(current *storage.NotificationChannel, canRetar
 	}
 	next.Settings = slices.Clone(in.Settings)
 	if current != nil && next.Type == current.Type {
+		if _, err := validate.DecodeNotificationSettings(next.Type, next.Settings); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidNotification, err)
+		}
 		var err error
 		next.Settings, err = redact.MergeNotificationSecrets(next.Type, next.Settings, current.Settings, stringSet(in.ClearSecrets), canRetarget)
 		if err != nil {
