@@ -21,6 +21,12 @@ Monitors with the same **Group** appear under one heading. Paused monitors do no
 
 Visitors see the names of the monitors, their status and uptime, and when incidents began and ended. They never see targets, settings or the cause of an incident.
 
+## Planned maintenance {#maintenance}
+
+To announce [maintenance](monitors.html#maintenance), turn on **Show on status pages** in its window. Every page with one of its monitors then shows the window's name and times, from 24 hours before the start until the end. Manual maintenance appears while it is on, without times.
+
+Monitors that fail during maintenance still show as an outage, and count towards uptime.
+
 ## Password {#password-protection}
 
 Set a password under **Access**. A visitor who enters it stays signed in for seven days. Changing the password signs everybody out.
@@ -52,6 +58,7 @@ These classes name the parts of the page:
 | `status-container` | The whole page |
 | `status-header`, `status-logo` | Title, description and logo |
 | `status-overall` | The current state of all services |
+| `status-maintenance` | The planned maintenance |
 | `status-group` | A group of services |
 | `status-service`, `status-service-name` | The row and the name of a service |
 | `status-state` | The state of a service or incident |

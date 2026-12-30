@@ -15,12 +15,13 @@ const (
 
 type Maintenance struct{ *core }
 
-// MaintenanceUpdate replaces a window's schedule. Nil Active and MonitorIDs
-// keep their current values.
+// MaintenanceUpdate replaces a window's schedule. Nil fields keep
+// their current values.
 type MaintenanceUpdate struct {
-	Window     storage.MaintenanceWindow
-	Active     *bool
-	MonitorIDs *[]int64
+	Window            storage.MaintenanceWindow
+	Active            *bool
+	ShowOnStatusPages *bool
+	MonitorIDs        *[]int64
 }
 
 func (s *Maintenance) Create(ctx context.Context, actor Actor, window *storage.MaintenanceWindow) error {
@@ -51,6 +52,10 @@ func (s *Maintenance) Update(ctx context.Context, actor Actor, id int64, in Main
 		next.Active = current.Active
 		if in.Active != nil {
 			next.Active = *in.Active
+		}
+		next.ShowOnStatusPages = current.ShowOnStatusPages
+		if in.ShowOnStatusPages != nil {
+			next.ShowOnStatusPages = *in.ShowOnStatusPages
 		}
 		if in.MonitorIDs == nil {
 			next.MonitorIDs = current.MonitorIDs

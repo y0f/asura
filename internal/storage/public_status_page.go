@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 )
 
@@ -42,7 +43,11 @@ type PublicStatusPageSnapshot struct {
 	Members     []StatusPageMonitor
 	DailyUptime map[int64][]*DailyUptime
 	Incidents   []*Incident
+	Maintenance []PublicMaintenance
 }
+
+// maintenanceNotice is how long before its start visitors see maintenance.
+const maintenanceNotice = 24 * time.Hour
 
 func publicStatusPageQuery(ctx context.Context, reader monitorReadQuery, id int64, access PublicStatusPageAccess) (*StatusPage, error) {
 	var page StatusPage
@@ -104,6 +109,9 @@ func publicStatusPageSnapshotQuery(ctx context.Context, reader monitorReadQuery,
 			snapshot.DailyUptime[monitor.ID] = daily
 		}
 	}
+	if snapshot.Maintenance, err = publicMaintenanceQuery(ctx, reader, monitors, now); err != nil {
+		return nil, err
+	}
 	if page.ShowIncidents && len(monitors) > 0 {
 		// Public incidents omit diagnostics and account identities at the SQL
 		// projection, so private values never enter the response snapshot.
@@ -134,4 +142,46 @@ func publicStatusPageSnapshotQuery(ctx context.Context, reader monitorReadQuery,
 		}
 	}
 	return snapshot, nil
+}
+
+// publicMaintenanceQuery returns the maintenance to show with these monitors, in
+// order of its start. Manual maintenance comes first.
+func publicMaintenanceQuery(ctx context.Context, reader monitorReadQuery, monitors []*Monitor, now time.Time) ([]PublicMaintenance, error) {
+	maintenance := []PublicMaintenance{}
+	if len(monitors) == 0 {
+		return maintenance, nil
+	}
+	rows, err := reader.QueryContext(ctx, `SELECT `+mwColumns+` FROM maintenance_windows
+		WHERE show_on_status_pages=1 AND (recurring!='' OR end_time>?) ORDER BY id`, formatTime(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		mw, err := scanMaintenanceWindow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		if len(mw.MonitorIDs) > 0 && !slices.ContainsFunc(monitors, func(m *Monitor) bool { return slices.Contains(mw.MonitorIDs, m.ID) }) {
+			continue
+		}
+		// Cron expressions are in the server's time zone.
+		start, end, ok := mw.period(now.Local(), maintenanceNotice)
+		if !ok {
+			continue
+		}
+		shown := PublicMaintenance{Name: mw.Name, Active: !start.After(now)}
+		if mw.Recurring != "manual" {
+			start, end = start.UTC(), end.UTC()
+			shown.StartTime, shown.EndTime = &start, &end
+		}
+		maintenance = append(maintenance, shown)
+	}
+	slices.SortStableFunc(maintenance, func(a, b PublicMaintenance) int {
+		if a.StartTime == nil || b.StartTime == nil {
+			return boolToInt(a.StartTime != nil) - boolToInt(b.StartTime != nil)
+		}
+		return a.StartTime.Compare(*b.StartTime)
+	})
+	return maintenance, rows.Err()
 }

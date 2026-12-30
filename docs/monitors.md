@@ -401,6 +401,8 @@ Checks continue during maintenance. Asura waits until the window ends to announc
 | Cron expression | From each time the expression matches, for as long as start to end. Times are in the server's time zone |
 | Manual | While you have it switched on |
 
+Visitors of your status pages see a window only if you [show it there](status-pages.html#maintenance).
+
 ## Slow responses {#anomaly-detection}
 
 With an anomaly sensitivity, a check that passes but is far slower than usual is degraded. Usual is the average of the last seven days, once there are 30 successful checks.

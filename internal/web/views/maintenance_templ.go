@@ -52,7 +52,7 @@ func maintenanceRecord(w *storage.MaintenanceWindow, allMonitors bool) string {
 	return ToJSON(map[string]any{
 		"id": w.ID, "name": w.Name, "recurring": w.Recurring, "cron_expr": w.CronExpr,
 		"start_time": input(w.StartTime), "end_time": input(w.EndTime), "monitor_ids": w.MonitorIDs,
-		"all_monitors": allMonitors,
+		"all_monitors": allMonitors, "show_on_status_pages": w.ShowOnStatusPages,
 	})
 }
 
@@ -569,7 +569,15 @@ func MaintenanceListPage(p MaintenanceListParams) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</fieldset>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</fieldset><div class=\"switch-list\">")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = SwitchField(Field{ID: "show_on_status_pages", Label: "Show on status pages", Hint: "Pages with one of these monitors show the name and times, from 24 hours before the start.", Attrs: templ.Attributes{"x-model": "form.show_on_status_pages"}}).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</div>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -585,7 +593,7 @@ func MaintenanceListPage(p MaintenanceListParams) templ.Component {
 							}()
 						}
 						ctx = templ.InitializeContext(ctx)
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<button type=\"submit\" class=\"btn-primary\" x-text=\"editId ? 'Save changes' : 'Create window'\"></button>")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "<button type=\"submit\" class=\"btn-primary\" x-text=\"editId ? 'Save changes' : 'Create window'\"></button>")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
@@ -595,7 +603,7 @@ func MaintenanceListPage(p MaintenanceListParams) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</form>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</form>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -606,7 +614,7 @@ func MaintenanceListPage(p MaintenanceListParams) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "</div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

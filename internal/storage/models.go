@@ -156,16 +156,26 @@ type NotificationChannel struct {
 
 // MaintenanceWindow defines a period where alerts are suppressed.
 type MaintenanceWindow struct {
-	ID         int64     `json:"id"`
-	Name       string    `json:"name"`
-	MonitorIDs []int64   `json:"monitor_ids"` // empty = all monitors
-	StartTime  time.Time `json:"start_time"`
-	EndTime    time.Time `json:"end_time"`
-	Recurring  string    `json:"recurring,omitempty"` // "", "manual", "cron", "daily", "weekly", "monthly"
-	CronExpr   string    `json:"cron_expr,omitempty"`
-	Active     bool      `json:"active"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID                int64     `json:"id"`
+	Name              string    `json:"name"`
+	MonitorIDs        []int64   `json:"monitor_ids"` // empty = all monitors
+	StartTime         time.Time `json:"start_time"`
+	EndTime           time.Time `json:"end_time"`
+	Recurring         string    `json:"recurring,omitempty"` // "", "manual", "cron", "daily", "weekly", "monthly"
+	CronExpr          string    `json:"cron_expr,omitempty"`
+	Active            bool      `json:"active"`
+	ShowOnStatusPages bool      `json:"show_on_status_pages"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// PublicMaintenance is what visitors of a status page see of a window. Manual
+// maintenance has no times.
+type PublicMaintenance struct {
+	Name      string     `json:"name"`
+	Active    bool       `json:"active"`
+	StartTime *time.Time `json:"start_time"`
+	EndTime   *time.Time `json:"end_time"`
 }
 
 // ContentChange records when a monitored page's content changes.

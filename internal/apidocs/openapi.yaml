@@ -1690,10 +1690,11 @@ components:
         recurring: {type: string, enum: ["", daily, weekly, monthly, cron, manual], description: How it repeats. Empty runs once., examples: [""]}
         cron_expr: {type: string, maxLength: 255, description: Cron expression for `cron`., examples: [""]}
         active: {type: boolean, description: Whether a manual window is on., examples: [false]}
+        show_on_status_pages: {type: boolean, description: "Whether status pages with one of the monitors show the name and times, from 24 hours before the start. An update without it keeps the current value.", examples: [false]}
     MaintenanceWindow:
       type: object
       description: A maintenance window.
-      required: [id, name, monitor_ids, start_time, end_time, active, created_at, updated_at]
+      required: [id, name, monitor_ids, start_time, end_time, active, show_on_status_pages, created_at, updated_at]
       properties:
         id: {$ref: "#/components/schemas/ID", description: Window id.}
         <<: *windowWrite
@@ -1823,7 +1824,7 @@ components:
     PublicStatusPage:
       type: object
       description: What visitors of a page see.
-      required: [page, overall_status, monitors, incidents]
+      required: [page, overall_status, maintenance, monitors, incidents]
       properties:
         page:
           type: object
@@ -1832,8 +1833,18 @@ components:
           required: [title, description]
           properties: {title: {type: string}, description: {type: string}}
         overall_status: {type: string, enum: [operational, degraded, major_outage, unknown], description: The worst current state., examples: [operational]}
+        maintenance: {type: array, items: {$ref: "#/components/schemas/PublicMaintenance"}, description: "Maintenance in progress or starting within 24 hours, if its window has `show_on_status_pages`."}
         monitors: {type: array, items: {$ref: "#/components/schemas/PublicMonitor"}, description: The services.}
         incidents: {type: array, items: {$ref: "#/components/schemas/PublicIncident"}, description: Recent incidents.}
+    PublicMaintenance:
+      type: object
+      description: Published maintenance.
+      required: [name, active, start_time, end_time]
+      properties:
+        name: {type: string, description: Name of the window., examples: [Database upgrade]}
+        active: {type: boolean, description: Whether it is in progress., examples: [false]}
+        start_time: {type: [string, "null"], format: date-time, description: Start. `null` for `manual`., examples: ["2026-12-11T10:30:00Z"]}
+        end_time: {type: [string, "null"], format: date-time, description: End. `null` for `manual`., examples: ["2026-12-11T11:30:00Z"]}
     PublicMonitor:
       type: object
       description: A published service.

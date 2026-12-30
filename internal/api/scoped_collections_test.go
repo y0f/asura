@@ -102,7 +102,7 @@ func TestMaintenanceRequestsRequireFullTargetAndActionCoverage(t *testing.T) {
 	h, store, groups, monitors := collectionFixture(t)
 	ctx := context.Background()
 	windows := []*storage.MaintenanceWindow{
-		{Name: "allowed-window", MonitorIDs: []int64{monitors[0].ID}, Recurring: "manual", Active: true},
+		{Name: "allowed-window", MonitorIDs: []int64{monitors[0].ID}, Recurring: "manual", Active: true, ShowOnStatusPages: true},
 		{Name: "hidden-mixed", MonitorIDs: []int64{monitors[0].ID, monitors[1].ID}, Recurring: "manual"},
 		{Name: "hidden-global", Recurring: "manual"},
 	}
@@ -140,8 +140,8 @@ func TestMaintenanceRequestsRequireFullTargetAndActionCoverage(t *testing.T) {
 		t.Fatalf("write-only edit leaked data: %d %s", w.Code, w.Body)
 	}
 	stored, err := store.GetMaintenanceWindow(ctx, windows[0].ID)
-	if err != nil || !stored.Active || len(stored.MonitorIDs) != 1 || stored.MonitorIDs[0] != monitors[0].ID {
-		t.Fatalf("omitted state/targets broadened edit: %+v %v", stored, err)
+	if err != nil || !stored.Active || !stored.ShowOnStatusPages || len(stored.MonitorIDs) != 1 || stored.MonitorIDs[0] != monitors[0].ID {
+		t.Fatalf("omitted fields changed: %+v %v", stored, err)
 	}
 	w = do(h.UpdateMaintenance, "maintenance.update", "PUT", windows[0].ID, `{"name":"denied","recurring":"manual","active":false}`)
 	if w.Code != 404 {

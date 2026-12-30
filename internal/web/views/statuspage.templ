@@ -62,6 +62,9 @@ templ PublicStatusPage(p PublicStatusPageParams) {
 					<div role="status" class="notice">{ p.Message }</div>
 				}
 				@statusOverallBanner(p)
+				if len(p.Maintenance) > 0 {
+					@statusMaintenance(p.Maintenance)
+				}
 				<section aria-labelledby="services-title">
 					<div class="status-section-heading">
 						<h2 id="services-title">Services</h2>
@@ -226,6 +229,55 @@ templ statusOverallBanner(p PublicStatusPageParams) {
 	</div>
 }
 
+templ statusMaintenance(windows []storage.PublicMaintenance) {
+	<section class="status-maintenance" aria-labelledby="maintenance-title">
+		<div class="status-section-heading">
+			<h2 id="maintenance-title">Planned maintenance</h2>
+		</div>
+		<div class="panel">
+			<table class="data-table table-stacked">
+				<thead>
+					<tr>
+						<th scope="col">Name</th>
+						<th scope="col" class="w-36">Status</th>
+						<th scope="col">Time</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, w := range windows {
+						<tr>
+							<th scope="row"><span class="status-service-name">{ w.Name }</span></th>
+							<td>
+								if w.Active {
+									@statusState("In progress", "warn")
+								} else {
+									@statusState("Scheduled", "neutral")
+								}
+							</td>
+							<td class="whitespace-nowrap">
+								if w.StartTime == nil {
+									Until further notice
+								} else {
+									@Timestamp(*w.StartTime, "minute")
+									{ " – " }
+									@Timestamp(*w.EndTime, "minute")
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
+}
+
+templ statusState(label, tone string) {
+	<span class="status-state" data-tone={ tone }>
+		@toneSymbol(tone)
+		<span>{ label }</span>
+	</span>
+}
+
 templ statusServices(monitors []MonitorWithUptime, now time.Time) {
 	<div class="panel">
 		<table class="data-table table-stacked">
@@ -257,10 +309,7 @@ templ statusMonitorRow(m MonitorWithUptime, now time.Time) {
 			}
 		</th>
 		<td>
-			<span class="status-state" data-tone={ tone }>
-				@toneSymbol(tone)
-				<span>{ label }</span>
-			</span>
+			@statusState(label, tone)
 		</td>
 		if m.Monitor.HasSampledMetrics() {
 			for _, days := range []int{7, 30, publicDays} {

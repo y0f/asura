@@ -52,6 +52,7 @@ type PublicStatusPageParams struct {
 	Groups               []MonitorGroup
 	HasGroups            bool
 	Overall              string
+	Maintenance          []storage.PublicMaintenance
 	Incidents            []*storage.Incident
 	HasIncidents         bool
 	SubscriptionsEnabled bool

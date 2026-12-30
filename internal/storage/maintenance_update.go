@@ -70,7 +70,7 @@ func (s *SQLStore) UpdateMaintenanceWindowWithActions(ctx context.Context, id in
 	}
 	next.CreatedAt = current.CreatedAt
 	next.UpdatedAt = parseTime(formatTime(time.Now()))
-	result, err := tx.ExecContext(ctx, `UPDATE maintenance_windows SET name=?, monitor_ids=?, start_time=?, end_time=?, recurring=?, cron_expr=?, active=?, updated_at=? WHERE id=?`, next.Name, string(ids), formatTime(next.StartTime), formatTime(next.EndTime), next.Recurring, next.CronExpr, boolToInt(next.Active), formatTime(next.UpdatedAt), id)
+	result, err := tx.ExecContext(ctx, `UPDATE maintenance_windows SET name=?, monitor_ids=?, start_time=?, end_time=?, recurring=?, cron_expr=?, active=?, show_on_status_pages=?, updated_at=? WHERE id=?`, next.Name, string(ids), formatTime(next.StartTime), formatTime(next.EndTime), next.Recurring, next.CronExpr, boolToInt(next.Active), boolToInt(next.ShowOnStatusPages), formatTime(next.UpdatedAt), id)
 	if err != nil {
 		return nil, err
 	}

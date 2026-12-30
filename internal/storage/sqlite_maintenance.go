@@ -23,9 +23,9 @@ func (s *SQLStore) CreateMaintenanceWindow(ctx context.Context, mw *MaintenanceW
 		return err
 	}
 	id, err := insertID(ctx, tx,
-		`INSERT INTO maintenance_windows (name, monitor_ids, start_time, end_time, recurring, cron_expr, active, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		mw.Name, string(monitorIDs), formatTime(mw.StartTime), formatTime(mw.EndTime), mw.Recurring, mw.CronExpr, boolToInt(mw.Active), now, now)
+		`INSERT INTO maintenance_windows (name, monitor_ids, start_time, end_time, recurring, cron_expr, active, show_on_status_pages, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		mw.Name, string(monitorIDs), formatTime(mw.StartTime), formatTime(mw.EndTime), mw.Recurring, mw.CronExpr, boolToInt(mw.Active), boolToInt(mw.ShowOnStatusPages), now, now)
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func (s *SQLStore) CreateMaintenanceWindow(ctx context.Context, mw *MaintenanceW
 func scanMaintenanceWindow(scan func(dest ...any) error) (*MaintenanceWindow, error) {
 	var mw MaintenanceWindow
 	var monitorIDsStr, startTime, endTime, createdAt, updatedAt string
-	if err := scan(&mw.ID, &mw.Name, &monitorIDsStr, &startTime, &endTime, &mw.Recurring, &mw.CronExpr, &mw.Active, &createdAt, &updatedAt); err != nil {
+	if err := scan(&mw.ID, &mw.Name, &monitorIDsStr, &startTime, &endTime, &mw.Recurring, &mw.CronExpr, &mw.Active, &mw.ShowOnStatusPages, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
 	mw.StartTime = parseTime(startTime)
@@ -54,7 +54,7 @@ func scanMaintenanceWindow(scan func(dest ...any) error) (*MaintenanceWindow, er
 	return &mw, nil
 }
 
-const mwColumns = `id, name, monitor_ids, start_time, end_time, recurring, cron_expr, active, created_at, updated_at`
+const mwColumns = `id, name, monitor_ids, start_time, end_time, recurring, cron_expr, active, show_on_status_pages, created_at, updated_at`
 
 func (s *SQLStore) GetMaintenanceWindow(ctx context.Context, id int64, access ...MonitorAccess) (*MaintenanceWindow, error) {
 	clause, args := s.readDB.dialect.maintenanceAccessSQL(access)
@@ -161,31 +161,29 @@ func monitorInMaintenance(ctx context.Context, reader monitorReadQuery, monitorI
 	return false, rows.Err()
 }
 
-// inRecurringWindow reports whether at falls inside an occurrence of mw that
-// starts at mw.StartTime's time of day on a day accepted by onDay. Times are
-// compared in UTC, the zone the window is stored in. Occurrences that began on
-// earlier days are included, so a window that runs past midnight still matches
-// after midnight.
-func inRecurringWindow(mw *MaintenanceWindow, at time.Time, onDay func(time.Time) bool) bool {
+// recurringPeriod is period for a window that repeats at mw.StartTime's time of
+// day on each day accepted by onDay. Times are compared in UTC, the zone the
+// window is stored in. Occurrences that began on earlier days are included, so a
+// window that runs past midnight still matches after midnight.
+func recurringPeriod(mw *MaintenanceWindow, at time.Time, notice time.Duration, onDay func(time.Time) bool) (start, end time.Time, ok bool) {
 	dur := mw.EndTime.Sub(mw.StartTime)
 	if dur <= 0 {
-		return false
+		return start, end, false
 	}
 	at = at.UTC()
 	first := mw.StartTime.UTC().Truncate(time.Second)
 	h, m, sec := first.Clock()
 	occ := time.Date(at.Year(), at.Month(), at.Day(), h, m, sec, 0, time.UTC)
-	maxBack := int(dur/(24*time.Hour)) + 1
-	for d := 0; d <= maxBack; d++ {
-		o := occ.AddDate(0, 0, -d)
-		if o.After(at) || o.Before(first) || !onDay(o) {
-			continue
+	for d := -int(dur/(24*time.Hour)) - 1; ; d++ {
+		start = occ.AddDate(0, 0, d)
+		if start.After(at.Add(notice)) {
+			return start, end, false
 		}
-		if at.Before(o.Add(dur)) {
-			return true
+		end = start.Add(dur)
+		if end.After(at) && !start.Before(first) && onDay(start) {
+			return start, end, true
 		}
 	}
-	return false
 }
 
 func lastDayOfMonth(t time.Time) int {
@@ -193,30 +191,41 @@ func lastDayOfMonth(t time.Time) int {
 }
 
 func isInWindow(mw *MaintenanceWindow, at time.Time) bool {
+	_, _, ok := mw.period(at, 0)
+	return ok
+}
+
+// period returns the maintenance in progress at the given time, or else the next
+// one that starts within notice. Manual maintenance has no start and end.
+func (mw *MaintenanceWindow) period(at time.Time, notice time.Duration) (start, end time.Time, ok bool) {
 	switch mw.Recurring {
 	case "manual":
-		return mw.Active
+		return start, end, mw.Active
 	case "cron":
 		if mw.CronExpr == "" {
-			return false
+			return start, end, false
 		}
 		expr, err := cron.Parse(mw.CronExpr)
 		if err != nil {
-			return false
+			return start, end, false
 		}
 		// The window covers [fire minute, fire minute + duration).
-		_, ok := expr.Previous(at, mw.EndTime.Sub(mw.StartTime))
-		return ok
+		dur := mw.EndTime.Sub(mw.StartTime)
+		start, ok = expr.Previous(at, dur)
+		for next := at.Truncate(time.Minute).Add(time.Minute); !ok && !next.After(at.Add(notice)); next = next.Add(time.Minute) {
+			start, ok = next, expr.Matches(next)
+		}
+		return start, start.Add(dur), ok
 	case "daily":
-		return inRecurringWindow(mw, at, func(time.Time) bool { return true })
+		return recurringPeriod(mw, at, notice, func(time.Time) bool { return true })
 	case "weekly":
 		wd := mw.StartTime.UTC().Weekday()
-		return inRecurringWindow(mw, at, func(d time.Time) bool { return d.Weekday() == wd })
+		return recurringPeriod(mw, at, notice, func(d time.Time) bool { return d.Weekday() == wd })
 	case "monthly":
 		// A month without the day of the first window uses its last day.
 		md := mw.StartTime.UTC().Day()
-		return inRecurringWindow(mw, at, func(d time.Time) bool { return d.Day() == min(md, lastDayOfMonth(d)) })
+		return recurringPeriod(mw, at, notice, func(d time.Time) bool { return d.Day() == min(md, lastDayOfMonth(d)) })
 	default:
-		return !at.Before(mw.StartTime) && at.Before(mw.EndTime)
+		return mw.StartTime, mw.EndTime, !at.Add(notice).Before(mw.StartTime) && at.Before(mw.EndTime)
 	}
 }

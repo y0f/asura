@@ -31,6 +31,9 @@ var postgresMigration43 string
 //go:embed postgres_migration_44.sql
 var postgresMigration44 string
 
+//go:embed postgres_migration_45.sql
+var postgresMigration45 string
+
 // postgresMigrations upgrades released PostgreSQL schemas in order, ending at
 // postgresBaselineVersion. Append here and fold the change into
 // postgres_schema.sql; never edit an entry that has shipped.
@@ -42,10 +45,11 @@ var postgresMigrations = []struct {
 	{42, &postgresMigration42},
 	{43, &postgresMigration43},
 	{44, &postgresMigration44},
+	{45, &postgresMigration45},
 }
 
 const (
-	postgresBaselineVersion = 44
+	postgresBaselineVersion = 45
 	postgresLockNamespace   = 0x41535552 // ASUR, scoped to the connected database.
 	postgresRuntimeLock     = 1
 	postgresMigrationLock   = 2

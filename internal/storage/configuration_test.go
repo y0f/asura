@@ -30,7 +30,7 @@ func configurationFixture() *ConfigurationSnapshot {
 			{ID: 52, Name: "same display name", Description: "heartbeat", Type: "heartbeat", Interval: 60, Timeout: 10, Enabled: true, GroupID: &group},
 		},
 		Rotations:          []*OnCallRotation{{ID: 61, Name: "duty", ChannelIDs: []int64{32, 31}, Period: "daily", CurrentIndex: 1, PeriodStartedAt: anchor, OverrideChannelID: &override, OverrideUntil: &until}},
-		Maintenance:        []*MaintenanceWindow{{ID: 71, Name: "weekly", MonitorIDs: []int64{52, 51}, StartTime: anchor, EndTime: until, Recurring: "cron", CronExpr: "0 2 * * 0", Active: true}},
+		Maintenance:        []*MaintenanceWindow{{ID: 71, Name: "weekly", MonitorIDs: []int64{52, 51}, StartTime: anchor, EndTime: until, Recurring: "cron", CronExpr: "0 2 * * 0", Active: true, ShowOnStatusPages: true}},
 		StatusPages:        []*StatusPage{{ID: 81, Slug: "public", Title: "Service health", Description: "description", CustomCSS: ".brand{color:blue}", ShowIncidents: true, Enabled: true, APIEnabled: true, SortOrder: 3, LogoURL: "https://example.test/logo.svg", FaviconURL: "https://example.test/favicon.ico", CustomHeaderHTML: "<p>Service health</p>", PasswordHash: "$fixture-hash", PasswordEnabled: true, AnalyticsScript: "<script>void 0</script>"}},
 		StatusPageMonitors: []StatusPageMonitor{{PageID: 81, MonitorID: 52, SortOrder: 1, GroupName: "Jobs"}, {PageID: 81, MonitorID: 51, SortOrder: 2, GroupName: "Web"}},
 		HeartbeatGrace:     map[int64]int{52: 37},
@@ -87,7 +87,7 @@ func TestConfigurationRoundTripRemapsEveryRelationship(t *testing.T) {
 	if !reflect.DeepEqual(got.EscalationPolicies[0].Steps[0].NotificationChannelIDs, channels) || !reflect.DeepEqual(got.Rotations[0].ChannelIDs, channels) || *got.Rotations[0].OverrideChannelID != got.Channels[1].ID || got.Rotations[0].CurrentIndex != 1 || !got.Rotations[0].PeriodStartedAt.Equal(data.Rotations[0].PeriodStartedAt) || !got.Rotations[0].OverrideUntil.Equal(*data.Rotations[0].OverrideUntil) {
 		t.Fatal("escalation routing or rotation phase lost")
 	}
-	if !reflect.DeepEqual(got.Maintenance[0].MonitorIDs, []int64{got.Monitors[1].ID, got.Monitors[0].ID}) || got.Maintenance[0].CronExpr != data.Maintenance[0].CronExpr || !got.Maintenance[0].Active || got.StatusPageMonitors[0].MonitorID != got.Monitors[1].ID || got.StatusPageMonitors[0].PageID != got.StatusPages[0].ID || got.StatusPageMonitors[0].GroupName != "Jobs" {
+	if !reflect.DeepEqual(got.Maintenance[0].MonitorIDs, []int64{got.Monitors[1].ID, got.Monitors[0].ID}) || got.Maintenance[0].CronExpr != data.Maintenance[0].CronExpr || !got.Maintenance[0].Active || !got.Maintenance[0].ShowOnStatusPages || got.StatusPageMonitors[0].MonitorID != got.Monitors[1].ID || got.StatusPageMonitors[0].PageID != got.StatusPages[0].ID || got.StatusPageMonitors[0].GroupName != "Jobs" {
 		t.Fatal("maintenance/page references lost")
 	}
 	hb := result.Heartbeats[0]
