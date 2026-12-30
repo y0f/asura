@@ -252,7 +252,7 @@ func TestResponsesMatchSpecification(t *testing.T) {
 	site1, err := store.GetMonitor(ctx, 1)
 	must(err)
 	must(store.RecordMonitorCheck(ctx, site1, &storage.CheckResult{MonitorID: 1, Status: "up"}, nil, &storage.CheckEffects{
-		ContentChange: &storage.ContentChange{MonitorID: 1, OldHash: "a", NewHash: "b", Diff: "-a\n+b", OldBody: "a", NewBody: "b"}}))
+		ContentChange: &storage.ContentChange{MonitorID: 1, OldHash: "a", NewHash: "b", Diff: "-a\n+b"}}))
 	open := &storage.Incident{MonitorID: 1, Status: "open", Severity: "critical", Cause: "server error", StartedAt: now}
 	must(store.CreateIncident(ctx, open))
 

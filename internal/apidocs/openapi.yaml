@@ -1353,7 +1353,7 @@ components:
         agent_name: {type: string, description: Agent name. Needs `agents.read`., examples: [frankfurt]}
         message: {type: string, description: Error or detail. Needs `diagnostics.read`., examples: [""]}
         headers: {type: string, description: Response headers as JSON. Needs `diagnostics.read`., examples: ['{"Content-Type":"application/json"}']}
-        body: {type: string, description: Response body. Needs `diagnostics.read`., examples: [""]}
+        body: {type: string, description: "Response body, kept for the server's own checks while `track_changes` is on. Empty when an earlier check with the same `body_hash` already holds it. Needs `diagnostics.read`.", examples: [""]}
         body_hash: {type: string, description: Body hash. Needs `diagnostics.read`., examples: [9f86d081884c]}
         cert_fingerprint: {type: string, description: Certificate hash. Needs `diagnostics.read`., examples: [""]}
         dns_records: {type: string, description: DNS answers as JSON. Needs `diagnostics.read`., examples: [""]}

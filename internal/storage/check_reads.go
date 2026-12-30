@@ -76,12 +76,13 @@ func (s *SQLStore) GetLatestCheckSummary(ctx context.Context, monitorID int64, a
 	return s.latestCheckResult(ctx, monitorID, false, access...)
 }
 
-// GetCheckBody returns the latest response with the given hash that Asura itself
-// received. Agents report hashes without bodies.
+// GetCheckBody returns the latest stored response with the given hash that Asura
+// itself received. Agents report hashes without bodies, and a check that repeats
+// a stored response leaves its body empty.
 func (s *SQLStore) GetCheckBody(ctx context.Context, monitorID int64, hash string) (string, error) {
 	var body string
 	err := s.readDB.QueryRowContext(ctx, `SELECT body FROM check_results
-		WHERE monitor_id=? AND body_hash=? AND agent_id IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`, monitorID, hash).Scan(&body)
+		WHERE monitor_id=? AND body_hash=? AND agent_id IS NULL AND body!='' ORDER BY created_at DESC, id DESC LIMIT 1`, monitorID, hash).Scan(&body)
 	return body, err
 }
 

@@ -2,11 +2,14 @@ package monitor
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/y0f/asura/v4/internal/checker"
@@ -110,6 +113,105 @@ func TestContentChangeSkipsFailedChecks(t *testing.T) {
 	if len(list) != 1 || !strings.HasPrefix(list[0].Diff, "-version one") {
 		t.Fatalf("changes: %+v", *list[0])
 	}
+}
+
+func TestUnchangedBodyIsStoredOnce(t *testing.T) {
+	s, p := newCountingPipeline(t)
+	mon := createTestMonitor(t, s, &storage.Monitor{TrackChanges: true, AgentEnabled: true})
+	agent := assignTestAgents(t, s, mon, 1)[0]
+	check := func(body, hash string) {
+		p.handleResult(t.Context(), WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", Body: body, BodyHash: hash}})
+	}
+	check("version one", "1")
+	check("version one", "1")
+	check("", "") // Failed before a response.
+	if err := p.ProcessAgentResult(t.Context(), mon, &storage.CheckResult{MonitorID: mon.ID, Status: "up", BodyHash: "agent", AgentID: &agent}); err != nil {
+		t.Fatal(err)
+	}
+	check("version one", "1")
+	check("version two", "2")
+	check("version one", "1")
+
+	var bodies []string
+	for _, result := range s.inserted {
+		bodies = append(bodies, result.Body)
+	}
+	if want := []string{"version one", "", "", "", "", "version two", "version one"}; !slices.Equal(bodies, want) {
+		t.Errorf("stored bodies %q, want %q", bodies, want)
+	}
+	changes, err := s.ListContentChanges(t.Context(), mon.ID, storage.Pagination{Page: 1, PerPage: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := changes.Data.([]*storage.ContentChange)
+	if len(list) != 2 || !strings.HasPrefix(list[1].Diff, "-version one") || !strings.HasPrefix(list[0].Diff, "-version two") {
+		t.Errorf("changes: %+v", list)
+	}
+}
+
+// Commands and domain lookups return a body without a hash.
+func TestBodyWithoutHashIsAlwaysStored(t *testing.T) {
+	s, p := newCountingPipeline(t)
+	mon := createTestMonitor(t, s, &storage.Monitor{TrackChanges: true})
+	for _, body := range []string{"output one", "output two"} {
+		p.handleResult(t.Context(), WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", Body: body}})
+		if got := s.inserted[len(s.inserted)-1].Body; got != body {
+			t.Errorf("stored body %q, want %q", got, body)
+		}
+	}
+}
+
+func TestBodyIsStoredAgainAfterAFailedDeletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p := newCountingPipeline(t)
+		mon := createTestMonitor(t, s, &storage.Monitor{TrackChanges: true})
+		check := func() {
+			p.handleResult(t.Context(), WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", Body: "version one", BodyHash: "1"}})
+		}
+		check()
+		// What a deletion leaves when it fails after the history.
+		time.Sleep(2 * time.Hour)
+		if _, err := s.PurgeOldData(t.Context(), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.GetCheckBody(t.Context(), mon.ID, "1"); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("the history is still there: %v", err)
+		}
+		p.ReloadMonitors()
+		check()
+		if body, err := s.GetCheckBody(t.Context(), mon.ID, "1"); err != nil || body != "version one" {
+			t.Fatalf("stored body %q, %v", body, err)
+		}
+	})
+}
+
+func TestUnchangedBodyOutlivesRetention(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p := newCountingPipeline(t)
+		mon := createTestMonitor(t, s, &storage.Monitor{TrackChanges: true})
+		for range 72 {
+			p.handleResult(t.Context(), WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", Body: "version one", BodyHash: "1"}})
+			time.Sleep(time.Hour)
+			if _, err := s.PurgeOldData(t.Context(), time.Now().Add(-24*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p.handleResult(t.Context(), WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", Body: "version two", BodyHash: "2"}})
+		changes, err := s.ListContentChanges(t.Context(), mon.ID, storage.Pagination{Page: 1, PerPage: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list := changes.Data.([]*storage.ContentChange); len(list) != 1 || !strings.HasPrefix(list[0].Diff, "-version one") {
+			t.Errorf("changes: %+v", list)
+		}
+		checks, err := s.ListCheckResults(t.Context(), mon.ID, storage.Pagination{Page: 1, PerPage: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if checks.Total > 25 {
+			t.Errorf("%d checks survived the retention", checks.Total)
+		}
+	})
 }
 
 func TestRepeatedAgentResultCountsOnce(t *testing.T) {

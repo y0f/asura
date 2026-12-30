@@ -383,7 +383,7 @@ func TestOutboxNeverStoresSecretsOrDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.RecordMonitorCheck(ctx, mon, &CheckResult{MonitorID: mon.ID, Status: "up"}, nil,
-		&CheckEffects{ContentChange: &ContentChange{Diff: "body-secret", OldBody: "body-secret", NewBody: "body-secret"}}); err != nil {
+		&CheckEffects{ContentChange: &ContentChange{Diff: "body-secret"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.EnqueueNotification(ctx, ReminderEvent(inc, time.Hour, time.Now())); err != nil {
@@ -786,7 +786,7 @@ func TestStorageAcceptsMalformedText(t *testing.T) {
 	mon := newTestMonitor(t, s, "malformed")
 	const raw, clean = "bad\xff\x00text", "bad�text"
 	if err := s.RecordMonitorCheck(ctx, mon, &CheckResult{MonitorID: mon.ID, Status: "down", Message: raw, Headers: raw, Body: raw, DNSRecords: raw},
-		&MonitorStatus{MonitorID: mon.ID, Status: "down"}, &CheckEffects{ContentChange: &ContentChange{OldBody: raw, NewBody: raw, Diff: raw}}); err != nil {
+		&MonitorStatus{MonitorID: mon.ID, Status: "down"}, &CheckEffects{ContentChange: &ContentChange{Diff: raw}}); err != nil {
 		t.Fatalf("malformed response lost the check: %v", err)
 	}
 	stored, err := s.GetLatestCheckResult(ctx, mon.ID)

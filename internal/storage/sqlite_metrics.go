@@ -11,9 +11,9 @@ import (
 func insertContentChange(ctx context.Context, writer insertIDExecutor, c *ContentChange) error {
 	now := formatTime(time.Now())
 	id, err := insertID(ctx, writer,
-		`INSERT INTO content_changes (monitor_id, old_hash, new_hash, diff, old_body, new_body, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		c.MonitorID, c.OldHash, c.NewHash, c.Diff, c.OldBody, c.NewBody, now)
+		`INSERT INTO content_changes (monitor_id, old_hash, new_hash, diff, created_at)
+		 VALUES (?, ?, ?, ?, ?)`,
+		c.MonitorID, c.OldHash, c.NewHash, c.Diff, now)
 	if err != nil {
 		return err
 	}

@@ -55,11 +55,11 @@ func (s *Monitors) Bulk(ctx context.Context, actor Actor, in MonitorBulk) (int64
 		return 0, err
 	}
 	affected, err := s.applyBulk(ctx, actor, in)
+	s.reloadMonitors() // Also after a failure, when part of the history may be gone.
 	if err != nil {
 		return 0, StoreError(err, monitorMissing, "bulk operation failed")
 	}
 	s.audit.record(ctx, actor, "bulk_"+in.Action, monitorEntity, 0, fmt.Sprintf("ids=%v", in.IDs))
-	s.reloadMonitors()
 	return affected, nil
 }
 

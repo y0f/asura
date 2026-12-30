@@ -175,8 +175,6 @@ type ContentChange struct {
 	OldHash   string    `json:"old_hash"`
 	NewHash   string    `json:"new_hash"`
 	Diff      string    `json:"diff"`
-	OldBody   string    `json:"-"` // not exposed in API
-	NewBody   string    `json:"-"` // not exposed in API
 	CreatedAt time.Time `json:"created_at"`
 }
 
