@@ -18,6 +18,9 @@ const (
 	outboxPoll = time.Second
 	// outboxPause lets completions of a fast drain share one claim query.
 	outboxPause = 100 * time.Millisecond
+	// channelPause is shorter because each claim takes one alert per channel,
+	// and costs little with few channels.
+	channelPause = 10 * time.Millisecond
 	// outboxLease must exceed the longest attempt plus the shutdown grace, or
 	// a delivery could be claimed again while it is still being sent.
 	outboxLease    = 2 * time.Minute
@@ -57,6 +60,7 @@ type outboxWorker struct {
 	maxAge      time.Duration
 	timeout     time.Duration
 	poll        time.Duration
+	pause       time.Duration
 	grace       time.Duration
 	backoff     time.Duration
 	send        func(context.Context, *storage.OutboxDelivery) error
@@ -137,7 +141,7 @@ func (w *outboxWorker) run(ctx context.Context) {
 		case <-ctx.Done():
 		case <-ticker.C:
 		case <-freed:
-			wait(ctx, outboxPause)
+			wait(ctx, w.pause)
 		}
 	}
 
