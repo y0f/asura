@@ -451,6 +451,33 @@ func TestLateAlertsSaySo(t *testing.T) {
 	}
 }
 
+func TestContentAlertNamesTheMonitor(t *testing.T) {
+	store := newStore(t)
+	newChannel(t, store, "fixture", `{}`)
+	mon := newMonitor(t, store)
+	if err := store.RecordMonitorCheck(t.Context(), mon, &storage.CheckResult{MonitorID: mon.ID, Status: "up"}, nil,
+		&storage.CheckEffects{ContentChange: &storage.ContentChange{OldHash: "old", NewHash: "new"}}); err != nil {
+		t.Fatal(err)
+	}
+	d := newTestDispatcher(t, store)
+	delivery := claimOne(t, store, storage.OutboxChannels)
+	check := func(when string) {
+		t.Helper()
+		p, err := d.payload(t.Context(), delivery)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := FormatMessage(p), "[CHANGE] Content changed for public name"; got != want {
+			t.Errorf("%s: %q, want %q", when, got, want)
+		}
+	}
+	check("existing monitor")
+	if err := store.DeleteMonitor(t.Context(), mon.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("deleted monitor")
+}
+
 func TestRemindersAndEscalationsStopOnceHandled(t *testing.T) {
 	store := newStore(t)
 	mon := newMonitor(t, store)
