@@ -213,6 +213,10 @@ func (b *EventBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
+	// Some proxies hold back the headers until the first bytes of the body.
+	if _, err := fmt.Fprint(w, ": open\n\n"); err != nil {
+		return
+	}
 	flusher.Flush()
 
 	ticker := time.NewTicker(b.heartbeatInterval)
