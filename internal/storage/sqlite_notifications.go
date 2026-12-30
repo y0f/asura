@@ -59,12 +59,16 @@ func (s *SQLStore) ListNotificationChannels(ctx context.Context) ([]*Notificatio
 	return channels, nil
 }
 
-func (s *SQLStore) DeleteNotificationChannel(ctx context.Context, id int64) error {
+// DeleteNotificationChannel names in a refusal only the monitors within access.
+func (s *SQLStore) DeleteNotificationChannel(ctx context.Context, id int64, access ...MonitorAccess) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.forgetChannel(ctx, tx, id, access); err != nil {
+		return err
+	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM notification_channels WHERE id=?", id)
 	if err != nil {
 		return err
@@ -73,10 +77,6 @@ func (s *SQLStore) DeleteNotificationChannel(ctx context.Context, id int64) erro
 		return err
 	} else if count != 1 {
 		return sql.ErrNoRows
-	}
-	gone := func(channel int64) bool { return channel == id }
-	if err := s.forgetChannels(ctx, tx, gone, false); err != nil {
-		return err
 	}
 	return tx.Commit()
 }

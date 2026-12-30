@@ -50,6 +50,8 @@ During maintenance, Asura holds the alert until the window ends. If the incident
 
 A monitor alerts every enabled channel, or only the ones you select on it (`notification_channel_ids` in the API). Escalation steps use their own routing.
 
+You cannot delete the only channel selected on a monitor, because without a selection the monitor would alert every channel. Select another channel on it first, or clear the selection if every channel may be alerted.
+
 If a channel received an alert for an incident, including an escalation, its minimum severity no longer blocks acknowledgements or the resolution for that incident. The monitor's channel selection and the channel's event filter still apply.
 
 ## Channel settings {#channels}

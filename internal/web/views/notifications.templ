@@ -160,7 +160,7 @@ templ NotificationListPage(p NotificationListParams) {
 												@EditIconButton(ch.Name, ChannelEditJSON(ch))
 											}
 											if p.Can("notifications.delete") {
-												@DeleteButton(ch.Name, fmt.Sprintf("%s/notifications/%d/delete", p.BasePath, ch.ID), "Alerts are no longer sent to it. The only channel of a rotation or escalation step cannot be deleted.")
+												@DeleteButton(ch.Name, fmt.Sprintf("%s/notifications/%d/delete", p.BasePath, ch.ID), "Alerts are no longer sent to it. The only channel of a rotation, escalation step or monitor cannot be deleted.")
 											}
 										</div>
 									</td>
