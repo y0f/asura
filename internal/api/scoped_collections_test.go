@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -156,5 +157,17 @@ func TestMaintenanceRequestsRequireFullTargetAndActionCoverage(t *testing.T) {
 	var created map[string]json.RawMessage
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || w.Code != 201 || len(created) != 1 || created["id"] == nil {
 		t.Fatalf("write-only creation response: %d %s %v", w.Code, w.Body, err)
+	}
+}
+
+func TestMonitorSearchLimitCountsCharacters(t *testing.T) {
+	h, _, _, _ := collectionFixture(t)
+	for length, want := range map[int]int{255: http.StatusOK, 256: http.StatusBadRequest} {
+		r := httptest.NewRequest("GET", "/api/v1/monitors?q="+url.QueryEscape(strings.Repeat("é", length)), nil)
+		w := httptest.NewRecorder()
+		h.ListMonitors(w, r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, &config.APIKeyConfig{Name: "admin", SuperAdmin: true})))
+		if w.Code != want {
+			t.Errorf("%d characters: status %d, want %d: %s", length, w.Code, want, w.Body)
+		}
 	}
 }
