@@ -88,7 +88,8 @@ The database changes when 4.1.3 first starts, so make a backup. Existing channel
 | Use cron maintenance without a time zone, on a server that is not in UTC | It now also holds back SLA alerts at the server's time. Before, that one check read it in UTC |
 | Filter alerts by their text | `incident.resolved` ends with the duration, and `content.changed` has the name of the monitor |
 | Ping heartbeats with `?status=down` | That now counts as a failure |
-| Read `body` of checks through the API | It can be empty when an earlier check holds the same body. Compare `body_hash` instead, which covers the part of the response that Asura reads, at most 1 MiB |
+| Read `body` of checks through the API | It can be empty when an earlier check holds the same body. Take it from the latest earlier check that has the same `body_hash` and a body |
+| Use conditions on the body with the method TRACE or TRACK | Replace them, for example with one on the status code. Asura no longer reads that body, so it counts as empty |
 | Saved a CA certificate through the API without mutual TLS | It was ignored and now counts. If it does not belong to the server or is not valid PEM, the monitor goes down, and a configuration export with it may not import. Correct or remove it before you upgrade |
 | Use very large regular expressions in conditions, such as nested repeats of thousands | Shorten them: a condition over the limit now fails |
 | Delete channels with a script | A channel that is the only one of a monitor gives a 409 |
