@@ -218,8 +218,9 @@ func (s *SQLStore) GetLatestResponseTimes(ctx context.Context, access ...Monitor
 // The first and last hour hold only what lies between from and to.
 //
 // Closed hours come from their summaries, which saves reading every check. The
-// checks themselves are read where a summary is missing, partly outside the
-// period, or has a response time that includes failed checks.
+// checks themselves are read where a summary is missing or partly outside the
+// period, and for the response time of an hour with failures, because its
+// summary includes the failed checks.
 func (s *SQLStore) GetMonitorHours(ctx context.Context, monitorIDs []int64, from, to time.Time, access ...MonitorAccess) (map[int64][]*MonitorHour, error) {
 	result := make(map[int64][]*MonitorHour, len(monitorIDs))
 	if len(monitorIDs) == 0 {
@@ -241,27 +242,30 @@ func (s *SQLStore) GetMonitorHours(ctx context.Context, monitorIDs []int64, from
 	placeholders, args := bulkArgs(monitorIDs)
 	clause, accessArgs := monitorAccessSQL("m", access)
 	args = append(append(args, accessArgs...),
-		first.Format(hourFormat), closed.Format(hourFormat),
-		formatTime(from), formatTime(first), formatTime(closed), formatTime(to))
+		formatTime(from), formatTime(first), formatTime(closed), formatTime(to),
+		first.Format(hourFormat), closed.Format(hourFormat))
+	response := s.readDB.dialect.integer("AVG(CASE WHEN c.status!='down' THEN c.response_time END)")
+	// Joined to bounds from another table, PostgreSQL cannot tell how few checks
+	// it needs and scans them all. So both ends name their bounds, and each hour
+	// with failures is looked up on its own.
 	rows, err := s.readDB.QueryContext(ctx,
 		`WITH picked AS (
 		   SELECT m.id FROM monitors m WHERE m.id IN (`+placeholders+`) AND m.type NOT IN ('manual','heartbeat')`+clause+`
-		 ), summaries AS (
-		   SELECT h.monitor_id, h.hour, h.total, h.up_count, h.avg_rt, h.down_count
-		   FROM picked CROSS JOIN check_result_hourly h
-		   WHERE h.monitor_id=picked.id AND h.hour>=? AND h.hour<? AND h.observation_kind='probe'
-		 ), spans AS (
-		   SELECT id, CAST(? AS TEXT) AS since, CAST(? AS TEXT) AS until FROM picked
-		   UNION ALL SELECT id, CAST(? AS TEXT), CAST(? AS TEXT) FROM picked
-		   UNION ALL SELECT monitor_id, hour || ':00', hour || ':99' FROM summaries WHERE down_count>0
+		 ), ends AS (
+		   SELECT c.monitor_id, c.created_at, c.status, c.response_time FROM picked CROSS JOIN check_results c
+		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe'
+		   UNION ALL
+		   SELECT c.monitor_id, c.created_at, c.status, c.response_time FROM picked CROSS JOIN check_results c
+		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe'
 		 )
-		 SELECT monitor_id, hour, total, up_count, avg_rt FROM summaries WHERE down_count=0
+		 SELECT h.monitor_id, h.hour, h.total, h.up_count, CASE WHEN h.down_count=0 THEN h.avg_rt ELSE (
+		   SELECT `+response+` FROM check_results c
+		   WHERE c.monitor_id=h.monitor_id AND c.created_at>=h.hour || ':00' AND c.created_at<h.hour || ':99' AND c.observation_kind='probe') END
+		 FROM picked CROSS JOIN check_result_hourly h
+		 WHERE h.monitor_id=picked.id AND h.hour>=? AND h.hour<? AND h.observation_kind='probe'
 		 UNION ALL
-		 SELECT c.monitor_id, SUBSTR(c.created_at,1,13), COUNT(*), SUM(CASE WHEN c.status='up' THEN 1 ELSE 0 END),
-		        `+s.readDB.dialect.integer("AVG(CASE WHEN c.status!='down' THEN c.response_time END)")+`
-		 FROM spans CROSS JOIN check_results c
-		 WHERE c.monitor_id=spans.id AND c.created_at>=spans.since AND c.created_at<spans.until AND c.observation_kind='probe'
-		 GROUP BY c.monitor_id, SUBSTR(c.created_at,1,13)
+		 SELECT c.monitor_id, SUBSTR(c.created_at,1,13), COUNT(*), SUM(CASE WHEN c.status='up' THEN 1 ELSE 0 END), `+response+`
+		 FROM ends c GROUP BY c.monitor_id, SUBSTR(c.created_at,1,13)
 		 ORDER BY 1, 2`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query monitor hours: %w", err)
