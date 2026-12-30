@@ -307,7 +307,9 @@ func runBaselineWorker(ctx context.Context, store storage.Store, logger *slog.Lo
 				continue
 			}
 			if count < 30 {
-				continue
+				// Slow checks are degraded and do not count, so keeping an old
+				// baseline could leave the monitor degraded forever.
+				avg, stddev = 0, 0
 			}
 			if err := store.UpdateBaseline(ctx, mon.ID, avg, stddev); err != nil {
 				logger.Error("baseline: update", "monitor_id", mon.ID, "error", err)
