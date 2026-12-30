@@ -49,6 +49,8 @@ Caddy obtains the certificate itself.
 
 ```
 monitor.example.com {
+    @signed_out not header Cookie *asura_session=*
+    encode @signed_out zstd gzip
     reverse_proxy 127.0.0.1:8090
 }
 ```
@@ -58,9 +60,16 @@ Under a path:
 ```
 example.com {
     redir /asura /asura/ permanent
+    @signed_out {
+        path /asura/*
+        not header Cookie *asura_session=*
+    }
+    encode @signed_out zstd gzip
     reverse_proxy /asura/* 127.0.0.1:8090
 }
 ```
+
+`encode` compresses pages, scripts and JSON. It skips signed-in browsers, because the size of a compressed page that repeats text from the request can reveal other text on that page (BREACH).
 
 ## Nginx {#nginx}
 
@@ -73,7 +82,7 @@ sudo ln -s /etc/nginx/sites-available/asura /etc/nginx/sites-enabled/asura
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Keep the proxy headers and do not add a path to `proxy_pass`: Asura expects the full path. Live updates need response buffering off, which Asura asks for with `X-Accel-Buffering: no`. Do not configure nginx to ignore that header.
+The example leaves compression off for signed-in browsers, for [the same reason](#caddy). Keep the proxy headers and do not add a path to `proxy_pass`: Asura expects the full path. Live updates need response buffering off, which Asura asks for with `X-Accel-Buffering: no`. Do not configure nginx to ignore that header.
 
 ## Use your own interface {#api-only}
 
@@ -91,6 +100,7 @@ Let your proxy send Asura only what belongs to it. The rest of the address, with
 ```
 example.com {
     @asura path_regexp ^/(api/.*|metrics|[a-z0-9-]+/(confirm|unsubscribe))$
+    encode @asura zstd gzip
     reverse_proxy @asura 127.0.0.1:8090
     reverse_proxy 127.0.0.1:3000
 }
