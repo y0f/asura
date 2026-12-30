@@ -231,3 +231,38 @@ echo 'PASS replacement-recheck'
     [[ "$(stat -c %a "$LICENSE_DIR")" == 755 ]]
     echo 'PASS installed-notices'
 )
+
+# The range is a plain file here, so no kernel setting is touched.
+ping_case() (
+    local name=$1 before=$2 after=$3 output=$4 case_dir="$TEST_DIR/ping-$1"
+    PING_RANGE="$case_dir/range"
+    PING_CONFIG="$case_dir/sysctl.d/00-asura-ping.conf"
+    mkdir -p "$case_dir"
+    [[ "$before" == missing ]] || printf '%s\n' "$before" > "$PING_RANGE"
+    [[ "$name" != unwritable ]] || printf 'not a directory\n' > "$case_dir/sysctl.d"
+    getent() { echo 'asura:x:997:'; }
+
+    allow_ping > "$case_dir/output" 2>&1
+    [[ "$before" == missing || "$(cat "$PING_RANGE")" == "$after" ]]
+    if [[ -n "$output" ]]; then
+        grep -qF -- "$output" "$case_dir/output"
+    else
+        [[ ! -s "$case_dir/output" ]]
+    fi
+    if [[ "$name" == closed ]]; then
+        grep -qx 'net.ipv4.ping_group_range = 997 997' "$PING_CONFIG"
+        rm "$PING_CONFIG"
+        allow_ping
+    fi
+    [[ ! -e "$PING_CONFIG" ]]
+    echo "PASS ping-$name"
+)
+
+ping_case closed $'1\t0' '997 997' 'may send pings'
+ping_case everyone $'0\t2147483647' $'0\t2147483647' ''
+ping_case first $'997\t1000' $'997\t1000' ''
+ping_case last $'100\t997' $'100\t997' ''
+ping_case below $'0\t996' $'0\t996' 'leaves out the group'
+ping_case above $'1000\t2000' $'1000\t2000' 'leaves out the group'
+ping_case unwritable $'1\t0' '997 997' 'Could not'
+ping_case missing missing '' 'Could not'
