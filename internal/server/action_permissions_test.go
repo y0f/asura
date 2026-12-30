@@ -67,11 +67,10 @@ func permissionRoutes() []permissionRoute {
 	}
 	add(false, "POST", "/api/v1/monitors/999/clone", "monitors.read", "monitors.clone")
 	add(true, "POST", "/monitors/999/clone", "monitors.read", "monitors.clone")
-	for _, action := range []struct{ path, scope string }{{"ack", "acknowledge"}, {"resolve", "resolve"}} {
+	for _, action := range []struct{ path, scope string }{{"ack", "acknowledge"}, {"resolve", "resolve"}, {"severity", "severity"}} {
 		add(false, "POST", "/api/v1/incidents/999/"+action.path, "incidents."+action.scope)
 		add(true, "POST", "/incidents/999/"+action.path, "incidents."+action.scope)
 	}
-	add(false, "POST", "/api/v1/incidents/999/severity", "incidents.severity")
 	add(false, "DELETE", "/api/v1/incidents/999", "incidents.delete")
 	add(true, "POST", "/incidents/999/delete", "incidents.delete")
 	for _, action := range []struct{ path, scope string }{

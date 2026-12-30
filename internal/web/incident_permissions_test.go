@@ -44,7 +44,7 @@ func TestIncidentWebScopesAndWriteOnlyRedirect(t *testing.T) {
 		return &cfg.Auth.APIKeys[0]
 	}
 	do := func(handler http.HandlerFunc, action, method string, allowed bool) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "/console/incidents/"+strconvI(inc.ID), nil)
+		r := httptest.NewRequest(method, "/console/incidents/"+strconvI(inc.ID)+"?severity=major", nil)
 		r.SetPathValue("id", strconvI(inc.ID))
 		r = r.WithContext(context.WithValue(ctx, httputil.CtxKeyAPIKey, key(action, allowed)))
 		w := httptest.NewRecorder()
@@ -58,6 +58,7 @@ func TestIncidentWebScopesAndWriteOnlyRedirect(t *testing.T) {
 		{"incidents.read", "GET", h.IncidentDetail},
 		{"incidents.acknowledge", "POST", h.IncidentAck},
 		{"incidents.resolve", "POST", h.IncidentResolve},
+		{"incidents.severity", "POST", h.IncidentSeverity},
 		{"incidents.delete", "POST", h.IncidentDelete},
 	} {
 		w := do(tc.handler, tc.action, tc.method, false)
@@ -81,6 +82,11 @@ func TestIncidentWebScopesAndWriteOnlyRedirect(t *testing.T) {
 	if err != nil || stored.Status != "acknowledged" || stored.AcknowledgedBy != "operator" {
 		t.Fatalf("authorized acknowledgement failed: %+v, %v", stored, err)
 	}
+	w = do(h.IncidentSeverity, "incidents.severity", "POST", true)
+	stored, err = store.GetIncident(ctx, inc.ID)
+	if w.Code != http.StatusSeeOther || err != nil || stored.Severity != "major" {
+		t.Fatalf("authorized severity change failed: %d %+v, %v", w.Code, stored, err)
+	}
 }
 
 type failedIncidentTransitionStore struct{ storage.Store }
@@ -92,8 +98,8 @@ func (failedIncidentTransitionStore) TransitionIncident(context.Context, int64, 
 func TestIncidentWebPersistenceFailureDoesNotReportSuccess(t *testing.T) {
 	h, store := storeHandler(t)
 	h.useStore(failedIncidentTransitionStore{store})
-	for _, handler := range []http.HandlerFunc{h.IncidentAck, h.IncidentResolve} {
-		r := adminRequest("POST", "/incidents/1", nil)
+	for _, handler := range []http.HandlerFunc{h.IncidentAck, h.IncidentResolve, h.IncidentSeverity} {
+		r := adminRequest("POST", "/incidents/1?severity=major", nil)
 		r.SetPathValue("id", "1")
 		w := httptest.NewRecorder()
 		handler(w, r)

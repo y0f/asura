@@ -201,6 +201,9 @@ templ IncidentDetailPage(p IncidentDetailParams) {
 							}
 						}
 					</dl>
+					if p.Incident.Status != "resolved" && p.CanMonitor("incidents.severity", p.Incident.MonitorID, p.Incident.MonitorGroupID) {
+						@incidentSeverityForm(p)
+					}
 				</section>
 				<section class="card" aria-labelledby="inc-timeline">
 					<h2 id="inc-timeline">Timeline</h2>
@@ -222,4 +225,19 @@ templ IncidentDetailPage(p IncidentDetailParams) {
 		</div>
 		@LiveUpdates(p.BasePath, "incident-detail")
 	}
+}
+
+// incidentSeverityForm survives live refreshes so a choice is kept. Its id holds
+// the severity, so that a change made elsewhere replaces it.
+templ incidentSeverityForm(p IncidentDetailParams) {
+	<form id={ "incident-severity-" + p.Incident.Severity } hx-preserve="true" method="POST" action={ templ.SafeURL(fmt.Sprintf("%s/incidents/%d/severity", p.BasePath, p.Incident.ID)) } class="fields">
+		@SelectField(Field{ID: "incident-severity", Name: "severity", Label: "New severity", Hint: "Raising it above the highest severity announced so far sends another alert."}) {
+			for _, severity := range []string{"warning", "minor", "major", "critical"} {
+				@Option(severity, capitalize(severity), severity == p.Incident.Severity)
+			}
+		}
+		<div class="cluster">
+			<button type="submit" class="btn-secondary">Change severity</button>
+		</div>
+	</form>
 }

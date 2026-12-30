@@ -92,6 +92,13 @@ func (h *Handler) IncidentResolve(w http.ResponseWriter, r *http.Request) {
 	h.changeIncident(w, r, "Incident resolved", h.app.Incidents.Resolve)
 }
 
+func (h *Handler) IncidentSeverity(w http.ResponseWriter, r *http.Request) {
+	severity := r.FormValue("severity")
+	h.changeIncident(w, r, "Severity set to "+severity, func(ctx context.Context, actor app.Actor, id int64) (*storage.Incident, error) {
+		return h.app.Incidents.SetSeverity(ctx, actor, id, severity)
+	})
+}
+
 func (h *Handler) changeIncident(w http.ResponseWriter, r *http.Request, message string, change func(context.Context, app.Actor, int64) (*storage.Incident, error)) {
 	id, ok := h.pathID(w, r)
 	if !ok {
