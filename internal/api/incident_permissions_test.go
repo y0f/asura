@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,41 @@ func TestIncidentRequestsKeepActionsAndRelatedReadsScoped(t *testing.T) {
 	hidden, err := env.store.GetIncident(ctx, incidents[1].ID)
 	if err != nil || hidden.Status != "open" || hidden.Severity != "warning" {
 		t.Fatalf("denied mutations changed hidden incident: %+v, %v", hidden, err)
+	}
+}
+
+func TestIncidentListSearchesOnlyWhatTheKeyMayRead(t *testing.T) {
+	h, store, groups, monitors := collectionFixture(t)
+	for i, m := range monitors {
+		m.Name = fmt.Sprintf("Shop %d", i)
+		if err := store.UpdateMonitor(t.Context(), m); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.RecordIncidentFailure(t.Context(), m.ID, "critical", fmt.Sprintf("timeout %d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin := &config.APIKeyConfig{Name: "admin", SuperAdmin: true}
+	scoped := incidentPermissionKey(t, "incidents.read", groups[0].ID)
+	for _, tc := range []struct {
+		key    *config.APIKeyConfig
+		search string
+		status int
+		total  int64
+	}{
+		{admin, "", 200, 2}, {admin, "shop", 200, 2}, {admin, " hop 1 ", 200, 1}, {admin, "timeout 0", 200, 1}, {admin, "zzzz", 200, 0},
+		{admin, strings.Repeat("é", 255), 200, 0}, {admin, strings.Repeat("é", 256), 400, 0},
+		{scoped, "", 200, 1}, {scoped, "shop", 200, 0}, {scoped, "timeout", 200, 0},
+	} {
+		r := httptest.NewRequest("GET", "/api/v1/incidents?q="+url.QueryEscape(tc.search), nil)
+		w := httptest.NewRecorder()
+		h.ListIncidents(w, r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, tc.key)))
+		var list struct {
+			Total int64 `json:"total"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || w.Code != tc.status || list.Total != tc.total {
+			t.Errorf("%s searching %q: %d, total %d, want %d, total %d (%v)", tc.key.Name, tc.search, w.Code, list.Total, tc.status, tc.total, err)
+		}
 	}
 }
 
