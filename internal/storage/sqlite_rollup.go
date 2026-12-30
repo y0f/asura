@@ -21,7 +21,7 @@ func (s *SQLStore) RollupHourly(ctx context.Context, hour string) error {
 		   SELECT monitor_id, observation_kind, status,
 		          CASE WHEN response_time < 0 THEN 0 WHEN response_time > ? THEN ? ELSE response_time END AS response_time
 		   FROM check_results
-		   WHERE created_at >= ? AND created_at < ?
+		   WHERE created_at >= ? AND created_at < ? AND maintenance=0
 		 ),
 		 windowed AS (
 		   SELECT monitor_id, observation_kind, response_time,

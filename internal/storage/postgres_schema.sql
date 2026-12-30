@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS check_results (
 	cert_fingerprint TEXT COLLATE "C"    NOT NULL DEFAULT '',
 	dns_records      TEXT COLLATE "C"    NOT NULL DEFAULT '',
 	agent_id         BIGINT DEFAULT NULL,
+	maintenance      BIGINT NOT NULL DEFAULT 0,
 	created_at       TEXT COLLATE "C"    NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
 );
 

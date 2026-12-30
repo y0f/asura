@@ -87,7 +87,7 @@ func (s *SQLStore) GetResponseTimeSeries(ctx context.Context, monitorID int64, f
 	rollups := s.GetTimeSeriesFromHourly
 	switch span := to.Sub(from); {
 	case span <= 7*24*time.Hour:
-		return s.rawTimeSeries(ctx, monitorID, from, to, maxPoints, access...)
+		return s.rawTimeSeries(ctx, monitorID, from, to, maxPoints, "", access...)
 	case span > 90*24*time.Hour:
 		rollups = s.GetTimeSeriesFromDaily
 	}
@@ -98,19 +98,22 @@ func (s *SQLStore) GetResponseTimeSeries(ctx context.Context, monitorID int64, f
 
 	// Rollups hold completed hours and days only, so a new monitor has none yet.
 	// Its results span a small part of the range: divide only that into points.
+	// Rollups leave out checks during maintenance, so this does too.
+	const counted = " AND maintenance=0"
 	var first string
 	if err := s.readDB.QueryRowContext(ctx, `SELECT COALESCE(MIN(created_at), '') FROM check_results
-		WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?`,
+		WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?`+counted,
 		monitorID, formatTime(from), formatTime(to)).Scan(&first); err != nil {
 		return nil, fmt.Errorf("first check of time series: %w", err)
 	}
 	if first == "" {
 		return []*TimeSeriesPoint{}, nil
 	}
-	return s.rawTimeSeries(ctx, monitorID, parseTime(first), to, maxPoints, access...)
+	return s.rawTimeSeries(ctx, monitorID, parseTime(first), to, maxPoints, counted, access...)
 }
 
-func (s *SQLStore) rawTimeSeries(ctx context.Context, monitorID int64, from, to time.Time, maxPoints int, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
+// rawTimeSeries reads the checks themselves. The filter is SQL added to WHERE.
+func (s *SQLStore) rawTimeSeries(ctx context.Context, monitorID int64, from, to time.Time, maxPoints int, filter string, access ...MonitorAccess) ([]*TimeSeriesPoint, error) {
 	reader, release, err := s.monitorReader(ctx, monitorID, access...)
 	if err != nil {
 		return nil, err
@@ -128,7 +131,7 @@ func (s *SQLStore) rawTimeSeries(ctx context.Context, monitorID int64, from, to 
 
 	var count int64
 	err = reader.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?`,
+		`SELECT COUNT(*) FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?`+filter,
 		monitorID, fromStr, toStr).Scan(&count)
 	if err != nil {
 		return nil, fmt.Errorf("count time series: %w", err)
@@ -139,7 +142,7 @@ func (s *SQLStore) rawTimeSeries(ctx context.Context, monitorID int64, from, to 
 		rows, err = reader.QueryContext(ctx,
 			`SELECT created_at, response_time, status
 			 FROM check_results
-			 WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?
+			 WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?`+filter+`
 			 ORDER BY created_at ASC, id ASC`,
 			monitorID, fromStr, toStr)
 	} else {
@@ -156,7 +159,7 @@ func (s *SQLStore) rawTimeSeries(ctx context.Context, monitorID int64, from, to 
 			            ELSE 'up'
 			        END as status
 			 FROM check_results
-			 WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?
+			 WHERE monitor_id=? AND observation_kind='probe' AND created_at >= ? AND created_at < ?`+filter+`
 			 GROUP BY (`+s.readDB.dialect.epochSeconds("created_at")+` / ?)
 			 ORDER BY created_at ASC`,
 			monitorID, fromStr, toStr, bucketSecs)
@@ -214,8 +217,9 @@ func (s *SQLStore) GetLatestResponseTimes(ctx context.Context, access ...Monitor
 	return result, nil
 }
 
-// GetMonitorHours returns the hours with checks of each monitor, oldest first.
-// The first and last hour hold only what lies between from and to.
+// GetMonitorHours returns the hours with checks of each monitor, oldest first,
+// without the checks during maintenance. The first and last hour hold only what
+// lies between from and to.
 //
 // Closed hours come from their summaries, which saves reading every check. The
 // checks themselves are read where a summary is missing or partly outside the
@@ -253,14 +257,14 @@ func (s *SQLStore) GetMonitorHours(ctx context.Context, monitorIDs []int64, from
 		   SELECT m.id FROM monitors m WHERE m.id IN (`+placeholders+`) AND m.type NOT IN ('manual','heartbeat')`+clause+`
 		 ), ends AS (
 		   SELECT c.monitor_id, c.created_at, c.status, c.response_time FROM picked CROSS JOIN check_results c
-		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe'
+		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe' AND c.maintenance=0
 		   UNION ALL
 		   SELECT c.monitor_id, c.created_at, c.status, c.response_time FROM picked CROSS JOIN check_results c
-		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe'
+		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe' AND c.maintenance=0
 		 )
 		 SELECT h.monitor_id, h.hour, h.total, h.up_count, CASE WHEN h.down_count=0 THEN h.avg_rt ELSE (
 		   SELECT `+response+` FROM check_results c
-		   WHERE c.monitor_id=h.monitor_id AND c.created_at>=h.hour || ':00' AND c.created_at<h.hour || ':99' AND c.observation_kind='probe') END
+		   WHERE c.monitor_id=h.monitor_id AND c.created_at>=h.hour || ':00' AND c.created_at<h.hour || ':99' AND c.observation_kind='probe' AND c.maintenance=0) END
 		 FROM picked CROSS JOIN check_result_hourly h
 		 WHERE h.monitor_id=picked.id AND h.hour>=? AND h.hour<? AND h.observation_kind='probe'
 		 UNION ALL

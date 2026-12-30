@@ -569,20 +569,20 @@ func (s *SQLStore) GetResponseTimeStats(ctx context.Context, monitorID int64, fr
 // use RecordMonitorCheck; manual transitions have a separate insertion method.
 // Incoming observation kinds are never trusted.
 func (s *SQLStore) InsertCheckResult(ctx context.Context, r *CheckResult) error {
-	return insertCheckResult(ctx, s.writeDB, r)
+	return insertCheckResult(ctx, s.writeDB, r, false)
 }
 
-func insertCheckResult(ctx context.Context, writer monitorWriteExecutor, r *CheckResult) error {
+func insertCheckResult(ctx context.Context, writer monitorWriteExecutor, r *CheckResult, maintenance bool) error {
 	var certExpiry string
 	if r.CertExpiry != nil {
 		certExpiry = formatTime(*r.CertExpiry)
 	}
 	now := formatTime(time.Now())
 	id, err := insertID(ctx, writer,
-		`INSERT INTO check_results (monitor_id, status, response_time, status_code, message, headers, body, body_hash, cert_expiry, cert_fingerprint, dns_records, agent_id, created_at, observation_kind)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'probe')`,
+		`INSERT INTO check_results (monitor_id, status, response_time, status_code, message, headers, body, body_hash, cert_expiry, cert_fingerprint, dns_records, agent_id, maintenance, created_at, observation_kind)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'probe')`,
 		r.MonitorID, r.Status, r.ResponseTime, r.StatusCode, r.Message, r.Headers,
-		r.Body, r.BodyHash, nullStr(certExpiry), r.CertFingerprint, r.DNSRecords, r.AgentID, now)
+		r.Body, r.BodyHash, nullStr(certExpiry), r.CertFingerprint, r.DNSRecords, r.AgentID, boolToInt(maintenance), now)
 	if err != nil {
 		return err
 	}

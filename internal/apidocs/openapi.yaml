@@ -277,7 +277,7 @@ paths:
       operationId: getMonitorMetrics
       tags: [monitors]
       summary: Get uptime and latency
-      description: Uptime, check counts and response-time percentiles over a period. Manual and heartbeat monitors have no samples, so their values are `null`.
+      description: Uptime, check counts and response-time percentiles over a period. Uptime and check counts leave out checks during maintenance. Manual and heartbeat monitors have no samples, so their values are `null`.
       x-permissions: [monitors.read]
       parameters:
         - {name: from, in: query, description: Start of the period. Defaults to 24 hours ago., schema: {type: string, format: date-time}}
@@ -291,7 +291,7 @@ paths:
       operationId: getMonitorChart
       tags: [monitors]
       summary: Get response-time series
-      description: At most 500 points, ready to plot.
+      description: At most 500 points, ready to plot. `30d` leaves out checks during maintenance.
       x-permissions: [monitors.read]
       parameters: [{name: range, in: query, description: Period to cover., schema: {type: string, enum: [1h, 6h, 24h, 7d, 30d], default: 24h}}]
       responses:
@@ -303,7 +303,7 @@ paths:
       operationId: getMonitorSLA
       tags: [sla-reports]
       summary: Get a monitor's SLA status
-      description: This month's uptime and error budget. The monitor needs an `sla_target`; manual and heartbeat monitors have none.
+      description: This month's uptime and error budget, without checks during maintenance. The monitor needs an `sla_target`; manual and heartbeat monitors have none.
       x-permissions: [sla.read]
       responses:
         <<: *object
@@ -990,7 +990,7 @@ paths:
         "500": {description: The data could not be read. The body is an error badge., content: {image/svg+xml: {schema: {type: string}}}}
   /api/v1/badge/{id}/uptime:
     parameters: [{$ref: "#/components/parameters/MonitorID"}, {$ref: "#/components/parameters/BadgeLabel"}]
-    get: {operationId: getUptimeBadge, tags: [status-badges], summary: Uptime badge, description: Uptime over 30 days., security: [], responses: *badge}
+    get: {operationId: getUptimeBadge, tags: [status-badges], summary: Uptime badge, description: "Uptime over 30 days, without checks during maintenance.", security: [], responses: *badge}
   /api/v1/badge/{id}/response:
     parameters: [{$ref: "#/components/parameters/MonitorID"}, {$ref: "#/components/parameters/BadgeLabel"}]
     get: {operationId: getResponseBadge, tags: [status-badges], summary: Response-time badge, description: Median response time of successful checks over 24 hours., security: [], responses: *badge}
@@ -1477,7 +1477,7 @@ components:
         breached: {type: [boolean, "null"], description: The target was missed., examples: [false]}
     SLAEntry:
       type: object
-      description: One monitor in a report. Measured values are `null` without checks.
+      description: One monitor in a report. Checks during maintenance are left out. Measured values are `null` without checks.
       required: [monitor_id, monitor_name, has_data, target, uptime_pct, total_checks, up_checks, down_checks, budget_secs, used_secs, remain_secs, budget_remain_pct, budget_at_risk, breached]
       properties:
         monitor_id: {$ref: "#/components/schemas/ID", description: The monitor.}
@@ -1855,8 +1855,8 @@ components:
         name: {type: string, description: Its name., examples: [Checkout API]}
         type: {$ref: "#/components/schemas/MonitorType", description: What it checks.}
         status: {type: string, description: Current state., examples: [up]}
-        uptime_90d: {type: [number, "null"], description: Uptime over 90 days. `null` without checks., examples: [99.98]}
-        total_checks: {type: integer, description: Checks over 90 days., examples: [129600]}
+        uptime_90d: {type: [number, "null"], description: "Uptime over 90 days, without checks during maintenance. `null` without other checks.", examples: [99.98]}
+        total_checks: {type: integer, description: "Checks over 90 days, without those during maintenance.", examples: [129600]}
         daily_uptime: {type: array, items: {$ref: "#/components/schemas/DailyUptime"}, description: One per day.}
     PublicIncident:
       type: object
@@ -1874,7 +1874,7 @@ components:
         resolved_at: {$ref: "#/components/schemas/Timestamp", description: When it closed.}
     DailyUptime:
       type: object
-      description: One day's checks.
+      description: One day's checks, without those during maintenance.
       required: [date, total_checks, up_checks, down_checks, uptime_pct]
       properties:
         date: {type: string, format: date, description: The day., examples: ["2026-12-11"]}

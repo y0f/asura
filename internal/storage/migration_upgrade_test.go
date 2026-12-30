@@ -82,6 +82,11 @@ func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLStore)) *SQLStore
 			}
 		}
 	}
+	if v < 47 {
+		if _, err := s.writeDB.Exec("ALTER TABLE check_results DROP COLUMN maintenance"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if v < 46 {
 		if _, err := s.writeDB.Exec("ALTER TABLE monitors DROP COLUMN retry_interval"); err != nil {
 			t.Fatal(err)
