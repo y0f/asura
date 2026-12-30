@@ -10,7 +10,6 @@
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
-- Searching for a backslash finds it on PostgreSQL too
 
 ### Security
 
