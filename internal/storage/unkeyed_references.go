@@ -17,8 +17,8 @@ var ErrChannelNeeded = errors.New("give it another channel first")
 // These keep the message short enough for the cookie that carries it to the next
 // page. A character takes up to 12 of the 4096 bytes that a browser accepts.
 const (
-	maxNamedMonitors = 5
-	maxNameShown     = 50
+	maxNamesShown = 5
+	maxNameShown  = 50
 )
 
 // ChannelNeededError names what needs the channel. The caller may not be allowed
@@ -35,28 +35,38 @@ func (e *ChannelNeededError) Unwrap() error { return ErrChannelNeeded }
 // Message is the error without the names that are not to be shown.
 func (e *ChannelNeededError) Message(showPolicies, showRotations bool) string {
 	var users []string
-	list := func(kind, hidden string, names []string, show bool) {
-		if len(names) > 0 && !show {
-			users = append(users, hidden)
-			return
-		}
-		for _, name := range names {
+	left := maxNamesShown
+	list := func(kind, plural string, names []string) {
+		named := min(len(names), left)
+		left -= named
+		for _, name := range names[:named] {
 			if runes := []rune(name); len(runes) > maxNameShown {
 				name = string(runes[:maxNameShown-1]) + "…"
 			}
 			users = append(users, fmt.Sprintf("%s %q", kind, name))
 		}
+		more := ""
+		if named > 0 {
+			more = "more "
+		}
+		switch count := len(names) - named; {
+		case count == 1:
+			users = append(users, "1 "+more+kind)
+		case count > 1:
+			users = append(users, fmt.Sprintf("%d %s%s", count, more, plural))
+		}
 	}
-	list("escalation policy", "an escalation policy", e.Policies, showPolicies)
-	list("on-call rotation", "an on-call rotation", e.Rotations, showRotations)
-	named := e.Monitors[:min(len(e.Monitors), maxNamedMonitors)]
-	list("monitor", "", named, true)
-	switch more := len(e.Monitors) - len(named); {
-	case more == 1:
-		users = append(users, "1 more monitor")
-	case more > 1:
-		users = append(users, fmt.Sprintf("%d more monitors", more))
+	if showPolicies {
+		list("escalation policy", "escalation policies", e.Policies)
+	} else if len(e.Policies) > 0 {
+		users = append(users, "an escalation policy")
 	}
+	if showRotations {
+		list("on-call rotation", "on-call rotations", e.Rotations)
+	} else if len(e.Rotations) > 0 {
+		users = append(users, "an on-call rotation")
+	}
+	list("monitor", "monitors", e.Monitors)
 	if e.HiddenMonitors {
 		users = append(users, "a monitor you may not see")
 	}

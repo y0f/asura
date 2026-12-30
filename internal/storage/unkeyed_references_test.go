@@ -172,15 +172,27 @@ func TestNeededChannelNamesOnlyVisibleMonitors(t *testing.T) {
 		access []MonitorAccess
 		want   string
 	}{
-		{nil, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", monitor "m4", 2 more monitors`},
-		{[]MonitorAccess{{All: true}}, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", monitor "m4", 2 more monitors`},
-		{[]MonitorAccess{{MonitorIDs: ids[:6]}}, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", monitor "m4", 1 more monitor, a monitor you may not see`},
+		{nil, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", 3 more monitors`},
+		{[]MonitorAccess{{All: true}}, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", 3 more monitors`},
+		{[]MonitorAccess{{MonitorIDs: ids[:6]}}, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", 2 more monitors, a monitor you may not see`},
 		{[]MonitorAccess{{MonitorIDs: ids[1:2], GroupIDs: []int64{group.ID}}}, `monitor "m1", monitor "m6", a monitor you may not see`},
 		{[]MonitorAccess{{}}, `a monitor you may not see`},
 	} {
 		err := s.DeleteNotificationChannel(ctx, ch, tt.access...)
 		if want := `this channel is the only one in escalation policy "Ops", ` + tt.want + ": give it another channel first"; err == nil || err.Error() != want {
 			t.Errorf("access %+v:\n got %v\nwant %s", tt.access, err, want)
+		}
+	}
+}
+
+func TestNeededChannelNamesAtMostFive(t *testing.T) {
+	names := func(n int) []string { return []string{"a", "b", "c", "d", "e", "f", "g"}[:n] }
+	for want, e := range map[string]ChannelNeededError{
+		`escalation policy "a", escalation policy "b", on-call rotation "a", monitor "a", monitor "b", 1 more monitor`:                                                                  {Policies: names(2), Rotations: names(1), Monitors: names(3)},
+		`escalation policy "a", escalation policy "b", escalation policy "c", escalation policy "d", escalation policy "e", 2 more escalation policies, 1 on-call rotation, 3 monitors`: {Policies: names(7), Rotations: names(1), Monitors: names(3)},
+	} {
+		if got := e.Error(); got != "this channel is the only one in "+want+": give it another channel first" {
+			t.Errorf("got  %s\nwant %s", got, want)
 		}
 	}
 }

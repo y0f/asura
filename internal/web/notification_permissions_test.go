@@ -76,6 +76,13 @@ func TestRefusedChannelDeleteFitsTheToastCookie(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, last := range []string{"a", "b"} {
+		if _, err := store.SaveEscalationPolicy(t.Context(), 0, func(*storage.EscalationPolicy) (*storage.EscalationPolicy, error) {
+			return &storage.EscalationPolicy{Name: strings.Repeat("😀", 49) + last, Steps: []*storage.EscalationPolicyStep{{NotificationChannelIDs: []int64{ch.ID}}}}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r := adminRequest("POST", "/notifications/"+strconvI(ch.ID)+"/delete", nil)
 	r.SetPathValue("id", strconvI(ch.ID))
 	w := httptest.NewRecorder()
@@ -90,7 +97,7 @@ func TestRefusedChannelDeleteFitsTheToastCookie(t *testing.T) {
 	r = adminRequest("GET", "/notifications", nil)
 	r.AddCookie(cookies[0])
 	kind, message := h.takeToast(httptest.NewRecorder(), r)
-	if kind != "error" || !strings.HasPrefix(message, `This channel is the only one in monitor "😀`) || !strings.HasSuffix(message, "give it another channel first") {
+	if kind != "error" || !strings.HasPrefix(message, `This channel is the only one in escalation policy "😀`) || !strings.HasSuffix(message, "give it another channel first") {
 		t.Errorf("%s toast: %s", kind, message)
 	}
 }
