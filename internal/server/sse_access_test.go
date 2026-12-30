@@ -124,6 +124,10 @@ func TestSSEQueuedEventsRespectLogoutAndGroupRevocation(t *testing.T) {
 		if response.StatusCode != http.StatusOK {
 			t.Fatalf("subscription: %d", response.StatusCode)
 		}
+		stream := bufio.NewReader(response.Body)
+		if _, err := io.ReadFull(stream, make([]byte, len(": open\n\n"))); err != nil {
+			t.Fatal(err)
+		}
 		srv.events.Broadcast(SSEEvent{Type: "content.changed", MonitorID: monitors[0].ID})
 		select {
 		case <-entered:
@@ -141,17 +145,16 @@ func TestSSEQueuedEventsRespectLogoutAndGroupRevocation(t *testing.T) {
 			t.Fatal(err)
 		}
 		if logout {
-			body, err := io.ReadAll(response.Body)
+			body, err := io.ReadAll(stream)
 			if err != nil || len(body) != 0 {
 				t.Fatalf("logout emitted queued data or kept stream alive: %q, %v", body, err)
 			}
 		} else {
 			srv.events.Broadcast(SSEEvent{Type: "content.changed", MonitorID: monitors[1].ID})
-			reader := bufio.NewReader(response.Body)
-			if _, err := reader.ReadString('\n'); err != nil {
+			if _, err := stream.ReadString('\n'); err != nil {
 				t.Fatal(err)
 			}
-			line, err := reader.ReadString('\n')
+			line, err := stream.ReadString('\n')
 			var event SSEEvent
 			if err != nil {
 				t.Fatal(err)
@@ -178,7 +181,7 @@ func TestSSEHeartbeatRevalidatesIdentity(t *testing.T) {
 	defer cancel()
 	w := httptest.NewRecorder()
 	broker.ServeHTTP(w, httptest.NewRequest("GET", "/events", nil).WithContext(ctx))
-	if checks.Load() != 2 || w.Body.Len() != 0 || broker.clientCount() != 0 {
+	if checks.Load() != 2 || w.Body.String() != ": open\n\n" || broker.clientCount() != 0 {
 		t.Fatalf("heartbeat did not terminate revoked identity: checks=%d body=%q clients=%d", checks.Load(), w.Body.String(), broker.clientCount())
 	}
 }
