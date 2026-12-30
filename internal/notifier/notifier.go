@@ -294,8 +294,8 @@ func (p *Payload) summary() string {
 				p.EscalationStep, p.EscalationTotal, p.Incident.ID, p.Incident.MonitorName, p.Incident.Cause)
 		}
 	case "content.changed":
-		if p.Change != nil {
-			return fmt.Sprintf("[CHANGE] Content changed for monitor #%d", p.Change.MonitorID)
+		if p.Monitor != nil {
+			return fmt.Sprintf("[CHANGE] Content changed for %s", p.Monitor.Name)
 		}
 	case "cert.changed":
 		if p.Monitor != nil {
