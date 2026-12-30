@@ -30,7 +30,41 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	httputil.WriteJSON(w, http.StatusCreated, map[string]any{"id": agent.ID, "name": agent.Name, "token": agent.Token})
+	writeAgentToken(w, http.StatusCreated, &agent)
+}
+
+func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var agent storage.Agent
+	if !h.decode(w, r, &agent) {
+		return
+	}
+	agent.ID = id
+	if err := h.app.Agents.Update(r.Context(), actor(r), &agent); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeSaved(w, http.StatusOK, actor(r).Can("agents.read"), id, agent)
+}
+
+func (h *Handler) ReplaceAgentToken(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	agent, err := h.app.Agents.ReplaceToken(r.Context(), actor(r), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeAgentToken(w, http.StatusOK, agent)
+}
+
+func writeAgentToken(w http.ResponseWriter, status int, agent *storage.Agent) {
+	httputil.WriteJSON(w, status, map[string]any{"id": agent.ID, "name": agent.Name, "token": agent.Token})
 }
 
 func (h *Handler) DeleteAgentAPI(w http.ResponseWriter, r *http.Request) {

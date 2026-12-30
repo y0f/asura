@@ -81,6 +81,7 @@ func TestRejectedDialogsComeBackWithWhatWasTyped(t *testing.T) {
 		}, `"until":"2001-02-03T04:05"`},
 		"agent":      {h.AgentCreate, url.Values{"name": {""}, "location": {"What I typed"}}, "data-draft"},
 		"agent name": {h.AgentCreate, url.Values{"name": {"What I typed" + strings.Repeat("x", 300)}}, "data-field=\"name\""},
+		"agent edit": {h.AgentUpdate, url.Values{"name": {""}, "location": {"What I typed"}}, `"id":1`},
 		"group":      {h.GroupCreate, url.Values{"name": {"What I typed"}, "sort_order": {"first"}}, "Position must be a whole number"},
 		"escalation": {h.EscalationPolicyCreate, url.Values{
 			"name": {"What I typed"}, "steps_present": {"1"},

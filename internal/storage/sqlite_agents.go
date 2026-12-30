@@ -87,6 +87,48 @@ func (s *SQLStore) UpdateAgentHeartbeat(ctx context.Context, agentID int64) erro
 	return err
 }
 
+// UpdateAgent saves the name and location of a, and fills in the rest.
+func (s *SQLStore) UpdateAgent(ctx context.Context, a *Agent) error {
+	var heartbeat sql.NullString
+	var createdAt string
+	err := s.writeDB.QueryRowContext(ctx,
+		`UPDATE agents SET name=?, location=? WHERE id=? RETURNING last_heartbeat, enabled, created_at`,
+		a.Name, a.Location, a.ID).Scan(&heartbeat, &a.Enabled, &createdAt)
+	if err != nil {
+		return err
+	}
+	a.LastHeartbeat, a.CreatedAt = parseTimePtr(heartbeat), parseTime(createdAt)
+	return nil
+}
+
+// ReplaceAgentToken ends the token of agent id and returns the agent with a new
+// one. mayReplace, when set, can refuse it for any monitor assigned to the
+// agent. It runs inside the writer transaction, so it must not call the store.
+func (s *SQLStore) ReplaceAgentToken(ctx context.Context, id int64, mayReplace func(*Monitor) error) (*Agent, error) {
+	token, err := generateToken()
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if mayReplace != nil {
+		if err := s.checkMonitors(ctx, tx, "id IN (SELECT monitor_id FROM monitor_agents WHERE agent_id=?)", id, mayReplace); err != nil {
+			return nil, err
+		}
+	}
+	agent := &Agent{ID: id, Token: token}
+	if err := tx.QueryRowContext(ctx, "UPDATE agents SET token=? WHERE id=? RETURNING name", sha256Hex(token), id).Scan(&agent.Name); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return agent, nil
+}
+
 // DeleteAgent deletes agent id and disables agent checks on monitors whose
 // final assignment is removed. It returns the IDs of those monitors.
 func (s *SQLStore) DeleteAgent(ctx context.Context, id int64) ([]int64, error) {

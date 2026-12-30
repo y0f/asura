@@ -101,7 +101,7 @@ func CopyField(id, label, value, action string) templ.Component {
 	})
 }
 
-// OneTimePingURL is only used on successful creation/import responses. The
+// OneTimePingURL is only used on the responses that make a new token. The
 // caller owns no-store response headers and supplies a unique input ID.
 func OneTimePingURL(id, pingURL string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

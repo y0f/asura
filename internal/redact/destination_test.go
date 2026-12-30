@@ -72,5 +72,9 @@ func TestHoldsCredentials(t *testing.T) {
 		if got := HoldsCredentials(m); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
+		wantAgent := tc.want && name != "bearer token" && name != "client key" // Agents never receive these.
+		if got := HoldsAgentCredentials(m); got != wantAgent {
+			t.Errorf("%s: %v for an agent, want %v", name, got, wantAgent)
+		}
 	}
 }

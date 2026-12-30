@@ -56,6 +56,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"POST /api/v1/monitors/{id}/resume", apiKey("monitors.resume"), h.ResumeMonitor},
 		{"POST /api/v1/monitors/{id}/clone", apiKey("monitors.read", "monitors.clone"), h.CloneMonitor},
 		{"POST /api/v1/monitors/{id}/status", apiKey("monitors.status"), h.SetManualStatus},
+		{"POST /api/v1/monitors/{id}/token", apiKey("monitors.update"), h.ReplaceHeartbeatToken},
 		{"POST /api/v1/monitors/bulk", apiKey(), h.BulkMonitors},
 
 		{"GET /api/v1/reports/sla", apiKey("sla.read"), h.SLAReport},
@@ -122,6 +123,8 @@ func (s *Server) apiRoutes() []apiRoute {
 
 		{"GET /api/v1/agents", apiKey("agents.read"), h.ListAgents},
 		{"POST /api/v1/agents", apiKey("agents.create"), h.CreateAgent},
+		{"PUT /api/v1/agents/{id}", apiKey("agents.update"), h.UpdateAgent},
+		{"POST /api/v1/agents/{id}/token", apiKey("agents.update"), h.ReplaceAgentToken},
 		{"DELETE /api/v1/agents/{id}", apiKey("agents.delete"), h.DeleteAgentAPI},
 		{"GET /api/v1/agents/status", apiKey("agents.read"), h.AgentHealthAPI},
 

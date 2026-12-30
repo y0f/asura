@@ -106,10 +106,9 @@ Write `resource.action`. `resource.write` gives every action of that resource ex
 | `notifications` | `read`, `create`, `update`, `delete`, `test` |
 | `escalation_policies` | `read`, `create`, `update`, `delete` |
 | `on_call` | `read`, `create`, `update`, `delete`, `override` |
-| `groups`, `tags`, `proxies` | `read`, `create`, `update`, `delete` |
+| `groups`, `tags`, `proxies`, `agents` | `read`, `create`, `update`, `delete` |
 | `status_pages` | `read`, `create`, `update`, `delete` |
 | `subscribers` | `read`, `delete` |
-| `agents` | `read`, `create`, `delete` |
 | `audit`, `settings` | `read` |
 | `database` | `read`, `maintain` |
 | `metrics` | `read` |
@@ -136,6 +135,7 @@ Saved passwords and tokens are never shown to anyone.
 | Create a monitor in a group | `monitors.create` on that group |
 | Create a monitor without a group | `monitors.create` on everything |
 | Use a channel, tag, proxy, agent or escalation policy | `monitors.assign`, and `read` on that resource |
+| Replace the token of an agent | `agents.update`, and `monitors.update` and `monitors.assign` on every monitor assigned to it |
 | Move a monitor to another group | `monitors.update` and `monitors.assign` on both groups, and `groups.read` |
 | Clone a monitor | `monitors.read` and `monitors.clone` on it, `monitors.clone` on its group, and what its channels and other links need |
 | Publish a monitor on a status page | `monitors.read` on it, and `incidents.read` when incidents are shown |

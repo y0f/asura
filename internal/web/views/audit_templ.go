@@ -51,7 +51,7 @@ func (p AuditLogParams) href(timeRange, action, entity string, page int) string 
 	return p.BasePath + "/audit?" + q.Encode()
 }
 
-var auditActions = []string{"create", "update", "delete", "pause", "resume", "clone", "set_status", "acknowledge", "resolve", "set_severity", "toggle", "override", "bulk_pause", "bulk_resume", "bulk_delete", "bulk_set_group", "export", "import", "vacuum", "login_success", "login_success_totp", "login_failed", "login_totp_failed", "login_totp_replay", "login_rate_limited", "login_totp_rate_limited", "session_key_rotated", "logout"}
+var auditActions = []string{"create", "update", "delete", "pause", "resume", "clone", "set_status", "replace_token", "acknowledge", "resolve", "set_severity", "toggle", "override", "bulk_pause", "bulk_resume", "bulk_delete", "bulk_set_group", "export", "import", "vacuum", "login_success", "login_success_totp", "login_failed", "login_totp_failed", "login_totp_replay", "login_rate_limited", "login_totp_rate_limited", "session_key_rotated", "logout"}
 
 var auditEntities = []string{"monitor", "monitor_group", "tag", "incident", "notification_channel", "escalation_policy", "on_call_rotation", "maintenance_window", "status_page", "subscriber", "proxy", "agent", "config", "database", "session"}
 

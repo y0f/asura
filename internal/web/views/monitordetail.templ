@@ -204,6 +204,20 @@ templ monitorReportedState(p MonitorDetailParams) {
 			}
 		</dl>
 		<p class="form-hint">This monitor tracks reported state. Uptime percentages and SLA budgets are not calculated.</p>
+		if p.Monitor.Type == "heartbeat" && p.CanMonitor("monitors.update", p.Monitor.ID, p.Monitor.GroupID) {
+			<div>
+				<button
+					type="button"
+					class="btn-secondary"
+					{ confirmAttrs(Confirmation{
+						URL:     fmt.Sprintf("%s/monitors/%d/token", p.BasePath, p.Monitor.ID),
+						Title:   "Replace the ping URL of " + p.Monitor.Name + "?",
+						Message: "The current URL stops working at once. Pings are refused until the job uses the new one.",
+						Action:  "Replace URL",
+					})... }
+				>Replace ping URL</button>
+			</div>
+		}
 	</section>
 }
 

@@ -48,11 +48,9 @@ func permissionRoutes() []permissionRoute {
 		add(true, "POST", "/"+resource.path, createScopes...)
 		add(false, "DELETE", "/api/v1/"+resource.path+"/999", resource.scope+".delete")
 		add(true, "POST", "/"+resource.path+"/999/delete", resource.scope+".delete")
-		if resource.scope != "agents" {
-			add(false, "PUT", "/api/v1/"+resource.path+"/999", resource.scope+".update")
-			if resource.scope != "on_call" {
-				add(true, "POST", "/"+resource.path+"/999", resource.scope+".update")
-			}
+		add(false, "PUT", "/api/v1/"+resource.path+"/999", resource.scope+".update")
+		if resource.scope != "on_call" {
+			add(true, "POST", "/"+resource.path+"/999", resource.scope+".update")
 		}
 	}
 	for _, resource := range []struct{ scope, path string }{
@@ -67,6 +65,10 @@ func permissionRoutes() []permissionRoute {
 	}
 	add(false, "POST", "/api/v1/monitors/999/clone", "monitors.read", "monitors.clone")
 	add(true, "POST", "/monitors/999/clone", "monitors.read", "monitors.clone")
+	add(false, "POST", "/api/v1/monitors/999/token", "monitors.update")
+	add(true, "POST", "/monitors/999/token", "monitors.read", "monitors.update")
+	add(false, "POST", "/api/v1/agents/999/token", "agents.update")
+	add(true, "POST", "/agents/999/token", "agents.update")
 	for _, action := range []struct{ path, scope string }{{"ack", "acknowledge"}, {"resolve", "resolve"}, {"severity", "severity"}} {
 		add(false, "POST", "/api/v1/incidents/999/"+action.path, "incidents."+action.scope)
 		add(true, "POST", "/incidents/999/"+action.path, "incidents."+action.scope)

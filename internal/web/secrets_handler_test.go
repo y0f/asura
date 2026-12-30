@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"html"
 	"maps"
 	"net/http"
@@ -289,6 +291,66 @@ func TestAgentCreateRedirectsAndRevealsOnce(t *testing.T) {
 	h.Agents(w, adminRequest("GET", loc, nil))
 	if strings.Contains(w.Body.String(), "ASURA_AGENT_TOKEN=") {
 		t.Fatal("token shown a second time on refresh")
+	}
+}
+
+func TestReplacedAgentTokenIsRevealedOnce(t *testing.T) {
+	h, store := storeHandler(t)
+	agent := &storage.Agent{Name: "eu", Location: "Frankfurt", Enabled: true}
+	if err := store.CreateAgent(t.Context(), agent); err != nil {
+		t.Fatal(err)
+	}
+	id := strconvI(agent.ID)
+	r := adminRequest("POST", "/agents/"+id+"/token", url.Values{})
+	r.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.AgentReplaceToken(w, r)
+	page := w.Header().Get("Location")
+	w = httptest.NewRecorder()
+	h.Agents(w, adminRequest("GET", page, nil))
+	_, token, _ := strings.Cut(w.Body.String(), "ASURA_AGENT_TOKEN=")
+	token, _, _ = strings.Cut(token, " ")
+	if !strings.Contains(w.Body.String(), "The old token no longer works") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("replacement is not shown: %d %s", w.Code, page)
+	}
+	if saved, err := store.GetAgentByToken(t.Context(), token); err != nil || saved.ID != agent.ID || saved.Location != "Frankfurt" {
+		t.Fatalf("the shown token does not open the agent: %+v, %v", saved, err)
+	}
+	if _, err := store.GetAgentByToken(t.Context(), agent.Token); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("the old token still works: %v", err)
+	}
+	w = httptest.NewRecorder()
+	h.Agents(w, adminRequest("GET", page, nil))
+	if strings.Contains(w.Body.String(), "ASURA_AGENT_TOKEN=") {
+		t.Fatal("token shown a second time on refresh")
+	}
+}
+
+func TestReplacedPingURLKeepsTheMonitor(t *testing.T) {
+	h, store := storeHandler(t)
+	job := &storage.Monitor{Name: "job", Type: "heartbeat", Target: "heartbeat", Interval: 60, Timeout: 10, Enabled: true}
+	heartbeat := &storage.Heartbeat{Token: "lost", Status: "pending"}
+	if err := store.CreateMonitorWithRelations(t.Context(), job, storage.MonitorCreateOptions{Heartbeat: heartbeat}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateHeartbeatPing(t.Context(), job.ID, "lost", "up"); err != nil {
+		t.Fatal(err)
+	}
+	id := strconvI(job.ID)
+	r := adminRequest("POST", "/monitors/"+id+"/token", url.Values{})
+	r.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.HeartbeatReplaceURL(w, r)
+	_, token, _ := strings.Cut(w.Body.String(), "/api/v1/heartbeat/")
+	token, _, _ = strings.Cut(token, `"`)
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), "Ping URL replaced") {
+		t.Fatalf("replacement is not shown: %d", w.Code)
+	}
+	if saved, err := store.GetHeartbeatByToken(t.Context(), token); err != nil || saved.MonitorID != job.ID || saved.Status != "up" || saved.LastPingAt == nil {
+		t.Fatalf("the shown URL does not reach the heartbeat: %+v, %v", saved, err)
+	}
+	if err := store.UpdateHeartbeatPing(t.Context(), job.ID, "lost", "up"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("the old URL still works: %v", err)
 	}
 }
 

@@ -14,7 +14,7 @@ var permissionResources = []struct {
 	{"groups", []string{"read", "create", "update", "delete"}},
 	{"tags", []string{"read", "create", "update", "delete"}},
 	{"proxies", []string{"read", "create", "update", "delete"}},
-	{"agents", []string{"read", "create", "delete"}},
+	{"agents", []string{"read", "create", "update", "delete"}},
 	{"status_pages", []string{"read", "create", "update", "delete"}},
 	{"subscribers", []string{"read", "delete"}},
 	{"on_call", []string{"read", "create", "update", "delete", "override"}},

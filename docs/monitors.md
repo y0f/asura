@@ -322,6 +322,8 @@ fi
 
 A reported failure opens an incident at once, and so does a ping that is later than interval plus grace. The next successful ping resolves it. Asura does not look for late pings before the first one.
 
+If the URL is lost or leaked, use **Replace ping URL** on the monitor's page. The old URL stops working at once, and the monitor keeps its history.
+
 A ping with `?status=down`, as scripts for Uptime Kuma send, is a failure too.
 
 ## Manual monitors {#manual-monitoring}

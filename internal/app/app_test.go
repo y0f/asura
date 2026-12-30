@@ -81,21 +81,29 @@ func TestEveryMutationIsAudited(t *testing.T) {
 	must(services.StatusPages.Delete(ctx, admin, page.ID))
 	agent := &storage.Agent{Name: "agent"}
 	must(services.Agents.Create(ctx, admin, agent))
+	must(services.Agents.Update(ctx, admin, agent))
+	_, err = services.Agents.ReplaceToken(ctx, admin, agent.ID)
+	must(err)
 	_, err = services.Agents.Delete(ctx, admin, agent.ID)
 	must(err)
 	_, err = services.Configuration.Export(ctx, admin, false)
 	must(err)
 	must(services.Database.Vacuum(ctx, admin))
 	must(services.Monitors.Delete(ctx, admin, mon.ID))
+	job := &storage.Monitor{Name: "job", Type: "heartbeat", Interval: 60, Timeout: 10}
+	_, err = services.Monitors.Create(ctx, admin, job)
+	must(err)
+	_, err = services.Monitors.ReplaceHeartbeatToken(ctx, admin, job.ID)
+	must(err)
 
 	want := []string{
 		"admin create monitor", "admin pause monitor", "admin resume monitor", "admin clone monitor", "admin bulk_delete monitor",
 		"admin create monitor_group", "admin delete monitor_group",
 		"admin create tag", "admin update tag",
 		"admin create status_page", "admin delete status_page",
-		"admin create agent", "admin delete agent",
+		"admin create agent", "admin update agent", "admin replace_token agent", "admin delete agent",
 		"admin export config", "admin vacuum database",
-		"admin delete monitor",
+		"admin delete monitor", "admin create monitor", "admin replace_token monitor",
 	}
 	if got := auditTrail(t, store); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("audit trail\n got %v\nwant %v", got, want)

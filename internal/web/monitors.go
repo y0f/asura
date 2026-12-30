@@ -38,7 +38,7 @@ func (h *Handler) MonitorCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if heartbeat != nil {
-		h.renderHeartbeatCreated(w, r, submitted, heartbeat)
+		h.renderPingURL(w, r, "Heartbeat monitor created", submitted, heartbeat.Token)
 		return
 	}
 	h.done(w, r, "Monitor created", "/monitors")
@@ -132,15 +132,31 @@ func keepStoredMonitorFields(r *http.Request, mon, existing *storage.Monitor) ma
 	return nil
 }
 
-// renderHeartbeatCreated shows a new heartbeat's ping URL, which is not
-// readable afterwards.
-func (h *Handler) renderHeartbeatCreated(w http.ResponseWriter, r *http.Request, m *storage.Monitor, heartbeat *storage.Heartbeat) {
+// renderPingURL shows a new ping URL, which is not readable afterwards.
+func (h *Handler) renderPingURL(w http.ResponseWriter, r *http.Request, title string, m *storage.Monitor, token string) {
 	w.Header().Set("Cache-Control", "no-store")
-	h.renderComponent(w, r, views.HeartbeatCreatedPage(views.HeartbeatCreatedParams{
-		LayoutParams: h.newLayoutParams(w, r, "Heartbeat monitor created", "monitors"),
+	h.renderComponent(w, r, views.PingURLPage(views.PingURLParams{
+		LayoutParams: h.newLayoutParams(w, r, title, "monitors"),
 		Monitor:      m,
-		PingURL:      h.pingURL(heartbeat.Token),
+		PingURL:      h.pingURL(token),
 	}))
+}
+
+func (h *Handler) HeartbeatReplaceURL(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.pathID(w, r)
+	if !ok {
+		return
+	}
+	m, ok := h.requireMonitor(w, r, id, "monitors.read", "monitors.update")
+	if !ok {
+		return
+	}
+	token, err := h.app.Monitors.ReplaceHeartbeatToken(r.Context(), actor(r), id)
+	if err != nil {
+		h.failMonitor(w, r, monitorPath(id), err)
+		return
+	}
+	h.renderPingURL(w, r, "Ping URL replaced", m, token)
 }
 
 func (h *Handler) MonitorDelete(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +203,7 @@ func (h *Handler) MonitorClone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if heartbeat != nil {
-		h.renderHeartbeatCreated(w, r, clone, heartbeat)
+		h.renderPingURL(w, r, "Heartbeat monitor created", clone, heartbeat.Token)
 		return
 	}
 	h.setFlash(w, "Monitor cloned")

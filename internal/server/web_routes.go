@@ -62,6 +62,7 @@ func monitorPages(h *web.Handler) []page {
 		{"POST /monitors/{id}/resume", h.MonitorResume, []string{"monitors.resume"}},
 		{"POST /monitors/{id}/clone", h.MonitorClone, []string{"monitors.read", "monitors.clone"}},
 		{"POST /monitors/{id}/status", h.MonitorSetManualStatus, []string{"monitors.status"}},
+		{"POST /monitors/{id}/token", h.HeartbeatReplaceURL, []string{"monitors.read", "monitors.update"}},
 		{"POST /monitors/bulk", h.MonitorBulk, nil},
 	}
 }
@@ -139,6 +140,8 @@ func systemPages(h *web.Handler) []page {
 	return []page{
 		{"GET /agents", h.Agents, []string{"agents.read"}},
 		{"POST /agents", h.AgentCreate, []string{"agents.create"}},
+		{"POST /agents/{id}", h.AgentUpdate, []string{"agents.update"}},
+		{"POST /agents/{id}/token", h.AgentReplaceToken, []string{"agents.update"}},
 		{"POST /agents/{id}/delete", h.AgentDelete, []string{"agents.delete"}},
 
 		{"GET /proxies", h.Proxies, []string{"proxies.read"}},

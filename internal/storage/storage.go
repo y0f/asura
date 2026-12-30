@@ -92,6 +92,7 @@ type Store interface {
 	// Heartbeats
 	GetHeartbeatByToken(ctx context.Context, token string) (*Heartbeat, error)
 	GetHeartbeatByMonitorID(ctx context.Context, monitorID int64, access ...MonitorAccess) (*Heartbeat, error)
+	ReplaceHeartbeatToken(ctx context.Context, monitorID int64, access ...MonitorAccess) (string, error)
 	UpdateHeartbeatPing(ctx context.Context, monitorID int64, token, status string) error
 	ListExpiredHeartbeats(ctx context.Context) ([]*Heartbeat, error)
 	ExpireHeartbeat(ctx context.Context, monitorID int64) (bool, error)
@@ -202,6 +203,8 @@ type Store interface {
 	CreateAgent(ctx context.Context, a *Agent) error
 	GetAgentByToken(ctx context.Context, token string) (*Agent, error)
 	ListAgents(ctx context.Context) ([]*Agent, error)
+	UpdateAgent(ctx context.Context, a *Agent) error
+	ReplaceAgentToken(ctx context.Context, id int64, mayReplace func(*Monitor) error) (*Agent, error)
 	UpdateAgentHeartbeat(ctx context.Context, agentID int64) error
 	// DeleteAgent returns the monitors it disabled for agents because the
 	// deleted agent was the only one they were assigned to.

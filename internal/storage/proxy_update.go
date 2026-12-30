@@ -84,7 +84,7 @@ func (s *SQLStore) UpdateProxyWith(ctx context.Context, id int64, mayMove ProxyM
 		}
 	}
 	if mayMove != nil && (next.Protocol != current.Protocol || next.Host != current.Host || next.Port != current.Port) {
-		if err := s.checkProxyMove(ctx, tx, id, mayMove); err != nil {
+		if err := s.checkMonitors(ctx, tx, "proxy_id=?", id, mayMove); err != nil {
 			return nil, err
 		}
 	}
@@ -107,8 +107,10 @@ func (s *SQLStore) UpdateProxyWith(ctx context.Context, id int64, mayMove ProxyM
 	return &next, nil
 }
 
-func (s *SQLStore) checkProxyMove(ctx context.Context, tx *sqlTransaction, id int64, mayMove ProxyMove) error {
-	rows, err := tx.QueryContext(ctx, "SELECT type, target, settings FROM monitors WHERE proxy_id=?", id)
+// checkMonitors calls check for each monitor that matches where, until it
+// returns an error.
+func (s *SQLStore) checkMonitors(ctx context.Context, tx *sqlTransaction, where string, arg int64, check func(*Monitor) error) error {
+	rows, err := tx.QueryContext(ctx, "SELECT id, group_id, type, target, agent_enabled, settings FROM monitors WHERE "+where, arg)
 	if err != nil {
 		return err
 	}
@@ -116,14 +118,14 @@ func (s *SQLStore) checkProxyMove(ctx context.Context, tx *sqlTransaction, id in
 	for rows.Next() {
 		var m Monitor
 		var settings string
-		if err := rows.Scan(&m.Type, &m.Target, &settings); err != nil {
+		if err := rows.Scan(&m.ID, &m.GroupID, &m.Type, &m.Target, &m.AgentEnabled, &settings); err != nil {
 			return err
 		}
 		if settings, err = s.decryptRequiredSecret(settings); err != nil {
 			return err
 		}
 		m.Settings = []byte(settings)
-		if err := mayMove(&m); err != nil {
+		if err := check(&m); err != nil {
 			return err
 		}
 	}

@@ -12,9 +12,10 @@ type AgentListParams struct {
 	LayoutParams
 	Agents    []*storage.Agent
 	ServerURL string
-	// Created is set only on the response to a create, so that its token is
-	// shown once.
-	Created *storage.Agent
+	// Revealed is set only on the response that shows its new token once.
+	// Replaced is true when that token replaces another one.
+	Revealed *storage.Agent
+	Replaced bool
 	// Draft reopens the dialog with a rejected submission.
 	Draft     *storage.Agent
 	Rejection Rejection
@@ -25,7 +26,7 @@ func agentOnline(a *storage.Agent) bool {
 }
 
 func (p AgentListParams) runCommand(arch string) string {
-	command := fmt.Sprintf("ASURA_AGENT_TOKEN=%s ./asura-agent-linux-%s --server %s", p.Created.Token, arch, p.ServerURL)
+	command := fmt.Sprintf("ASURA_AGENT_TOKEN=%s ./asura-agent-linux-%s --server %s", p.Revealed.Token, arch, p.ServerURL)
 	if strings.HasPrefix(p.ServerURL, "http://") {
 		command += " --insecure-http"
 	}
@@ -39,7 +40,7 @@ templ AgentListPage(p AgentListParams) {
 			data-action={ p.BasePath + "/agents" }
 			class="stack"
 			if p.Draft != nil {
-				data-draft={ ToJSON(map[string]string{"name": p.Draft.Name, "location": p.Draft.Location}) }
+				data-draft={ ToJSON(p.Draft) }
 			}
 		>
 			@PageHeader(PageHeaderParams{Title: "Agents", Subtitle: "Run checks from other locations and report back to this server."}) {
@@ -47,13 +48,18 @@ templ AgentListPage(p AgentListParams) {
 					@ToolbarNewButtonClick("create()", "New agent")
 				}
 			}
-			if p.Created != nil {
-				<section class="card" aria-labelledby="agent-created">
-					<h2 id="agent-created">{ fmt.Sprintf("Agent “%s” created", p.Created.Name) }</h2>
-					<p class="card-intro">Copy the command for your machine now: the token is not shown again. Run it where you put the agent from the <a href="https://y0f.github.io/asura/api-guide.html#running-an-agent" class="text-link underline">release</a>, or use the token to install a <a href="https://y0f.github.io/asura/api-guide.html#agent-service" class="text-link underline">service</a>. Then select the agent on the monitors that it should check.</p>
+			if p.Revealed != nil {
+				<section class="card" aria-labelledby="agent-revealed">
+					if p.Replaced {
+						<h2 id="agent-revealed">{ fmt.Sprintf("Token of “%s” replaced", p.Revealed.Name) }</h2>
+						<p class="card-intro">The old token no longer works. Copy the new one now: it is not shown again. Start the agent with the command for your machine, or save the token for the <a href="https://y0f.github.io/asura/api-guide.html#agent-service" class="text-link underline">service</a>.</p>
+					} else {
+						<h2 id="agent-revealed">{ fmt.Sprintf("Agent “%s” created", p.Revealed.Name) }</h2>
+						<p class="card-intro">Copy the command for your machine now: the token is not shown again. Run it where you put the agent from the <a href="https://y0f.github.io/asura/api-guide.html#running-an-agent" class="text-link underline">release</a>, or use the token to install a <a href="https://y0f.github.io/asura/api-guide.html#agent-service" class="text-link underline">service</a>. Then select the agent on the monitors that it should check.</p>
+					}
 					@CopyField("agent-command", "Run command for amd64", p.runCommand("amd64"), "Copy command")
 					@CopyField("agent-command-arm64", "Run command for arm64", p.runCommand("arm64"), "Copy command")
-					@CopyField("agent-token", "Token", p.Created.Token, "Copy token")
+					@CopyField("agent-token", "Token", p.Revealed.Token, "Copy token")
 				</section>
 			}
 			if p.Can("agents.read") {
@@ -97,8 +103,29 @@ templ AgentListPage(p AgentListParams) {
 											}
 										</td>
 										<td>
-											if p.Can("agents.delete") {
-												@DeleteButton(a.Name, fmt.Sprintf("%s/agents/%d/delete", p.BasePath, a.ID), "Its monitor assignments go too.")
+											if p.Can("agents.update") || p.Can("agents.delete") {
+												<div class="row-actions">
+													if p.Can("agents.update") {
+														@EditIconButton(a.Name, ToJSON(a))
+														<button
+															type="button"
+															class="row-action"
+															title="Replace token"
+															aria-label={ "Replace token of " + a.Name }
+															{ confirmAttrs(Confirmation{
+																URL:     fmt.Sprintf("%s/agents/%d/token", p.BasePath, a.ID),
+																Title:   "Replace the token of " + a.Name + "?",
+																Message: "The current token stops working at once. The agent checks nothing until you start it with the new one.",
+																Action:  "Replace token",
+															})... }
+														>
+															@Icon("key-round")
+														</button>
+													}
+													if p.Can("agents.delete") {
+														@DeleteButton(a.Name, fmt.Sprintf("%s/agents/%d/delete", p.BasePath, a.ID), "Its monitor assignments go too.")
+													}
+												</div>
 											}
 										</td>
 									</tr>
@@ -110,14 +137,14 @@ templ AgentListPage(p AgentListParams) {
 					@EmptyState("No agents yet. Create one, then run its command on a remote host.")
 				}
 			}
-			if p.Can("agents.create") {
-				@FormModal("showForm", "max-w-md", "'New agent'") {
-					<form method="POST" action={ templ.SafeURL(p.BasePath + "/agents") } class="fields">
+			if p.Can("agents.create") || p.Can("agents.update") {
+				@FormModal("showForm", "max-w-md", "editId ? 'Edit agent' : 'New agent'") {
+					<form method="POST" :action="formAction()" class="fields">
 						@DialogError(p.Rejection)
 						@InputField("text", Field{ID: "agent-name", Name: "name", Label: "Name", Attrs: templ.Attributes{"x-model": "form.name", "required": true, "placeholder": "eu-west-1"}})
 						@InputField("text", Field{ID: "agent-location", Name: "location", Label: "Location", Optional: true, Attrs: templ.Attributes{"x-model": "form.location", "placeholder": "Frankfurt"}})
 						@DialogActions() {
-							<button type="submit" class="btn-primary">Create agent</button>
+							<button type="submit" class="btn-primary" x-text="editId ? 'Save changes' : 'Create agent'"></button>
 						}
 					</form>
 				}
