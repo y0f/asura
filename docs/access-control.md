@@ -125,6 +125,8 @@ Write `resource.action`. `resource.write` gives every action of that resource ex
 
 Check errors, response bodies and headers can hold private data, so they need `diagnostics.read` besides `monitors.read` or `incidents.read` on the same monitor. Of the built-in roles only `administrator` has it. Without it, a key sees that a check failed, but not why. [Diagnostic fields](api-guide.html#diagnostic-fields) lists what is hidden.
 
+`monitors.update` includes changing [assertions](monitors.html#assertions) and expected values. Whether a check passes tells something about the response, so give it only to people who may know what the target answers.
+
 Saved passwords and tokens are never shown to anyone.
 
 ## Monitors and what they use {#creation-cloning-and-moving-monitors}

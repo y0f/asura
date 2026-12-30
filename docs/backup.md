@@ -18,12 +18,14 @@ Back up three things:
 
 Note the Asura version too: restore with the same one.
 
+A backup holds private data, such as monitor addresses and subscribers, and without an encryption key also passwords. Keep other users from reading it.
+
 ## Back up SQLite {#back-up-the-database-and-configuration}
 
 Use SQLite's own backup, which is safe while Asura runs. On a Linux service, with `sqlite3` installed:
 
 ```sh
-sudo mkdir -p /backup
+sudo install -d -m 700 /backup
 sudo sqlite3 /var/lib/asura/asura.db ".backup '/backup/asura.db'"
 ```
 
@@ -43,6 +45,7 @@ Do not copy the database file itself while Asura runs. Recent changes are in a s
 Use your usual PostgreSQL backups, or `pg_dump`:
 
 ```sh
+umask 077    # only you can read the dump
 pg_dump --dbname=service=asura --format=custom --file=/backup/asura.dump
 ```
 
