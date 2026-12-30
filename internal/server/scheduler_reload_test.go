@@ -58,11 +58,11 @@ func (s *reloadRuntimeStore) RecordMonitorCheck(ctx context.Context, mon *storag
 	return nil
 }
 
-func (s *reloadRuntimeStore) UpdateProxyWith(ctx context.Context, id int64, prepare storage.ProxyUpdate, access ...storage.MonitorAccess) (*storage.Proxy, error) {
+func (s *reloadRuntimeStore) UpdateProxyWith(ctx context.Context, id int64, mayMove storage.ProxyMove, prepare storage.ProxyUpdate, access ...storage.MonitorAccess) (*storage.Proxy, error) {
 	if s.failWrite.Load() {
 		return nil, errors.New("injected proxy write failure")
 	}
-	return s.SQLStore.UpdateProxyWith(ctx, id, prepare, access...)
+	return s.SQLStore.UpdateProxyWith(ctx, id, mayMove, prepare, access...)
 }
 
 func (s *reloadRuntimeStore) DeleteAgent(ctx context.Context, id int64) ([]int64, error) {

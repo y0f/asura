@@ -52,3 +52,25 @@ func TestMonitorCredentialDestination(t *testing.T) {
 		t.Fatalf("explicit multi-step clear blocked: %v", err)
 	}
 }
+
+func TestHoldsCredentials(t *testing.T) {
+	conditions := json.RawMessage(`{"groups":[{"conditions":[{"type":"status_code","value":"200"}]}]}`)
+	for name, tc := range map[string]struct {
+		target, settings string
+		want             bool
+	}{
+		"nothing private": {"https://example.test", `{"method":"POST","expected_status":204}`, false},
+		"no settings":     {"https://example.test", ``, false},
+		"path":            {"https://example.test/token", `{}`, true},
+		"bearer token":    {"https://example.test", `{"bearer_token":"private"}`, true},
+		"header":          {"https://example.test", `{"headers":{"X-Token":"private"}}`, true},
+		"body":            {"https://example.test", `{"body":"private"}`, true},
+		"client key":      {"https://example.test", `{"mtls_client_key":"private"}`, true},
+		"unreadable":      {"https://example.test", `{"headers":[]}`, true},
+	} {
+		m := &storage.Monitor{Type: "http", Target: tc.target, Settings: json.RawMessage(tc.settings), Assertions: conditions}
+		if got := HoldsCredentials(m); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}

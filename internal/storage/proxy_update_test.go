@@ -19,7 +19,7 @@ func TestProxyUpdateUsesCurrentWriterRowAndPreservesIdentity(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	first := make(chan error, 1)
 	go func() {
-		_, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) {
+		_, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) {
 			close(entered)
 			select {
 			case <-release:
@@ -38,7 +38,7 @@ func TestProxyUpdateUsesCurrentWriterRowAndPreservesIdentity(t *testing.T) {
 	}
 	second := make(chan error, 1)
 	go func() {
-		_, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) {
+		_, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) {
 			if current.AuthPass != "new-secret" {
 				return nil, errors.New("metadata edit used stale credentials")
 			}
@@ -69,13 +69,13 @@ func TestProxyUpdateRollbackAndMissingRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure := errors.New("rejected replacement")
-	if _, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) {
+	if _, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) {
 		current.Name, current.AuthPass = "changed", "changed-secret"
 		return current, failure
 	}); !errors.Is(err, failure) {
 		t.Fatalf("callback failure = %v", err)
 	}
-	if _, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) {
+	if _, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) {
 		current.AuthPass = "enc:literal"
 		return current, nil
 	}); !errors.Is(err, ErrProxyPasswordStorage) {
@@ -92,7 +92,7 @@ func TestProxyUpdateRollbackAndMissingRows(t *testing.T) {
 		t.Fatalf("missing delete = %v", err)
 	}
 	called := false
-	if _, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) {
+	if _, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) {
 		called = true
 		return current, nil
 	}); !errors.Is(err, sql.ErrNoRows) || called {

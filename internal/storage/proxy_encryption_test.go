@@ -46,7 +46,7 @@ func TestProxyReadsFailClosedOnUnreadablePasswords(t *testing.T) {
 				t.Fatalf("ListProxies returned partial credentials or exposed values: %v", err)
 			}
 			called := false
-			if got, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) {
+			if got, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) {
 				called = true
 				return current, nil
 			}); err == nil || got != nil || called || strings.Contains(err.Error(), p.AuthPass) {

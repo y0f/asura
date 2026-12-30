@@ -13,6 +13,10 @@ import (
 // call the store or perform I/O. The current password is decrypted internally.
 type ProxyUpdate func(current *Proxy) (*Proxy, error)
 
+// ProxyMove can refuse to send the requests of m, which uses the proxy, to
+// another address. It runs inside the writer transaction, like ProxyUpdate.
+type ProxyMove func(m *Monitor) error
+
 var ErrProxyPasswordStorage = errors.New("passwords starting with the reserved storage prefix require database encryption")
 var ErrProxyRoutingForbidden = errors.New("changing proxy routing requires update and assignment authority for every monitor using it")
 
@@ -38,7 +42,7 @@ func (s *SQLStore) scanProxy(scan func(...any) error) (*Proxy, error) {
 	return &p, nil
 }
 
-func (s *SQLStore) UpdateProxyWith(ctx context.Context, id int64, prepare ProxyUpdate, access ...MonitorAccess) (*Proxy, error) {
+func (s *SQLStore) UpdateProxyWith(ctx context.Context, id int64, mayMove ProxyMove, prepare ProxyUpdate, access ...MonitorAccess) (*Proxy, error) {
 	if prepare == nil {
 		return nil, fmt.Errorf("missing proxy update")
 	}
@@ -79,6 +83,11 @@ func (s *SQLStore) UpdateProxyWith(ctx context.Context, id int64, prepare ProxyU
 			return nil, err
 		}
 	}
+	if mayMove != nil && (next.Protocol != current.Protocol || next.Host != current.Host || next.Port != current.Port) {
+		if err := s.checkProxyMove(ctx, tx, id, mayMove); err != nil {
+			return nil, err
+		}
+	}
 	password, err := s.encryptProxyPassword(next.AuthPass)
 	if err != nil {
 		return nil, err
@@ -96,4 +105,27 @@ func (s *SQLStore) UpdateProxyWith(ctx context.Context, id int64, prepare ProxyU
 		return nil, err
 	}
 	return &next, nil
+}
+
+func (s *SQLStore) checkProxyMove(ctx context.Context, tx *sqlTransaction, id int64, mayMove ProxyMove) error {
+	rows, err := tx.QueryContext(ctx, "SELECT type, target, settings FROM monitors WHERE proxy_id=?", id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m Monitor
+		var settings string
+		if err := rows.Scan(&m.Type, &m.Target, &settings); err != nil {
+			return err
+		}
+		if settings, err = s.decryptRequiredSecret(settings); err != nil {
+			return err
+		}
+		m.Settings = []byte(settings)
+		if err := mayMove(&m); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

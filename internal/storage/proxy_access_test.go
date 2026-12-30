@@ -36,7 +36,7 @@ func TestProxyRoutingRequiresEveryCurrentMonitorScope(t *testing.T) {
 			func(p *Proxy) { p.Protocol = "socks5" }, func(p *Proxy) { p.AuthUser = "new-account" },
 			func(p *Proxy) { p.AuthPass = "new-credential" },
 		} {
-			_, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) { mutate(current); return current, nil }, scope...)
+			_, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) { mutate(current); return current, nil }, scope...)
 			if !errors.Is(err, ErrProxyRoutingForbidden) {
 				t.Fatalf("unscoped route edit: %v", err)
 			}
@@ -48,7 +48,7 @@ func TestProxyRoutingRequiresEveryCurrentMonitorScope(t *testing.T) {
 	}
 	// Resource administrators may manage display and availability without
 	// gaining control of the destination receiving monitor credentials.
-	if _, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) {
+	if _, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) {
 		current.Name = "renamed"
 		current.Enabled = false
 		return current, nil
@@ -56,7 +56,7 @@ func TestProxyRoutingRequiresEveryCurrentMonitorScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	allowed := MonitorAccess{MonitorIDs: []int64{m.ID, other.ID}}
-	if _, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) { current.Host = "new.test"; return current, nil }, allowed, allowed); err != nil {
+	if _, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) { current.Host = "new.test"; return current, nil }, allowed, allowed); err != nil {
 		t.Fatalf("authorized route blocked: %v", err)
 	}
 }
@@ -81,7 +81,7 @@ func TestProxyRoutingChecksAssignmentsAfterWaitingForWriter(t *testing.T) {
 	done := make(chan error, 1)
 	waits := s.writeDB.Stats().WaitCount
 	go func() {
-		_, err := s.UpdateProxyWith(ctx, p.ID, func(current *Proxy) (*Proxy, error) { current.Host = "new.test"; return current, nil }, MonitorAccess{})
+		_, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *Proxy) (*Proxy, error) { current.Host = "new.test"; return current, nil }, MonitorAccess{})
 		done <- err
 	}()
 	for s.writeDB.Stats().WaitCount == waits {

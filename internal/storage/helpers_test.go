@@ -48,7 +48,7 @@ func createHeartbeatMonitor(t *testing.T, s *SQLStore, m *Monitor, h *Heartbeat)
 }
 
 func replaceProxy(ctx context.Context, s *SQLStore, p *Proxy) error {
-	_, err := s.UpdateProxyWith(ctx, p.ID, func(*Proxy) (*Proxy, error) { return p, nil })
+	_, err := s.UpdateProxyWith(ctx, p.ID, nil, func(*Proxy) (*Proxy, error) { return p, nil })
 	return err
 }
 

@@ -751,6 +751,7 @@ paths:
       x-permissions: [proxies.update]
       x-notes:
         - "Changing the protocol, address or sign-in also needs `monitors.update` and `monitors.assign` on every monitor that uses the proxy."
+        - "Only a super administrator can change the protocol or address while monitors with saved credentials or a hidden URL path use the proxy."
         - "Changing where a saved password is sent requires entering it again, or setting `clear_auth_pass`."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ProxyInput"}, example: {enabled: false}}}}
       responses:

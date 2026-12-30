@@ -177,7 +177,7 @@ type Store interface {
 	CreateProxy(ctx context.Context, p *Proxy) error
 	GetProxy(ctx context.Context, id int64) (*Proxy, error)
 	ListProxies(ctx context.Context) ([]*Proxy, error)
-	UpdateProxyWith(ctx context.Context, id int64, prepare ProxyUpdate, access ...MonitorAccess) (*Proxy, error)
+	UpdateProxyWith(ctx context.Context, id int64, mayMove ProxyMove, prepare ProxyUpdate, access ...MonitorAccess) (*Proxy, error)
 	DeleteProxy(ctx context.Context, id int64) error
 
 	// Escalation policies

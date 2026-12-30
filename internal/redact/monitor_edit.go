@@ -197,6 +197,15 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	return nil
 }
 
+// HoldsCredentials reports whether MergeMonitorEdit refuses to send m through
+// another proxy without entering its private fields again.
+func HoldsCredentials(m *storage.Monitor) bool {
+	var otherProxy int64
+	next := storage.Monitor{Type: m.Type, Target: MonitorTarget(m.Type, m.Target), ProxyID: &otherProxy}
+	old := storage.Monitor{Type: m.Type, Target: m.Target, Settings: m.Settings}
+	return MergeMonitorEdit(&next, &old, MonitorSecretKeys[m.Type], nil, false) != nil
+}
+
 // requestHost is the host that a request of m names in its Host header, which
 // decides who reads it when several sites share an address. A blank header
 // keeps the one in saved.

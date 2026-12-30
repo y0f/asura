@@ -27,7 +27,7 @@ func TestSchedulerProxyIPv6AndUnavailableFailClosed(t *testing.T) {
 	if password != p.AuthPass {
 		t.Fatal("proxy URL corrupted credentials")
 	}
-	if _, err := s.UpdateProxyWith(ctx, p.ID, func(current *storage.Proxy) (*storage.Proxy, error) {
+	if _, err := s.UpdateProxyWith(ctx, p.ID, nil, func(current *storage.Proxy) (*storage.Proxy, error) {
 		current.Enabled = false
 		return current, nil
 	}); err != nil {
