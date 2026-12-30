@@ -68,7 +68,7 @@ jobs:
           syft-version: v1.57.0
       - name: List the contents of each binary
         run: |
-          for binary in dist/asura-*; do
+          for binary in dist/asura-*linux-*; do
             syft scan "file:$binary" -o "spdx-json=$binary.sbom.json"
           done
       - name: Attest release files

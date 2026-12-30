@@ -83,6 +83,6 @@ release: notices-check
 	$(RELEASE_ENV) GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$$LDFLAGS" -o dist/asura-linux-arm64 ./cmd/asura
 	$(RELEASE_ENV) GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$$LDFLAGS" -o dist/asura-agent-linux-amd64 ./cmd/asura-agent
 	$(RELEASE_ENV) GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$$LDFLAGS" -o dist/asura-agent-linux-arm64 ./cmd/asura-agent
-	cp LICENSE THIRD_PARTY_NOTICES.txt dist/
-	cd dist && sha256sum asura-linux-amd64 asura-linux-arm64 asura-agent-linux-amd64 asura-agent-linux-arm64 LICENSE THIRD_PARTY_NOTICES.txt > checksums.txt
-	@echo "Binaries, licenses and checksums written to dist/"
+	cp asura-agent.service LICENSE THIRD_PARTY_NOTICES.txt dist/
+	cd dist && sha256sum asura-linux-amd64 asura-linux-arm64 asura-agent-linux-amd64 asura-agent-linux-arm64 asura-agent.service LICENSE THIRD_PARTY_NOTICES.txt > checksums.txt
+	@echo "Binaries, the agent service, licenses and checksums written to dist/"

@@ -13,6 +13,7 @@ Dockerfile
 docker-compose.yml
 install.sh
 asura.service
+asura-agent.service
 dist/
 .idea/
 .vscode/
