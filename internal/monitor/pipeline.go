@@ -228,6 +228,9 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 		newInterval, _ := computeAdaptiveInterval(baseInterval, status.ConsecSuccesses, status.ConsecFails, prevMultiplier)
 		p.scheduler.UpdateInterval(mon.ID, newInterval)
 	}
+	if mon.RetryInterval > 0 && finalStatus != "up" && status.ConsecFails < mon.FailureThreshold {
+		p.scheduler.RetryWithin(mon.ID, time.Duration(mon.RetryInterval)*time.Second)
+	}
 
 	if !held {
 		p.processIncidents(ctx, mon, status.Status, status, prepared.message)

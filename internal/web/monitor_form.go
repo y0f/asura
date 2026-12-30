@@ -193,6 +193,7 @@ func parseMonitorForm(r *http.Request) *storage.Monitor {
 		AgentEnabled:       formOn(r, "agent_enabled"),
 		FailureThreshold:   formInt(r, "failure_threshold"),
 		SuccessThreshold:   formInt(r, "success_threshold"),
+		RetryInterval:      formInt(r, "retry_interval"),
 		ResendInterval:     formInt(r, "resend_interval"),
 		AnomalySensitivity: r.FormValue("anomaly_sensitivity"),
 		GroupID:            optionalID(r.FormValue("group_id")),

@@ -26,7 +26,7 @@ The error budget is the downtime the target allows in a calendar month, in UTC. 
 | 99.95% | 21m 36s |
 | 99.99% | 4m 19s |
 
-Uptime is the share of checks that were up; degraded counts as not up. The budget spent is the rest of the checks, times the length of the month so far. It is an estimate: Asura assumes the same uptime for times without checks.
+Uptime is the share of checks that were up; degraded counts as not up. The budget spent is the rest of the checks, times the length of the month so far. It is an estimate: Asura assumes the same uptime for times without checks. Checks added by a [retry interval](monitors.html#retry-interval) count too, so a short failure weighs more.
 
 ## Read the report {#sla-report}
 

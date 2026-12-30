@@ -234,7 +234,7 @@ func TestResponsesMatchSpecification(t *testing.T) {
 	key("updateAgent", "agents/99", `{"name":"frankfurt"}`, 404)
 	key("replaceAgentToken", "agents/99/token", "", 404)
 
-	site := `{"name":"Shop","type":"http","target":"https://shop.example.com","interval":60,"timeout":10,"failure_threshold":3,"success_threshold":1,"sla_target":99.9,"group_id":1,"proxy_id":1,
+	site := `{"name":"Shop","type":"http","target":"https://shop.example.com","interval":60,"timeout":10,"failure_threshold":3,"success_threshold":1,"retry_interval":15,"sla_target":99.9,"group_id":1,"proxy_id":1,
 		"notification_channel_ids":[1],"escalation_policy_id":1,"monitor_tags":[{"tag_id":1,"value":"live"}],"agent_enabled":true,"agent_ids":[1],
 		"settings":{"method":"GET","headers":{"X-Token":"secret"}},"assertions":{"operator":"and","groups":[{"operator":"and","conditions":[{"type":"status_code","operator":"eq","value":"200"}]}]}}`
 	key("createMonitor", "monitors", site, 201)

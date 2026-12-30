@@ -278,6 +278,13 @@ func (p MonitorFormParams) heartbeatInterval() int {
 	return defaultHeartbeatInterval
 }
 
+func (p MonitorFormParams) retryInterval() string {
+	if p.Monitor.RetryInterval == 0 {
+		return ""
+	}
+	return fmt.Sprint(p.Monitor.RetryInterval)
+}
+
 func intOrDefault(v, def int) string {
 	if v != 0 {
 		return fmt.Sprint(v)

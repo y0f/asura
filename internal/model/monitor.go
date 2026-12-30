@@ -24,6 +24,7 @@ type Monitor struct {
 	SuccessThreshold   int             `json:"success_threshold"`
 	UpsideDown         bool            `json:"upside_down"`
 	AgentEnabled       bool            `json:"agent_enabled"`
+	RetryInterval      int             `json:"retry_interval"` // seconds, 0 for the normal interval
 	ResendInterval     int             `json:"resend_interval"`
 	SLATarget          float64         `json:"sla_target"`
 	AnomalySensitivity string          `json:"anomaly_sensitivity,omitempty"` // off, low, medium, high

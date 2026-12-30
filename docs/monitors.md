@@ -56,6 +56,7 @@ An incident opens after `failure_threshold` checks in a row that are not up, and
 | `timeout` | `10` | Seconds a check may take, 1 to 300 |
 | `failure_threshold` | `3` | Failures in a row that open an incident |
 | `success_threshold` | `1` | Successes in a row that resolve it |
+| `retry_interval` | `0` | Seconds between checks [after a failure](#retry-interval), 5 up to `interval`. `0` keeps the normal interval |
 | `resend_interval` | `0` | Seconds between reminders while nobody has acknowledged an incident. `0` sends none |
 | `notification_channel_ids` | all | [Channels to alert](notifications.html#per-monitor-routing) |
 | `escalation_policy_id` | none | [Escalation policy](escalation-policies.html) |
@@ -68,6 +69,10 @@ An incident opens after `failure_threshold` checks in a row that are not up, and
 | `agent_enabled`, `agent_ids` | off | [Agents](#agents) that check it too |
 
 The defaults of the first four come from the [server's configuration](configuration.html#monitor-settings).
+
+### Retry interval {#retry-interval}
+
+With an interval of 15 minutes and a `failure_threshold` of 3, an incident can open as late as half an hour after the first failed check. Set `retry_interval` to `30` and it opens after one minute: Asura checks again every 30 seconds until the threshold is reached or a check is up, and then goes back to the normal interval. [Agents](#agents) always keep the normal interval.
 
 ## Type settings {#protocol-settings}
 

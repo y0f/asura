@@ -662,3 +662,32 @@ func TestNewMonitorFormOffersTheConfiguredDefaults(t *testing.T) {
 	h.MonitorForm(w, r)
 	check("edit", w, map[string]string{"interval": "60", "timeout": "10", "failure_threshold": "1", "success_threshold": "1"})
 }
+
+func TestMonitorFormSetsAndClearsTheRetryInterval(t *testing.T) {
+	h, store := storeHandler(t)
+	saved := savedMonitor(t, store, nil)
+	check := func(submitted string, want int, shown string) {
+		t.Helper()
+		w := submitMonitor(h, saved.ID, httpMonitorForm("", url.Values{"interval": {"60"}, "retry_interval": {submitted}}))
+		m, err := store.GetMonitor(t.Context(), saved.ID)
+		if err != nil || m.RetryInterval != want {
+			t.Fatalf("submitted %q, saved %d, error %v; want %d", submitted, m.RetryInterval, err, want)
+		}
+		if rejected := strings.Contains(w.Body.String(), `data-field="retry_interval"`); rejected != (shown == "") {
+			t.Errorf("submitted %q: rejected at the field is %t", submitted, rejected)
+		}
+		if shown == "" {
+			return
+		}
+		r := adminRequest("GET", "/monitors/1/edit", nil)
+		r.SetPathValue("id", strconvI(saved.ID))
+		w = httptest.NewRecorder()
+		h.MonitorForm(w, r)
+		if input := regexp.MustCompile(`<input[^>]* name="retry_interval"[^>]*>`).FindString(w.Body.String()); !strings.Contains(input, shown) {
+			t.Errorf("the edit form has %q, want %s", input, shown)
+		}
+	}
+	check("20", 20, ` value="20"`)
+	check("61", 20, "")
+	check("", 0, ` value=""`)
+}

@@ -53,6 +53,7 @@ templ monitorSchedule(p MonitorFormParams) {
 			@InputField("number", Field{ID: "timeout", Label: "Timeout", Unit: "s", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.Timeout, p.Defaults.Timeout), "min": "1", "max": "300"}})
 			@InputField("number", Field{ID: "failure_threshold", Label: "Alert after", Unit: "failures", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.FailureThreshold, p.Defaults.FailureThreshold), "min": "1"}})
 			@InputField("number", Field{ID: "success_threshold", Label: "Recover after", Unit: "successes", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.SuccessThreshold, p.Defaults.SuccessThreshold), "min": "1"}})
+			@InputField("number", Field{ID: "retry_interval", Label: "Retry every", Unit: "s", Optional: true, Hint: "After a failure, until the alert. Leave empty to keep the normal interval.", Width: "half", Attrs: templ.Attributes{"value": p.retryInterval(), "min": "5", "max": "86400"}})
 		}
 	}
 }

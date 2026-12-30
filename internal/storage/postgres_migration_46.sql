@@ -1,0 +1,1 @@
+ALTER TABLE monitors ADD COLUMN retry_interval BIGINT NOT NULL DEFAULT 0;
