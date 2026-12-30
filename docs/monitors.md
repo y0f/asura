@@ -346,7 +346,7 @@ Conditions can turn a passing check into down or degraded, but never a failing o
 | `header` | A response header | The same as `json_path` |
 | `dns_record` | DNS records | `contains` `eq` |
 
-`json_path` and `header` name the value in `target`. Only the first 1 MiB of a response is read.
+`json_path` and `header` name the value in `target`. Only the first 1 MiB of a response is read, and nothing of one to `TRACE`, which repeats the request with its credentials.
 
 - A header that is sent more than once, such as `Set-Cookie`, matches when one of its values does. `neq` and `not_contains` need all of them to differ.
 - A JSON `null` compares as `null`.

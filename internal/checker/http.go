@@ -134,6 +134,10 @@ func (c *HTTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 		ClearOAuth2TokenCache(monitor.ID)
 	}
 
+	if strings.EqualFold(resp.Request.Method, http.MethodTrace) || strings.EqualFold(resp.Request.Method, "TRACK") {
+		// Servers answer these with the request, including its credentials.
+		resp.Body = http.NoBody
+	}
 	return buildHTTPResult(resp, elapsed, statusFailure(monitor, resp.StatusCode, settings.ExpectedStatus))
 }
 
