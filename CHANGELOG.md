@@ -10,6 +10,7 @@
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
+- WebSocket monitors accept a reply of up to 1 MiB instead of 32 KiB
 
 ### Security
 
