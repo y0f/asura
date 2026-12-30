@@ -204,6 +204,7 @@ server:
 
   # Public URL used in notification messages and links.
   # Falls back to http://{listen}{base_path} if unset, https:// with tls_cert.
+  # Alerts link to their incident only when this is set.
   # external_url: "https://example.com/asura"
 
   # Trusted reverse proxy IPs/CIDRs for X-Forwarded-For / X-Real-IP

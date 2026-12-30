@@ -36,33 +36,34 @@ func (s *TeamsSender) Send(ctx context.Context, channel *storage.NotificationCha
 		color = "Warning"
 	}
 
+	content := map[string]any{
+		"$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+		"type":    "AdaptiveCard",
+		"version": "1.4",
+		"body": []map[string]any{
+			{
+				"type":   "TextBlock",
+				"text":   message,
+				"weight": "Bolder",
+				"size":   "Medium",
+				"color":  color,
+			},
+			{
+				"type":      "TextBlock",
+				"text":      fmt.Sprintf("Event: %s", payload.EventType),
+				"isSubtle":  true,
+				"spacing":   "Small",
+				"separator": true,
+			},
+		},
+	}
+	if payload.URL != "" {
+		content["actions"] = []map[string]any{{"type": "Action.OpenUrl", "title": openLabel, "url": payload.URL}}
+	}
 	card := map[string]any{
 		"type": "message",
 		"attachments": []map[string]any{
-			{
-				"contentType": "application/vnd.microsoft.card.adaptive",
-				"content": map[string]any{
-					"$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-					"type":    "AdaptiveCard",
-					"version": "1.4",
-					"body": []map[string]any{
-						{
-							"type":   "TextBlock",
-							"text":   message,
-							"weight": "Bolder",
-							"size":   "Medium",
-							"color":  color,
-						},
-						{
-							"type":      "TextBlock",
-							"text":      fmt.Sprintf("Event: %s", payload.EventType),
-							"isSubtle":  true,
-							"spacing":   "Small",
-							"separator": true,
-						},
-					},
-				},
-			},
+			{"contentType": "application/vnd.microsoft.card.adaptive", "content": content},
 		},
 	}
 

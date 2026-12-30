@@ -57,6 +57,10 @@ func pushoverForm(settings *PushoverSettings, payload *Payload) url.Values {
 		"message": {FormatMessage(payload)},
 		"title":   {"Asura"},
 	}
+	if payload.URL != "" {
+		form.Set("url", payload.URL)
+		form.Set("url_title", openLabel)
+	}
 	if priority != 0 {
 		form.Set("priority", strconv.Itoa(priority))
 	}

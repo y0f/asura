@@ -1,6 +1,7 @@
 package notifier
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -55,8 +56,8 @@ func (s *NtfySender) Send(ctx context.Context, channel *storage.NotificationChan
 	if settings.Tags != "" {
 		req.Header.Set("Tags", settings.Tags)
 	}
-	if settings.ClickURL != "" {
-		req.Header.Set("Click", settings.ClickURL)
+	if click := cmp.Or(settings.ClickURL, payload.URL); click != "" {
+		req.Header.Set("Click", click)
 	}
 
 	return post(newHTTPClient(s.AllowPrivate), req, "ntfy")

@@ -230,6 +230,6 @@ func buildSubscriberEmailBody(pageTitle string, d *storage.OutboxDelivery, note,
 func buildSubscriptionConfirmationBody(pageTitle, confirmURL string) string {
 	return emailPage{Accent: "#005bbf", Label: "Confirm Subscription", Title: pageTitle,
 		Body: emailText("Click the button below to confirm your subscription to status updates.") +
-			`<a href="` + html.EscapeString(confirmURL) + `" style="display:inline-block;margin-top:16px;max-width:100%;box-sizing:border-box;padding:12px 16px;line-height:1.5;background:#005bbf;color:#fff;font-size:14px;font-weight:600;text-decoration:none;border-radius:6px">Confirm Subscription</a>`,
+			emailButton(confirmURL, "Confirm Subscription"),
 		Footer: "If you didn't request this, ignore this email."}.html()
 }

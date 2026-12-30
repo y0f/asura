@@ -48,7 +48,7 @@ func (s *MatrixSender) Send(ctx context.Context, channel *storage.NotificationCh
 	roomIDEncoded := url.PathEscape(settings.RoomID)
 	endpoint := fmt.Sprintf("%s/_matrix/client/r0/rooms/%s/send/m.room.message/%s", homeserver, roomIDEncoded, txnID)
 
-	text := FormatMessage(payload)
+	text := linkedMessage(payload)
 	body, _ := json.Marshal(map[string]string{
 		"msgtype": "m.text",
 		"body":    text,

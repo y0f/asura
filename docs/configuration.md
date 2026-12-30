@@ -25,7 +25,7 @@ Under `server`:
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `listen` | `127.0.0.1:8090` | Address to listen on |
-| `external_url` | `http://{listen}{base_path}`, with `localhost` for `0.0.0.0` and `https` if `tls_cert` is set | Public URL, used in links and to recognise forms that Asura sent |
+| `external_url` | `http://{listen}{base_path}`, with `localhost` for `0.0.0.0` and `https` if `tls_cert` is set | Public URL, used in links, such as those in [alerts](notifications.html#links), and to recognise forms that Asura sent |
 | `base_path` | empty | Path prefix, such as `/asura` |
 | `trusted_proxies` | none | Addresses or CIDR ranges of your reverse proxies |
 | `rate_limit_per_sec` | `30` | Requests per second for each client |

@@ -34,7 +34,7 @@ func (s *GotifySender) Send(ctx context.Context, channel *storage.NotificationCh
 		return permanent(fmt.Errorf("gotify app_token is required"))
 	}
 
-	text := FormatMessage(payload)
+	text := linkedMessage(payload)
 	title := "Asura Alert"
 	if payload.Monitor != nil {
 		title = payload.Monitor.Name
