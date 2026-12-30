@@ -14,6 +14,11 @@ import (
 // Asura was not running.
 const minStartupGrace = time.Minute
 
+const (
+	heartbeatMissed = "heartbeat missed"
+	heartbeatFailed = "job reported a failure"
+)
+
 // HeartbeatWatcher periodically checks for expired heartbeats and triggers incidents.
 type HeartbeatWatcher struct {
 	store    storage.Store
@@ -94,7 +99,7 @@ func (w *HeartbeatWatcher) checkHeartbeat(ctx context.Context, monitorID int64) 
 		return
 	}
 	w.logger.Info("heartbeat expired", "monitor_id", monitorID)
-	w.pipeline.processFailure(ctx, mon, "down", "heartbeat missed")
+	w.pipeline.processFailure(ctx, mon, "down", heartbeatMissed)
 }
 
 func (w *HeartbeatWatcher) resendIfNeeded(ctx context.Context, hb *storage.Heartbeat) {
@@ -102,11 +107,22 @@ func (w *HeartbeatWatcher) resendIfNeeded(ctx context.Context, hb *storage.Heart
 	if err != nil || !mon.Enabled || mon.Type != "heartbeat" {
 		return
 	}
-	// Expiry may have committed just before incident creation failed or the
-	// process stopped. Retry that transition even when reminders are disabled.
+	// Expiry or a reported failure may have committed just before incident
+	// creation failed or the process stopped. Retry that transition even when
+	// reminders are disabled.
 	inc, err := w.store.GetOpenIncident(ctx, mon.ID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && inc == nil) {
-		w.pipeline.processFailure(ctx, mon, "down", "heartbeat missed")
+		status, err := w.store.GetMonitorStatus(ctx, mon.ID)
+		if err != nil {
+			w.logger.Error("heartbeat watcher: get status", "monitor_id", mon.ID, "error", err)
+			return
+		}
+		// A report goes down at the time of the ping, a missed one later.
+		cause := heartbeatMissed
+		if status.LastCheckAt != nil && hb.LastPingAt != nil && status.LastCheckAt.Equal(*hb.LastPingAt) {
+			cause = heartbeatFailed
+		}
+		w.pipeline.processFailure(ctx, mon, "down", cause)
 		return
 	}
 	if err != nil {

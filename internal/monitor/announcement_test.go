@@ -51,7 +51,7 @@ func TestMaintenanceAnnouncementSurvivesRestart(t *testing.T) {
 						}
 					case "heartbeat":
 						if status == "up" {
-							if err := p.ProcessHeartbeatPing(ctx, mon.ID, "restart-heartbeat"); err != nil {
+							if err := p.ProcessHeartbeatPing(ctx, mon.ID, "restart-heartbeat", "up"); err != nil {
 								t.Fatal(err)
 							}
 						} else {

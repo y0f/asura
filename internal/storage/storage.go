@@ -92,7 +92,7 @@ type Store interface {
 	// Heartbeats
 	GetHeartbeatByToken(ctx context.Context, token string) (*Heartbeat, error)
 	GetHeartbeatByMonitorID(ctx context.Context, monitorID int64, access ...MonitorAccess) (*Heartbeat, error)
-	UpdateHeartbeatPing(ctx context.Context, monitorID int64, token string) error
+	UpdateHeartbeatPing(ctx context.Context, monitorID int64, token, status string) error
 	ListExpiredHeartbeats(ctx context.Context) ([]*Heartbeat, error)
 	ExpireHeartbeat(ctx context.Context, monitorID int64) (bool, error)
 

@@ -17,5 +17,5 @@ templ CopyField(id, label, value, action string) {
 // caller owns no-store response headers and supplies a unique input ID.
 templ OneTimePingURL(id, pingURL string) {
 	@CopyField(id, "Ping URL", pingURL, "Copy URL")
-	<p class="form-hint">Send a POST request to this URL whenever the job completes.</p>
+	<p class="form-hint">Send a POST request to this URL when the job succeeds. Add <code>/fail</code> to the end when it fails.</p>
 }

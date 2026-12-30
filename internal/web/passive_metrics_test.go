@@ -35,7 +35,7 @@ func TestPassiveDetailUsesReportedStateWithoutSampleQueries(t *testing.T) {
 				t.Fatal(err)
 			}
 			if kind == "heartbeat" {
-				if err := s.UpdateHeartbeatPing(ctx, m.ID, secret); err != nil {
+				if err := s.UpdateHeartbeatPing(ctx, m.ID, secret, "up"); err != nil {
 					t.Fatal(err)
 				}
 			} else {
