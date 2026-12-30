@@ -226,11 +226,11 @@ func validateHTTPSettings(m *storage.Monitor) error {
 		if _, err := tls.X509KeyPair([]byte(s.MTLSClientCert), []byte(s.MTLSClientKey)); err != nil {
 			return fmt.Errorf("mTLS cert/key pair invalid: %w", err)
 		}
-		if s.MTLSCACert != "" {
-			pool := x509.NewCertPool()
-			if !pool.AppendCertsFromPEM([]byte(s.MTLSCACert)) {
-				return fmt.Errorf("mTLS CA certificate is not valid PEM")
-			}
+	}
+	if s.MTLSCACert != "" {
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM([]byte(s.MTLSCACert)) {
+			return fmt.Errorf("CA certificate is not valid PEM")
 		}
 	}
 	return nil

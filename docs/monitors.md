@@ -87,6 +87,7 @@ Without an expected status, any 2xx or 3xx response is up. A [`status_code` cond
 | `follow_redirects` | `true` | Follow redirects |
 | `max_redirects` | `10` | At most this many, up to 100 |
 | `skip_tls_verify` | `false` | Accept an invalid certificate |
+| `mtls_ca_cert` | none | Certificate of a private authority, in PEM. Also works without a client certificate. The check then trusts only this authority, also after a redirect |
 | `cache_buster` | `false` | Add a unique query parameter to get past caches |
 | `auth_method` | none | `basic`, `bearer` or `oauth2` |
 | `basic_auth_user`, `basic_auth_pass` | | For `basic` |
@@ -119,7 +120,7 @@ Asura gets a token with the client credentials grant and reuses it until it expi
 }
 ```
 
-The token URL must use HTTPS and may not redirect. Scopes and audience are optional.
+The token URL must use HTTPS and may not redirect. `mtls_ca_cert` does not apply to it: the machine that runs Asura must trust its certificate. Scopes and audience are optional.
 
 #### Client certificate (mTLS) {#mutual-tls-mtls}
 
@@ -127,12 +128,9 @@ The token URL must use HTTPS and may not redirect. Scopes and audience are optio
 {
   "mtls_enabled": true,
   "mtls_client_cert": "-----BEGIN CERTIFICATE-----\n...",
-  "mtls_client_key": "-----BEGIN PRIVATE KEY-----\n...",
-  "mtls_ca_cert": "-----BEGIN CERTIFICATE-----\n..."
+  "mtls_client_key": "-----BEGIN PRIVATE KEY-----\n..."
 }
 ```
-
-Set `mtls_ca_cert` only when the server's certificate comes from a private authority.
 
 ### HTTP, several steps {#http-multi-step}
 
@@ -420,7 +418,7 @@ Select only agents you trust. They receive the monitor's target, headers and req
 
 Of the [conditions](#assertions), only `status_code`, `response_time` and `dns_record` apply to an agent's results.
 
-Monitors that use a proxy, a saved password, token or client certificate, Docker or a command are only checked by the server.
+Monitors that use a proxy, a saved password, token or certificate, Docker or a command are only checked by the server.
 
 <span id="additional-monitor-types"></span><span id="uptime-heatmap"></span><span id="inspecting-private-diagnostics"></span>
 

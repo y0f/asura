@@ -389,13 +389,13 @@ func monitorHTTPCertificates(p MonitorFormParams) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = CodeField(Field{ID: "settings_mtls_ca_cert", Label: "CA certificate (PEM)", Hint: "For servers with a self-signed certificate.", Optional: true, Attrs: templ.Attributes{"rows": "3", "placeholder": "-----BEGIN CERTIFICATE-----"}}, p.HTTP.MTLSCACert).Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
 			return nil
 		})
 		templ_7745c5c3_Err = fieldsWhen("mtlsEnabled").Render(templ.WithChildren(ctx, templ_7745c5c3_Var14), templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = CodeField(Field{ID: "settings_mtls_ca_cert", Label: "CA certificate (PEM)", Hint: "Trust only this authority, or this self-signed certificate.", Optional: true, Attrs: templ.Attributes{"rows": "3", "placeholder": "-----BEGIN CERTIFICATE-----"}}, p.HTTP.MTLSCACert).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

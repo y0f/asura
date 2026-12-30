@@ -82,10 +82,8 @@ func (c *HTTPChecker) Check(ctx context.Context, monitor *model.Monitor) (*Resul
 	baseDial := directDialer(timeout, c.AllowPrivate)
 
 	tlsCfg := &tls.Config{InsecureSkipVerify: settings.SkipTLSVerify}
-	if settings.MTLSEnabled {
-		if err := applyMTLS(tlsCfg, settings); err != nil {
-			return &Result{Status: "down", Message: fmt.Sprintf("mtls config failed: %v", err)}, nil
-		}
+	if err := applyCertificates(tlsCfg, settings); err != nil {
+		return &Result{Status: "down", Message: fmt.Sprintf("invalid TLS settings: %v", err)}, nil
 	}
 
 	transport := &http.Transport{
@@ -385,13 +383,14 @@ func fetchOAuth2Token(ctx context.Context, monitor *model.Monitor, settings mode
 	return cached.token, nil
 }
 
-func applyMTLS(tlsCfg *tls.Config, settings model.HTTPSettings) error {
-	cert, err := tls.X509KeyPair([]byte(settings.MTLSClientCert), []byte(settings.MTLSClientKey))
-	if err != nil {
-		return fmt.Errorf("parse client cert/key: %w", err)
+func applyCertificates(tlsCfg *tls.Config, settings model.HTTPSettings) error {
+	if settings.MTLSEnabled {
+		cert, err := tls.X509KeyPair([]byte(settings.MTLSClientCert), []byte(settings.MTLSClientKey))
+		if err != nil {
+			return fmt.Errorf("parse client cert/key: %w", err)
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
 	}
-	tlsCfg.Certificates = []tls.Certificate{cert}
-
 	if settings.MTLSCACert != "" {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(settings.MTLSCACert)) {

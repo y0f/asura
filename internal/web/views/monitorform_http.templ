@@ -66,6 +66,6 @@ templ monitorHTTPCertificates(p MonitorFormParams) {
 				@clearSecret("mtls_client_key", "Remove saved value")
 			}
 		}
-		@CodeField(Field{ID: "settings_mtls_ca_cert", Label: "CA certificate (PEM)", Hint: "For servers with a self-signed certificate.", Optional: true, Attrs: templ.Attributes{"rows": "3", "placeholder": "-----BEGIN CERTIFICATE-----"}}, p.HTTP.MTLSCACert)
 	}
+	@CodeField(Field{ID: "settings_mtls_ca_cert", Label: "CA certificate (PEM)", Hint: "Trust only this authority, or this self-signed certificate.", Optional: true, Attrs: templ.Attributes{"rows": "3", "placeholder": "-----BEGIN CERTIFICATE-----"}}, p.HTTP.MTLSCACert)
 }
