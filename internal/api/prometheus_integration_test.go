@@ -85,3 +85,19 @@ func TestPrometheusReportsAgentsOnlyToKeysThatMayReadThem(t *testing.T) {
 		t.Errorf("scrape without agents.read: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestPrometheusFailsWhenAgentsCannotBeRead(t *testing.T) {
+	env := newTestEnv(t, headless, false, nil)
+	db, err := sql.Open("sqlite", "file:"+env.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`ALTER TABLE agents RENAME TO unreadable`); err != nil {
+		t.Fatal(err)
+	}
+	w := env.do(http.MethodGet, "/metrics", "", admin)
+	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "asura_") {
+		t.Fatalf("partial success: %d %s", w.Code, w.Body.String())
+	}
+}
