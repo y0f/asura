@@ -75,12 +75,14 @@ database:
   # Encryption key for secrets at rest (notification tokens, proxy passwords,
   # TOTP secrets). Secrets are AES-256-GCM encrypted in the database.
   # Generate one with: asura --setup. Back it up separately from the database.
+  # Never replace a key in use: Asura does not start with another one.
   # Existing unencrypted data is read transparently and encrypted on next write.
   encryption_key: "${ASURA_ENCRYPTION_KEY}"
 
 auth:
   # API keys for authentication.
-  # Generate a key+hash pair: asura --setup
+  # Generate a key+hash pair: asura --setup (the encryption key that it also
+  # prints is only for an installation that has none)
   # Or hash an existing random key (32+ characters): asura --hash-key -
   api_keys:
     - name: "admin"

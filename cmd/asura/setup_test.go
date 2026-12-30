@@ -14,6 +14,26 @@ import (
 	"github.com/y0f/asura/v4/internal/storage"
 )
 
+// --setup also makes API keys for a server that already has an encryption key.
+// Replacing that one stops the server.
+func TestSetupKeepsAnEncryptionKeyInUse(t *testing.T) {
+	var out strings.Builder
+	if err := printCredentials(&out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"only if Asura has none yet", "Never replace one in use"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output does not say %q:\n%s", want, out.String())
+		}
+	}
+	// install.sh reads the values by these labels.
+	for _, label := range []string{"API Key", "Hash", "Encryption Key"} {
+		if n := strings.Count(out.String(), label); n != 1 {
+			t.Errorf("%q is in the output %d times, want 1:\n%s", label, n, out.String())
+		}
+	}
+}
+
 // With database.encryption_key set, --setup-totp must store the TOTP secret
 // encrypted ("enc:" prefix), like the running server would.
 func TestSetupTOTPEncryptsSecret(t *testing.T) {
