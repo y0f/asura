@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,26 +121,46 @@ func TestIncidentListSearchesOnlyWhatTheKeyMayRead(t *testing.T) {
 	}
 	admin := &config.APIKeyConfig{Name: "admin", SuperAdmin: true}
 	scoped := incidentPermissionKey(t, "incidents.read", groups[0].ID)
+	search := func(key *config.APIKeyConfig, q string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/api/v1/incidents?q="+url.QueryEscape(q), nil)
+		w := httptest.NewRecorder()
+		h.ListIncidents(w, r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, key)))
+		return w
+	}
 	for _, tc := range []struct {
 		key    *config.APIKeyConfig
 		search string
-		status int
-		total  int64
+		want   []int64
 	}{
-		{admin, "", 200, 2}, {admin, "shop", 200, 2}, {admin, " hop 1 ", 200, 1}, {admin, "timeout 0", 200, 1}, {admin, "zzzz", 200, 0},
-		{admin, strings.Repeat("é", 255), 200, 0}, {admin, strings.Repeat("é", 256), 400, 0},
-		{scoped, "", 200, 1}, {scoped, "shop", 200, 0}, {scoped, "timeout", 200, 0},
+		{admin, "", []int64{monitors[1].ID, monitors[0].ID}},
+		{admin, "shop", []int64{monitors[1].ID, monitors[0].ID}},
+		{admin, " hop 1 ", []int64{monitors[1].ID}},
+		{admin, "timeout 0", []int64{monitors[0].ID}},
+		{admin, "zzzz", nil},
+		{admin, strings.Repeat("é", 255), nil},
+		{scoped, "", []int64{monitors[0].ID}},
+		{scoped, "shop", nil},
+		{scoped, "timeout", nil},
 	} {
-		r := httptest.NewRequest("GET", "/api/v1/incidents?q="+url.QueryEscape(tc.search), nil)
-		w := httptest.NewRecorder()
-		h.ListIncidents(w, r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, tc.key)))
+		w := search(tc.key, tc.search)
 		var list struct {
-			Total int64 `json:"total"`
+			Data []struct {
+				MonitorID int64 `json:"monitor_id"`
+			} `json:"data"`
+			Total int `json:"total"`
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || w.Code != tc.status || list.Total != tc.total {
-			t.Errorf("%s searching %q: %d, total %d, want %d, total %d (%v)", tc.key.Name, tc.search, w.Code, list.Total, tc.status, tc.total, err)
+		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s searching %q: %d %s (%v)", tc.key.Name, tc.search, w.Code, w.Body, err)
+		}
+		var got []int64
+		for _, found := range list.Data {
+			got = append(got, found.MonitorID)
+		}
+		if !slices.Equal(got, tc.want) || list.Total != len(tc.want) {
+			t.Errorf("%s searching %q: monitors %v, total %d, want %v", tc.key.Name, tc.search, got, list.Total, tc.want)
 		}
 	}
+	assertError(t, search(admin, strings.Repeat("é", 256)), http.StatusBadRequest, "invalid_request", "q must be at most 255 characters")
 }
 
 type heldIncidentLookupStore struct {
