@@ -329,6 +329,7 @@ paths:
       x-permissions: [incidents.read]
       x-notes: ["`cause` is a fixed summary without `diagnostics.read` on the monitor."]
       parameters:
+        - {name: q, in: query, description: "Part of the monitor name or of the cause. Names are searched only with `monitors.read` on the monitor, causes only with `diagnostics.read`.", schema: {type: string, maxLength: 255}, example: timeout}
         - {name: monitor_id, in: query, description: Only this monitor., schema: {$ref: "#/components/schemas/ID"}}
         - {name: status, in: query, description: Only incidents in this state., schema: {$ref: "#/components/schemas/IncidentStatus"}}
         - {$ref: "#/components/parameters/Page"}

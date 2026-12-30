@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/y0f/asura/v4/internal/app"
 	"github.com/y0f/asura/v4/internal/httputil"
@@ -14,6 +16,7 @@ func (h *Handler) ListIncidents(w http.ResponseWriter, r *http.Request) {
 	q := httputil.NewQuery(r)
 	filter := storage.IncidentListFilter{
 		Status:                q.OneOf("status", incident.StatusOpen, incident.StatusAcknowledged, incident.StatusResolved),
+		Search:                strings.TrimSpace(q.String("q")),
 		Access:                actor(r).MonitorAccess("incidents.read"),
 		MonitorReadAccess:     actor(r).MonitorAccess("monitors.read"),
 		DiagnosticsReadAccess: actor(r).MonitorAccess("diagnostics.read"),
@@ -24,6 +27,10 @@ func (h *Handler) ListIncidents(w http.ResponseWriter, r *http.Request) {
 	page := q.Pagination()
 	if err := q.Err(); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if utf8.RuneCountInString(filter.Search) > 255 {
+		httputil.WriteError(w, http.StatusBadRequest, "q must be at most 255 characters")
 		return
 	}
 	result, err := h.store.ListIncidentsFiltered(r.Context(), filter, page)
