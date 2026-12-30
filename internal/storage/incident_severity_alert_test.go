@@ -142,6 +142,9 @@ func TestUpgradeFromV42KeepsOpeningSeverityAfterDowngrade(t *testing.T) {
 				setSeverity(t, s, inc, "minor")
 				if purge {
 					finish(t, s, claim(t, s, 1)[0])
+					if _, err := s.writeDB.Exec("UPDATE notification_history SET sent_at=?", formatTime(time.Now().Add(-time.Hour))); err != nil {
+						t.Fatal(err)
+					}
 					if _, err := s.PurgeOutbox(t.Context(), time.Now().Add(time.Hour)); err != nil {
 						t.Fatal(err)
 					}
@@ -155,6 +158,34 @@ func TestUpgradeFromV42KeepsOpeningSeverityAfterDowngrade(t *testing.T) {
 			wantLane(t, s, pager, EventIncidentResolved)
 		})
 	}
+}
+
+func TestUpgradeFromV42IgnoresSeverityBeforeOpeningAlert(t *testing.T) {
+	var mon *Monitor
+	var ch *NotificationChannel
+	s := reopenAtVersion(t, 42, func(s *SQLStore) {
+		mon = newTestMonitor(t, s, "site")
+		ch = newTestChannel(t, s, "pager", EventIncidentCreated)
+		window := startMaintenance(t, s)
+		inc := mustFail(t, s, mon)
+		setSeverity(t, s, inc, "warning")
+		if _, err := s.FlipMaintenanceWindow(t.Context(), window.ID, []MonitorAccess{{All: true}}); err != nil {
+			t.Fatal(err)
+		}
+		if sent, err := s.AnnounceIncident(t.Context(), inc.ID); err != nil || !sent {
+			t.Fatalf("opening alert: %v %v", sent, err)
+		}
+		got := claim(t, s, 1)
+		if len(got) != 1 || got[0].Payload.Incident.Severity != "warning" {
+			t.Fatalf("expected warning opening alert, got %+v", got)
+		}
+		finish(t, s, got[0])
+		if _, err := s.PurgeOutbox(t.Context(), time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	mustFail(t, s, mon)
+	wantLane(t, s, ch, EventIncidentCreated)
 }
 
 func TestSeverityAlertRollsBackWithTransition(t *testing.T) {

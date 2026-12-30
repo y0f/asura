@@ -14,8 +14,10 @@ WHERE i.status IN ('open','acknowledged') AND o.status='sent' AND o.channel_id I
   AND o.event_type IN ('incident.created','incident.reminder','incident.escalated');
 ALTER TABLE incidents ADD COLUMN alerted_severity TEXT COLLATE "C" NOT NULL DEFAULT '';
 ALTER TABLE incidents ADD COLUMN severity_pending BIGINT NOT NULL DEFAULT 0;
--- v42 announced the opening severity just once. After the outbox expires,
--- the first severity change still records the original level in the timeline.
+-- Prefer the opening snapshot. Without it, use the level before the first
+-- change recorded after a confirmed opening delivery. Earlier changes may
+-- have occurred during maintenance. Fall back to the current level when
+-- the remaining history cannot establish an earlier one.
 UPDATE incidents SET alerted_severity=COALESCE(
 	(SELECT CASE WHEN payload IS JSON THEN payload::json->'incident'->>'severity' END
 	 FROM notification_outbox
@@ -27,6 +29,8 @@ UPDATE incidents SET alerted_severity=COALESCE(
 		WHEN message LIKE 'Severity changed from warning to %' OR message LIKE 'Severity raised from warning to %' THEN 'warning'
 	 END FROM incident_events
 	 WHERE incident_id=incidents.id AND type='severity_changed' AND incidents.announcement_pending=0
+	   AND created_at > (SELECT MIN(sent_at) FROM notification_history
+	                    WHERE incident_id=incidents.id AND event_type='incident.created' AND status='sent')
 	 ORDER BY id LIMIT 1),
 	severity)
 WHERE status='acknowledged' OR (status='open' AND announcement_pending=0);

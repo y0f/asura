@@ -262,8 +262,11 @@ func outboxChannels(ctx context.Context, tx *sqlTransaction, event OutboxEvent) 
 		// escalations are dropped unless a worker already started sending.
 		previous = `id IN (SELECT channel_id FROM incident_recipients WHERE incident_id=?
 			UNION ALL SELECT channel_id FROM notification_outbox
-			WHERE incident_id=? AND status='pending' AND channel_id IS NOT NULL
-			AND (event_type='incident.created' OR (attempts>0 AND event_type IN ('incident.reminder','incident.escalated'))))`
+			WHERE incident_id=? AND channel_id IS NOT NULL AND (
+				(status='pending' AND event_type='incident.created')
+				OR (attempts>0 AND event_type IN ('incident.reminder','incident.escalated')
+					AND (status='pending' OR (status='skipped' AND last_error='superseded')))
+			))`
 		args = []any{event.IncidentID, event.IncidentID}
 	}
 	query := "SELECT id, events, min_severity, " + previous + " FROM notification_channels WHERE enabled=1"

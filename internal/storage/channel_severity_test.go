@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -142,6 +143,34 @@ func TestRecoveryWhileEscalationIsInFlight(t *testing.T) {
 	mustRecover(t, s, mon)
 	finish(t, s, inFlight[0])
 	wantLane(t, s, pager, EventIncidentEscalated, EventIncidentResolved)
+}
+
+func TestRecoveryWhileSupersededEscalationIsInFlight(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	mon := newTestMonitor(t, s, "site")
+	pager := newMinSeverityChannel(t, s, "critical")
+	unattempted := newMinSeverityChannel(t, s, "major")
+	inc := degrade(t, s, mon)
+	enqueue := func(key string, ids ...int64) {
+		t.Helper()
+		event := incidentEvent(EventIncidentEscalated, key, inc)
+		event.supersedes = fmt.Sprintf("incident:%d:escalated:1:", inc.ID)
+		event.ChannelIDs = ids
+		if err := s.EnqueueNotification(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enqueue("escalated:1:first", pager.ID)
+	inFlight := claim(t, s, 1)
+	if len(inFlight) != 1 {
+		t.Fatal("expected one escalation")
+	}
+	enqueue("escalated:1:repeat", pager.ID, unattempted.ID)
+	mustRecover(t, s, mon)
+	finish(t, s, inFlight[0])
+	wantLane(t, s, pager, EventIncidentEscalated, EventIncidentEscalated, EventIncidentResolved)
+	wantLane(t, s, unattempted, EventIncidentEscalated)
 }
 
 func TestUpgradeFromV42KeepsOnlySentEscalationRecipients(t *testing.T) {
