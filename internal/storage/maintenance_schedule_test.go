@@ -131,10 +131,37 @@ func TestDailyMaintenanceWhenTheClockChanges(t *testing.T) {
 			return parsed
 		}
 		mw := &MaintenanceWindow{Recurring: "daily", TimeZone: tc.zone, StartTime: parse(tc.start), EndTime: parse(tc.end)}
-		start, end, _ := mw.period(parse(tc.after), 24*time.Hour)
+		start, end, ok := mw.period(parse(tc.after), 24*time.Hour)
+		if !ok || !isInWindow(mw, start) || isInWindow(mw, end) {
+			t.Errorf("%s: %s to %s is not in force", tc.name, start, end)
+		}
 		const format = "01-02 15:04"
 		if got := start.UTC().Format(format) + " to " + end.UTC().Format(format); got != tc.want {
 			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMaintenanceShowsOneOccurrence(t *testing.T) {
+	for _, tc := range []struct{ recurring, start, end, at, want string }{
+		{"monthly", "2026-01-10T01:30:00+01:00", "2026-01-10T02:30:00+01:00", "2026-07-01T00:00:00Z", "2026-07-09 23:30 to 2026-07-10 00:30"},
+		{"daily", "2026-01-10T02:30:00+01:00", "2026-01-10T03:30:00+01:00", "2026-03-28T12:00:00Z", "2026-03-29 01:30 to 2026-03-29 02:30"},
+		{"weekly", "2026-01-12T00:30:00+01:00", "2026-01-12T01:30:00+01:00", "2026-07-14T12:00:00Z", "2026-07-19 22:30 to 2026-07-19 23:30"},
+		{"monthly", "2026-01-31T12:00:00+01:00", "2026-01-31T13:00:00+01:00", "2026-02-10T00:00:00Z", "2026-03-31 10:00 to 2026-03-31 11:00"},
+		{"daily", "2027-01-10T02:30:00+01:00", "2027-01-10T03:30:00+01:00", "2026-03-28T12:00:00Z", "2027-01-10 01:30 to 2027-01-10 02:30"},
+	} {
+		times := make([]time.Time, 3)
+		for i, value := range []string{tc.start, tc.end, tc.at} {
+			var err error
+			if times[i], err = time.Parse(time.RFC3339, value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mw := &MaintenanceWindow{Recurring: tc.recurring, TimeZone: "Europe/Amsterdam", StartTime: times[0], EndTime: times[1]}
+		start, end := mw.Occurrence(times[2])
+		const format = "2006-01-02 15:04"
+		if got := start.UTC().Format(format) + " to " + end.UTC().Format(format); got != tc.want {
+			t.Errorf("%s from %s: %s, want %s", tc.recurring, tc.start, got, tc.want)
 		}
 	}
 }

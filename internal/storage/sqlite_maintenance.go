@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/y0f/asura/v4/internal/cron"
@@ -223,10 +224,42 @@ func isInWindow(mw *MaintenanceWindow, at time.Time) bool {
 	return ok
 }
 
+// zones keeps time zones by name: every check asks for them, and reading one is slow.
+var zones sync.Map // map[string]*time.Location
+
+func loadZone(name string) (*time.Location, error) {
+	if zone, ok := zones.Load(name); ok {
+		return zone.(*time.Location), nil
+	}
+	zone, err := time.LoadLocation(name)
+	if err == nil {
+		zones.Store(name, zone)
+	}
+	return zone, err
+}
+
+// Occurrence returns the daily, weekly or monthly maintenance in progress, or
+// else the next one, to show when it repeats. In a shorter month that uses its
+// last day instead, it returns the one after, which is on the usual day.
+func (mw *MaintenanceWindow) Occurrence(at time.Time) (start, end time.Time) {
+	const notice = 63 * 24 * time.Hour // Longer than two months.
+	start, end, ok := mw.period(at, notice)
+	if !ok {
+		return mw.StartTime, mw.EndTime
+	}
+	zone, err := loadZone(mw.TimeZone)
+	if err == nil && mw.Recurring == "monthly" && start.In(zone).Day() != mw.StartTime.In(zone).Day() {
+		if nextStart, nextEnd, ok := mw.period(end, notice); ok {
+			return nextStart, nextEnd
+		}
+	}
+	return start, end
+}
+
 // period returns the maintenance in progress at the given time, or else the next
 // one that starts within notice. Manual maintenance has no start and end.
 func (mw *MaintenanceWindow) period(at time.Time, notice time.Duration) (start, end time.Time, ok bool) {
-	zone, err := time.LoadLocation(mw.TimeZone)
+	zone, err := loadZone(mw.TimeZone)
 	if err != nil {
 		return start, end, false
 	}

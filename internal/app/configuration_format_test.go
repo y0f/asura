@@ -242,3 +242,13 @@ func TestConfigurationWithSimilarHeaderNamesCanBeImported(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyConfigurationKeepsNewMaintenanceFields(t *testing.T) {
+	c, err := decodeConfiguration(strings.NewReader(`{"version":1,"maintenance_windows":[{"name":"backup","start_time":"2026-01-10T01:30:00Z","end_time":"2026-01-10T02:30:00Z","recurring":"daily","time_zone":"Europe/Amsterdam","show_on_status_pages":true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mw := c.Maintenance[0]; mw.TimeZone != "Europe/Amsterdam" || !mw.ShowOnStatusPages {
+		t.Errorf("imported %+v", mw)
+	}
+}
