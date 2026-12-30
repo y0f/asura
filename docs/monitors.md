@@ -44,7 +44,7 @@ To watch something on your own network, first set [`allow_private_targets`](conf
 | Pending | Not checked yet |
 | Paused | Not being checked |
 
-An incident opens after `failure_threshold` checks in a row that are not up, and resolves itself after `success_threshold` checks that are. The severity starts as `critical` when the monitor is down and `warning` when it is degraded. While the incident is unresolved, you can change the severity on its page to `warning`, `minor`, `major` or `critical`. If a degraded monitor goes down, Asura raises the same incident to `critical` and [alerts channels again](notifications.html#severity). A severity that you lower after its alert stays lowered while the monitor keeps failing.
+An incident opens after `failure_threshold` checks in a row that are not up, and resolves itself after `success_threshold` checks that are. The severity starts as `critical` when the monitor is down and `warning` when it is degraded. While the incident is unresolved, you can change the severity on its page to `warning`, `minor`, `major` or `critical`. If a degraded monitor goes down, Asura raises the same incident to `critical` and [alerts channels again](notifications.html#severity). You can also lower a severity after its alert. Failing checks then raise it only above the highest severity that was announced or acknowledged: a critical incident that you lower stays lowered, but one that alerted as `major` still goes to `critical` if the monitor goes down.
 
 **Acknowledge** stops an incident's reminders and escalation. **Resolve** closes the incident, but if the monitor is still failing, a new one opens.
 
