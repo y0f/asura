@@ -370,7 +370,6 @@ func TestChannelGetsABurstInOrder(t *testing.T) {
 		return nil
 	}))
 	stop := start(t, d.Run)
-	defer stop()
 	var got []string
 	deadline := time.After(10 * time.Second)
 	for range want {
@@ -380,6 +379,11 @@ func TestChannelGetsABurstInOrder(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("only %q arrived", got)
 		}
+	}
+	stop()
+	close(sent)
+	for message := range sent {
+		got = append(got, message)
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("sent %q", got)
