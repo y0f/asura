@@ -115,6 +115,8 @@ scrape_configs:
 
 The metrics include the names and tags of all monitors, whatever the key's scopes. A tag becomes a label that starts with `tag_`, in which any character but a letter or digit is written as `_` and its hexadecimal value: `team name` becomes `tag_team_20name`.
 
+`asura_agent_up` is 1 for an [agent](#agents) that reported in the last two minutes, and 0 for one that is offline or never connected. It is only there when the key also has `agents.read`. Give an alert on it a `for` of a few minutes: after the server itself was down, agents are 0 until they report again.
+
 ## Agents {#agents}
 
 An agent checks monitors from another location. It connects to your server, so it needs no open port. [Monitors](monitors.html#agents) explains how its results count.

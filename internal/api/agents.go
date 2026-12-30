@@ -54,6 +54,10 @@ type agentStatus struct {
 	LastSeen string `json:"last_seen,omitempty"`
 }
 
+func agentOnline(agent *storage.Agent, now time.Time) bool {
+	return agent.LastHeartbeat != nil && now.Sub(*agent.LastHeartbeat) < agentOnlineWindow
+}
+
 func (h *Handler) AgentHealthAPI(w http.ResponseWriter, r *http.Request) {
 	agents, err := h.store.ListAgents(r.Context())
 	if err != nil {
@@ -63,11 +67,9 @@ func (h *Handler) AgentHealthAPI(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	statuses := make([]agentStatus, 0, len(agents))
 	for _, agent := range agents {
-		status := agentStatus{ID: agent.ID, Name: agent.Name, Location: agent.Location}
+		status := agentStatus{ID: agent.ID, Name: agent.Name, Location: agent.Location, Online: agentOnline(agent, now)}
 		if agent.LastHeartbeat != nil {
-			idle := now.Sub(*agent.LastHeartbeat)
-			status.Online = idle < agentOnlineWindow
-			status.LastSeen = fmt.Sprintf("%ds ago", int(idle.Seconds()))
+			status.LastSeen = fmt.Sprintf("%ds ago", int(now.Sub(*agent.LastHeartbeat).Seconds()))
 		}
 		statuses = append(statuses, status)
 	}

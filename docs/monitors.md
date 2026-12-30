@@ -413,7 +413,7 @@ With an anomaly sensitivity, a check that passes but is far slower than usual is
 
 ## Checking from several places {#agents}
 
-An [agent](api-guide.html#agents) runs checks from another location. Create one under **Agents**, then select it on the monitor. The server keeps checking too, and the monitor shows the worst status of all locations. A location that has been silent for three intervals, and for at least two minutes, plus the timeout, is left out.
+An [agent](api-guide.html#agents) runs checks from another location. Create one under **Agents**, then select it on the monitor. The server keeps checking too, and the monitor shows the worst status of all locations. A location that has been silent for three intervals, and for at least two minutes, plus the timeout, is left out. To hear about a silent agent, alert on the metric [`asura_agent_up`](api-guide.html#metrics-read-auth).
 
 Select only agents you trust. They receive the monitor's target, headers and request bodies.
 {: .warning}

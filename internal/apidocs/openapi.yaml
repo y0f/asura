@@ -1148,9 +1148,9 @@ paths:
       operationId: getMetrics
       tags: [administration]
       summary: Scrape Prometheus metrics
-      description: Monitor state, response times, incident counts and server counters, in the Prometheus text format.
+      description: Monitor state, response times, incident counts, agent state and server counters, in the Prometheus text format.
       x-permissions: [metrics.read]
-      x-notes: ["Covers every monitor: this permission cannot be limited to a group. A failed scrape never returns partial data."]
+      x-notes: ["Covers every monitor: this permission cannot be limited to a group. A failed scrape never returns partial data.", "`asura_agent_up` is left out without `agents.read`."]
       responses:
         <<: *auth
         "200": {description: The metrics., content: {text/plain: {schema: {type: string}, example: "asura_monitor_up{id=\"1\",name=\"Checkout API\",type=\"http\"} 1\n"}}}

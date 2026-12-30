@@ -34,8 +34,16 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, maxBytes int, 
 	if err == nil && summary == nil {
 		err = errors.New("missing metrics summary")
 	}
+	var agents []*storage.Agent
+	showAgents := actor(r).Can("agents.read")
+	if err == nil && showAgents {
+		agents, err = h.store.ListAgents(ctx)
+	}
 	if err == nil {
 		render.finish(summary)
+		if showAgents {
+			render.agents(agents, now)
+		}
 		if h.pipeline != nil {
 			b := &render.families[4]
 			b.header("asura_scheduler_jobs_dropped_total", "Total scheduled check runs that never happened.", "counter")
@@ -242,6 +250,20 @@ func (r *prometheusRenderer) monitor(row storage.PrometheusRow) error {
 		up.tag(row.Tag)
 	}
 	return r.budget.err
+}
+
+func (r *prometheusRenderer) agents(agents []*storage.Agent, now time.Time) {
+	b := &r.families[4]
+	b.header("asura_agent_up", "1 when the agent reported within the last two minutes; 0 otherwise.", "gauge")
+	for _, agent := range agents {
+		up := 0
+		if agentOnline(agent, now) {
+			up = 1
+		}
+		fmt.Fprintf(b, "asura_agent_up{id=\"%d\",name=", agent.ID)
+		b.quoted(agent.Name)
+		fmt.Fprintf(b, "} %d\n", up)
+	}
 }
 
 func (r *prometheusRenderer) counts(name, help, label string, values map[string]int64) {

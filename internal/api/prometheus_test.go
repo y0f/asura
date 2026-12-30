@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/y0f/asura/v4/internal/config"
+	"github.com/y0f/asura/v4/internal/httputil"
 	"github.com/y0f/asura/v4/internal/storage"
 )
 
@@ -164,6 +166,25 @@ func TestPrometheusFailureNeverPublishesPartialSuccess(t *testing.T) {
 				t.Fatalf("partial success: %d %s", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+type unreadableAgentsStore struct{ prometheusTestStore }
+
+func (unreadableAgentsStore) ListAgents(context.Context) ([]*storage.Agent, error) {
+	return nil, errors.New("injected agent read failure")
+}
+
+func TestPrometheusFailsWhenAgentsCannotBeRead(t *testing.T) {
+	h := prometheusHandler(unreadableAgentsStore{prometheusTestStore{visit: func(context.Context, func(storage.PrometheusRow) error) (*storage.PrometheusSummary, error) {
+		return &storage.PrometheusSummary{}, nil
+	}}})
+	r := httptest.NewRequest("GET", "/metrics", nil)
+	r = r.WithContext(context.WithValue(r.Context(), httputil.CtxKeyAPIKey, &config.APIKeyConfig{SuperAdmin: true}))
+	w := httptest.NewRecorder()
+	h.Metrics(w, r)
+	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "asura_") {
+		t.Fatalf("partial success: %d %s", w.Code, w.Body.String())
 	}
 }
 
