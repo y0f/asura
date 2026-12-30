@@ -21,7 +21,7 @@ const (
 	// public page misleads its readers more than it informs them.
 	subscriberMaxAge         = 6 * time.Hour
 	subscriberEmailWorkers   = 5
-	subscriberWebhookWorkers = 10
+	subscriberWebhookWorkers = 30
 )
 
 var errMailNotConfigured = errors.New("subscription SMTP not configured")
@@ -35,6 +35,7 @@ type SubscriberNotifier struct {
 	allowPrivate bool
 	counters     deliveryCounters
 	workers      []*outboxWorker
+	hosts        webhookHosts
 }
 
 func NewSubscriberNotifier(store storage.Store, smtpCfg config.SMTPConfig, extURL string, logger *slog.Logger, allowPrivate bool) *SubscriberNotifier {
@@ -197,7 +198,14 @@ func (n *SubscriberNotifier) sendSubscriberWebhook(ctx context.Context, sub *sto
 		event.Incident = &subscriberIncident{ID: inc.ID, Status: inc.Status,
 			Cause: redact.IncidentCause(), StartedAt: inc.StartedAt.Format(time.RFC3339)}
 	}
-	return postJSON(ctx, "webhook", sub.WebhookURL, n.allowPrivate, event, "User-Agent", "Asura", "X-Asura-Delivery", d.DeliveryID)
+	host := webhookHost(sub.WebhookURL)
+	if pause := n.hosts.wait(host); pause > 0 {
+		return &deliveryError{err: errBackingOff, retryAfter: pause}
+	}
+	err := postJSON(ctx, "webhook", sub.WebhookURL, n.allowPrivate, event, "User-Agent", "Asura", "X-Asura-Delivery", d.DeliveryID)
+	var timeout interface{ Timeout() bool }
+	n.hosts.record(host, errors.As(err, &timeout) && timeout.Timeout())
+	return err
 }
 
 func buildSubscriberEmailBody(pageTitle string, d *storage.OutboxDelivery, note, unsubURL string) string {

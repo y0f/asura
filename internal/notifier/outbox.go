@@ -181,7 +181,7 @@ func (w *outboxWorker) process(ctx context.Context, d *storage.OutboxDelivery) {
 	pause := time.Until(readyAt)
 	if pause > time.Second {
 		w.settle(ctx, d, func(ctx context.Context) error {
-			return w.store.RetryDelivery(ctx, d, readyAt, "recipient is backing off")
+			return w.store.RetryDelivery(ctx, d, readyAt, errBackingOff.Error())
 		})
 		return
 	}
@@ -191,6 +191,11 @@ func (w *outboxWorker) process(ctx context.Context, d *storage.OutboxDelivery) {
 		w.laneSucceeded(d)
 		w.counters.delivered.Add(1)
 		w.finish(ctx, d, storage.DeliverySent, "")
+		return
+	}
+	if errors.Is(err, errBackingOff) {
+		next := time.Now().Add(retryAfter(err))
+		w.settle(ctx, d, func(ctx context.Context) error { return w.store.RetryDelivery(ctx, d, next, err.Error()) })
 		return
 	}
 	if errors.Is(err, errSkip) {
