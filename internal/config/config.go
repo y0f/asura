@@ -470,10 +470,17 @@ func (c *Config) ResolvedExternalURL() string {
 // is unset or the default, which often works only on the server itself, and
 // without the web interface, which has the pages.
 func (c *Config) AlertURL() string {
-	if external := c.ResolvedExternalURL(); c.IsWebUIEnabled() && external != c.defaultExternalURL() {
-		return external
+	external := c.ResolvedExternalURL()
+	if !c.IsWebUIEnabled() || external == c.defaultExternalURL() {
+		return ""
 	}
-	return ""
+	u, err := url.Parse(external)
+	if err != nil {
+		return ""
+	}
+	// Alerts add a path to it.
+	u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
+	return strings.TrimRight(u.String(), "/")
 }
 
 func (c *Config) defaultExternalURL() string {

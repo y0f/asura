@@ -393,6 +393,7 @@ func TestAlertURL(t *testing.T) {
 		"":                           "",
 		"http://localhost:8090/":     "",
 		"https://example.com/asura/": "https://example.com/asura",
+		"https://example.com/a<b/?tenant=ops#top": "https://example.com/a%3Cb",
 	} {
 		cfg := Defaults()
 		cfg.Server.Listen, cfg.Server.ExternalURL = "0.0.0.0:8090", external
