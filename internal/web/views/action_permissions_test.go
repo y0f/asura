@@ -254,6 +254,25 @@ func TestCloneRequiresReadableSourceAndDestinationAuthority(t *testing.T) {
 	}
 }
 
+func TestIncidentSeverityNeedsItsOwnGrantAndAnUnresolvedIncident(t *testing.T) {
+	for _, tc := range []struct {
+		scope, status string
+		want          bool
+	}{
+		{"incidents.severity", "open", true},
+		{"incidents.severity", "acknowledged", true},
+		{"incidents.severity", "resolved", false},
+		{"incidents.resolve", "open", false},
+	} {
+		access := testAccess{monitors: map[string]map[int64]bool{tc.scope: {1: true}}}
+		incident := &storage.Incident{ID: 2, MonitorID: 1, Status: tc.status, Severity: "minor", StartedAt: time.Now()}
+		doc := render(t, IncidentDetailPage(IncidentDetailParams{LayoutParams: LayoutParams{Access: access}, Incident: incident}))
+		if got := namedControl(doc, "Change severity"); got != tc.want {
+			t.Errorf("%s on an %s incident: visible=%v, want %v", tc.scope, tc.status, got, tc.want)
+		}
+	}
+}
+
 func TestAssociatedRecordsDoNotExposeUnreadableNamesOrLinks(t *testing.T) {
 	monitorID, groupID := int64(1), int64(10)
 	access := testAccess{monitors: map[string]map[int64]bool{"monitors.read": {}}, groups: map[string]map[int64]bool{}}

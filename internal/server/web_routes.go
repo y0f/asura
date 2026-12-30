@@ -72,6 +72,7 @@ func incidentPages(h *web.Handler) []page {
 		{"GET /incidents/{id}", h.IncidentDetail, []string{"incidents.read"}},
 		{"POST /incidents/{id}/ack", h.IncidentAck, []string{"incidents.acknowledge"}},
 		{"POST /incidents/{id}/resolve", h.IncidentResolve, []string{"incidents.resolve"}},
+		{"POST /incidents/{id}/severity", h.IncidentSeverity, []string{"incidents.severity"}},
 		{"POST /incidents/{id}/delete", h.IncidentDelete, []string{"incidents.delete"}},
 
 		{"GET /sla", h.SLAReport, []string{"sla.read"}},
