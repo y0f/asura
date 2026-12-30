@@ -8,7 +8,12 @@ import (
 
 func newMinSeverityChannel(t *testing.T, s *SQLStore, severity string) *NotificationChannel {
 	t.Helper()
-	ch, err := s.UpdateNotificationChannelWith(t.Context(), newTestChannel(t, s, severity).ID, func(ch *NotificationChannel) (*NotificationChannel, error) {
+	return setChannelMinimum(t, s, newTestChannel(t, s, severity), severity)
+}
+
+func setChannelMinimum(t *testing.T, s *SQLStore, channel *NotificationChannel, severity string) *NotificationChannel {
+	t.Helper()
+	ch, err := s.UpdateNotificationChannelWith(t.Context(), channel.ID, func(ch *NotificationChannel) (*NotificationChannel, error) {
 		ch.MinSeverity = severity
 		return ch, nil
 	})
@@ -80,6 +85,94 @@ func TestMinimumSeverityLeavesOtherEventsAndEscalationAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantLane(t, s, critical, EventSLABreach, EventIncidentEscalated)
+}
+
+func TestWarningEscalationKeepsItsRecipientsUntilRecovery(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	mon := newTestMonitor(t, s, "site")
+	pager := newMinSeverityChannel(t, s, "critical")
+	other := newMinSeverityChannel(t, s, "major")
+	filtered := newTestChannel(t, s, "steps only", EventIncidentEscalated)
+	inc := degrade(t, s, mon)
+	policy := saveEscalationPolicy(t, s, &EscalationPolicy{Name: "policy", Enabled: true})
+	startEscalation(t, s, inc.ID, policy.ID, time.Now())
+	state, err := escalationState(ctx, s, inc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := EscalationStepAlert{Number: 1, Total: 1, ChannelIDs: []int64{pager.ID, filtered.ID}}
+	if fired, err := s.AdvanceEscalation(ctx, state, nil, step); err != nil || !fired {
+		t.Fatalf("fire step: %v %v", fired, err)
+	}
+	for _, delivery := range claim(t, s, 2) {
+		finish(t, s, delivery)
+	}
+	// An outage can outlast both the outbox and notification history.
+	later := time.Now().Add(time.Hour)
+	if n, err := s.PurgeOutbox(ctx, later); err != nil || n != 2 {
+		t.Fatalf("purge outbox: %d %v", n, err)
+	}
+	if _, err := s.PurgeOldData(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	acknowledge(t, s, inc)
+	mustRecover(t, s, mon)
+	// The same monitor's next warning never reached the pager.
+	acknowledge(t, s, degrade(t, s, mon))
+	mustRecover(t, s, mon)
+	wantLane(t, s, pager, EventIncidentAcknowledged, EventIncidentResolved)
+	wantLane(t, s, other)
+	wantLane(t, s, filtered)
+}
+
+func TestRecoveryWhileEscalationIsInFlight(t *testing.T) {
+	s := testStore(t)
+	mon := newTestMonitor(t, s, "site")
+	pager := newMinSeverityChannel(t, s, "critical")
+	event := incidentEvent(EventIncidentEscalated, "escalated:1", degrade(t, s, mon))
+	event.ChannelIDs = []int64{pager.ID}
+	if err := s.EnqueueNotification(t.Context(), event); err != nil {
+		t.Fatal(err)
+	}
+	inFlight := claim(t, s, 1)
+	if len(inFlight) != 1 {
+		t.Fatal("expected one escalation")
+	}
+	mustRecover(t, s, mon)
+	finish(t, s, inFlight[0])
+	wantLane(t, s, pager, EventIncidentEscalated, EventIncidentResolved)
+}
+
+func TestUpgradeFromV42KeepsOnlySentEscalationRecipients(t *testing.T) {
+	ctx := t.Context()
+	var mon *Monitor
+	var pager, failed *NotificationChannel
+	s := reopenAtVersion(t, 42, func(s *SQLStore) {
+		mon = newTestMonitor(t, s, "site")
+		pager = newTestChannel(t, s, "pager", EventIncidentResolved)
+		failed = newTestChannel(t, s, "failed", EventIncidentResolved)
+		event := incidentEvent(EventIncidentEscalated, "escalated:1", degrade(t, s, mon))
+		event.ChannelIDs = []int64{pager.ID, failed.ID}
+		if err := s.EnqueueNotification(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range claim(t, s, 2) {
+			if d.ChannelID == pager.ID {
+				finish(t, s, d)
+			} else if err := s.FinishDelivery(ctx, d, DeliveryFailed, "unreachable"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, err := s.PurgeOutbox(ctx, time.Now().Add(time.Hour)); err != nil || n != 2 {
+			t.Fatalf("purge outbox: %d %v", n, err)
+		}
+	})
+	setChannelMinimum(t, s, pager, "critical")
+	setChannelMinimum(t, s, failed, "critical")
+	mustRecover(t, s, mon)
+	wantLane(t, s, pager, EventIncidentResolved)
+	wantLane(t, s, failed)
 }
 
 func TestReminderFollowsTheCurrentSeverity(t *testing.T) {

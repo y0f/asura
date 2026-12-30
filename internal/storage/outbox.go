@@ -142,6 +142,11 @@ func (s *SQLStore) enqueueEvent(ctx context.Context, tx *sqlTransaction, event O
 	if err != nil {
 		return fmt.Errorf("select channels for %s: %w", event.Type, err)
 	}
+	if event.Type == EventIncidentResolved {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM incident_recipients WHERE incident_id=?", event.IncidentID); err != nil {
+			return fmt.Errorf("clear incident recipients: %w", err)
+		}
+	}
 	occurrence, now := newDeliveryID(), formatTime(time.Now())
 	for _, id := range channels {
 		channel := strconv.FormatInt(id, 10)
@@ -250,7 +255,18 @@ func subscriberEvent(kind string) bool {
 }
 
 func outboxChannels(ctx context.Context, tx *sqlTransaction, event OutboxEvent) ([]int64, error) {
-	query, args := "SELECT id, events, min_severity FROM notification_channels WHERE enabled=1", []any(nil)
+	var args []any
+	previous := "FALSE"
+	if event.ChannelIDs == nil && (event.Type == EventIncidentResolved || event.Type == EventIncidentAcknowledged) {
+		// An opening alert can still arrive after recovery. Reminders and
+		// escalations are dropped unless a worker already started sending.
+		previous = `id IN (SELECT channel_id FROM incident_recipients WHERE incident_id=?
+			UNION ALL SELECT channel_id FROM notification_outbox
+			WHERE incident_id=? AND status='pending' AND channel_id IS NOT NULL
+			AND (event_type='incident.created' OR (attempts>0 AND event_type IN ('incident.reminder','incident.escalated'))))`
+		args = []any{event.IncidentID, event.IncidentID}
+	}
+	query := "SELECT id, events, min_severity, " + previous + " FROM notification_channels WHERE enabled=1"
 	if event.ChannelIDs != nil {
 		if len(event.ChannelIDs) == 0 {
 			return nil, nil
@@ -260,7 +276,7 @@ func outboxChannels(ctx context.Context, tx *sqlTransaction, event OutboxEvent) 
 	} else {
 		query += ` AND (NOT EXISTS (SELECT 1 FROM monitor_notifications WHERE monitor_id=?)
 			OR id IN (SELECT channel_id FROM monitor_notifications WHERE monitor_id=?))`
-		args = []any{event.MonitorID, event.MonitorID}
+		args = append(args, event.MonitorID, event.MonitorID)
 	}
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY id", args...)
 	if err != nil {
@@ -271,10 +287,11 @@ func outboxChannels(ctx context.Context, tx *sqlTransaction, event OutboxEvent) 
 	for rows.Next() {
 		var id int64
 		var filter, minimum string
-		if err := rows.Scan(&id, &filter, &minimum); err != nil {
+		var alerted bool
+		if err := rows.Scan(&id, &filter, &minimum, &alerted); err != nil {
 			return nil, err
 		}
-		if event.ChannelIDs != nil || (channelAccepts(filter, event.Type) && event.meetsMinimum(minimum)) {
+		if event.ChannelIDs != nil || (channelAccepts(filter, event.Type) && (alerted || event.meetsMinimum(minimum))) {
 			ids = append(ids, id)
 		}
 	}
@@ -419,6 +436,14 @@ func (s *SQLStore) FinishDelivery(ctx context.Context, d *OutboxDelivery, status
 			(channel_id, monitor_id, incident_id, event_type, status, error, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			d.ChannelID, nullID(d.MonitorID), nullID(d.IncidentID), d.EventType, status, reason, now); err != nil {
 			return fmt.Errorf("record delivery history: %w", err)
+		}
+		// An incident can stay open longer than either delivery log.
+		if status == DeliverySent && (d.EventType == EventIncidentCreated || d.EventType == EventIncidentReminder || d.EventType == EventIncidentEscalated) {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO incident_recipients (incident_id, channel_id)
+				SELECT id, ? FROM incidents WHERE id=? AND status IN ('open','acknowledged')
+				ON CONFLICT (incident_id, channel_id) DO NOTHING`, d.ChannelID, d.IncidentID); err != nil {
+				return fmt.Errorf("record incident recipient: %w", err)
+			}
 		}
 	}
 	if err := resumeLane(ctx, tx, d, time.Now()); err != nil {

@@ -1,3 +1,17 @@
+CREATE TABLE incident_recipients (
+	incident_id BIGINT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+	channel_id BIGINT NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE,
+	PRIMARY KEY (incident_id, channel_id)
+);
+CREATE INDEX idx_incident_recipients_channel ON incident_recipients(channel_id);
+INSERT INTO incident_recipients (incident_id, channel_id)
+SELECT h.incident_id, h.channel_id FROM notification_history h JOIN incidents i ON i.id=h.incident_id
+WHERE i.status IN ('open','acknowledged') AND h.status='sent'
+  AND h.event_type IN ('incident.created','incident.reminder','incident.escalated')
+UNION
+SELECT o.incident_id, o.channel_id FROM notification_outbox o JOIN incidents i ON i.id=o.incident_id
+WHERE i.status IN ('open','acknowledged') AND o.status='sent' AND o.channel_id IS NOT NULL
+  AND o.event_type IN ('incident.created','incident.reminder','incident.escalated');
 ALTER TABLE incidents ADD COLUMN alerted_severity TEXT COLLATE "C" NOT NULL DEFAULT '';
 ALTER TABLE incidents ADD COLUMN severity_pending BIGINT NOT NULL DEFAULT 0;
 -- v42 announced the opening severity just once. After the outbox expires,

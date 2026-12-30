@@ -46,7 +46,9 @@ During maintenance, Asura holds the alert until the window ends. If the incident
 
 ## Choose channels for a monitor {#per-monitor-routing}
 
-A monitor alerts every enabled channel, or only the ones you select on it (`notification_channel_ids` in the API). The channel's event and severity filters still apply. Escalation steps use their own routing.
+A monitor alerts every enabled channel, or only the ones you select on it (`notification_channel_ids` in the API). Escalation steps use their own routing.
+
+If a channel received an alert for an incident, including an escalation, its minimum severity no longer blocks acknowledgements or the resolution for that incident. The monitor's channel selection and the channel's event filter still apply.
 
 ## Channel settings {#channels}
 

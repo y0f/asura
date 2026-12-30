@@ -41,6 +41,13 @@ const legacyAgentAssignmentsSchema = `CREATE TABLE IF NOT EXISTS legacy_agent_as
 	PRIMARY KEY (kind, id)
 );`
 
+const incidentRecipientsSchema = `CREATE TABLE incident_recipients (
+	incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+	channel_id INTEGER NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE,
+	PRIMARY KEY (incident_id, channel_id)
+);
+CREATE INDEX idx_incident_recipients_channel ON incident_recipients(channel_id);`
+
 const schema = legacyAgentAssignmentsSchema + `
 CREATE TABLE IF NOT EXISTS schema_version (
 	version INTEGER NOT NULL
@@ -456,7 +463,7 @@ CREATE TABLE IF NOT EXISTS notification_history (
 CREATE INDEX IF NOT EXISTS idx_notif_history_channel ON notification_history(channel_id, sent_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notif_history_sent_at ON notification_history(sent_at DESC);
 
-` + notificationOutboxSchema + monitorRevisionTriggers
+` + notificationOutboxSchema + incidentRecipientsSchema + monitorRevisionTriggers
 
 const notificationOutboxSchema = `
 CREATE TABLE IF NOT EXISTS notification_outbox (
@@ -815,7 +822,16 @@ ALTER TABLE check_result_daily_v41 RENAME TO check_result_daily;`,
 	},
 	{
 		version: 43,
-		sql: `ALTER TABLE incidents ADD COLUMN alerted_severity TEXT NOT NULL DEFAULT '';
+		sql: incidentRecipientsSchema + `
+INSERT INTO incident_recipients (incident_id, channel_id)
+SELECT h.incident_id, h.channel_id FROM notification_history h JOIN incidents i ON i.id=h.incident_id
+WHERE i.status IN ('open','acknowledged') AND h.status='sent'
+  AND h.event_type IN ('incident.created','incident.reminder','incident.escalated')
+UNION
+SELECT o.incident_id, o.channel_id FROM notification_outbox o JOIN incidents i ON i.id=o.incident_id
+WHERE i.status IN ('open','acknowledged') AND o.status='sent' AND o.channel_id IS NOT NULL
+  AND o.event_type IN ('incident.created','incident.reminder','incident.escalated');
+ALTER TABLE incidents ADD COLUMN alerted_severity TEXT NOT NULL DEFAULT '';
 ALTER TABLE incidents ADD COLUMN severity_pending INTEGER NOT NULL DEFAULT 0;
 -- v42 announced the opening severity just once. After the outbox expires,
 -- the first severity change still records the original level in the timeline.
