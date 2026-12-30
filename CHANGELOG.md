@@ -1,19 +1,72 @@
 # Changelog
 
-## Unreleased
+## v4.1.3
+
+Alerts by severity, planned maintenance that no longer counts against your uptime, and agents that run as a service. With faster dashboards, and fixes for alerts that got lost or came at the wrong time.
+
+This version changes the database when it first starts, so back it up before you upgrade. Read [what changed](https://y0f.github.io/asura/upgrade.html#v4-1-3) first, and update your agents too.
+
+Thanks to [@chrismeller](https://github.com/chrismeller), who [suggested alerts by severity](https://github.com/y0f/asura/issues/145) and found that an incident that got worse alerted nobody.
 
 ### Added
 
-- Set a minimum severity for each escalation step. Steps below the threshold skip the alert and keep the policy on schedule.
-- Choose a minimum severity for each notification channel to keep warnings in incident history without paging the on-call team.
+- Choose a minimum severity for each notification channel. Warnings stay in the incident history without paging the on-call team
+- Set a minimum severity for each escalation step. A step skips the alert of an incident below it, and the policy keeps its schedule
+- Show planned maintenance on status pages, from 24 hours before it starts. You choose it for each maintenance window
+- Check again soon after a failure with a retry interval, so an alert that needs several failures comes within a minute or so instead of after several intervals. Checks by agents keep the normal interval
+- Give daily, weekly, monthly and cron maintenance a time zone. It then keeps its time of day when the clocks change
+- Change the severity of an incident on its page
+- Alerts link to their incident when `external_url` is set, and say how long it lasted when it is over
+- Replace a lost or leaked agent token or ping URL without deleting the agent or monitor, and edit the name and location of an agent
+- Run an agent as a systemd service, with the new release file `asura-agent.service`. The agents page also shows the command for arm64
+- A heartbeat job can report that it failed: add `/fail` to its ping URL
+- See and remove the subscribers of a status page on its edit page
+- HTTP monitors can trust a private CA without a client certificate
+- Open long messages and content changes in place
+- Search incidents through the API with `q`
+- The `asura_agent_up` metric tells whether each agent is online
+- Asura warns at startup about configuration keys that it does not know
 
-### Fixed
+### Changed
 
-- A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
+- Checks during maintenance no longer count in uptime and SLA. History from before the upgrade stays as it is
+- PagerDuty and Opsgenie get the severity of the incident, so a warning no longer arrives as critical. Escalations still do
+- Dashboards, status pages and reports load faster, most of all on PostgreSQL and with a long history
+- A burst of alerts reaches a channel sooner, and a busy public status page no longer holds up checks
+- Monitors that track changes store an unchanged page once, so the database grows much more slowly
+- Errors about settings name the field
+- The nginx and Caddy examples compress pages for visitors who are not signed in
 
 ### Security
 
 - Changing the server or topic of an ntfy channel, or the room of a Matrix channel, needs the passwords in its addresses again, except for super admins. Before, someone who may edit the channel could have a hidden password sent to a server of their own
+- Only a super admin can change the address of a proxy while monitors with saved credentials use it
+- The response to a TRACE request is no longer kept, because it repeats the credentials that Asura sent
+- Conditions that take long to evaluate no longer delay other monitors
+- A subscriber's webhook that never answers no longer delays the other subscribers
+
+### Fixed
+
+- An incident that gets worse alerts channels again, even if someone acknowledged the earlier warning
+- An incident whose severity you lower after its alert stays lowered, so it no longer pages through an escalation step for a higher severity
+- `install.sh` lets Asura send pings on systems that allow it to nobody, such as Debian 12 and Ubuntu 24.04. Ping monitors were always down there
+- Deleting a channel is refused while a monitor alerts only that channel. Before, the monitor then alerted every channel
+- Email with many recipients, or a long subject or name in a script such as Chinese, no longer has lines that mail servers refuse
+- PagerDuty and Opsgenie open separate alerts for the content, the certificate and each error budget level of a monitor. Before, one that was still open hid the others
+- With an agent, an outage that makes checks run into a long timeout reaches the failure threshold
+- Cron maintenance holds back SLA alerts at the server's time, like other alerts. Before, it did so in UTC
+- Daily, weekly and monthly maintenance no longer applies before its first window, and the list shows when that is
+- Anomaly detection drops the usual response time when the last seven days have fewer than 30 successful checks. Before, a monitor whose checks all became slower could stay degraded
+- WebSocket monitors accept a reply of up to 1 MiB instead of 32 KiB
+- A mistyped `subscriptions.smtp.tls_mode` stops the server at startup. Before, it allowed mail to subscribers without encryption
+- A new monitor starts with the defaults from the configuration
+- Status pages offer email updates only when a mail server is set
+- Alerts about changed content name the monitor instead of its number
+- Underscores and asterisks inside names stay as they are in descriptions
+- The dashboard and the page of a monitor fit on a phone
+- The event stream opens at once behind a proxy that holds back empty responses, such as Caddy 2.6
+- Forms read `1e1`, which browsers accept in a number field, as 10 instead of 0
+- Searching for a backslash finds it on PostgreSQL too, and the monitor search in the API accepts 255 characters in every script
 
 ## v4.1.2
 
