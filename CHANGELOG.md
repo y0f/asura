@@ -10,7 +10,6 @@
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
-- PagerDuty and Opsgenie open separate alerts for the content, the certificate and each error budget level of a monitor. Before, one that was still open hid the others
 
 ### Security
 
