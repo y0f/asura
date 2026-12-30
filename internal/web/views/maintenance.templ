@@ -58,6 +58,8 @@ func maintenanceState(w *storage.MaintenanceWindow) (label, tone string) {
 		return "Active", "warn"
 	case w.Recurring == "manual":
 		return "Inactive", "muted"
+	case w.Recurring != "" && beforeFirstWindow(w):
+		return "Scheduled", "neutral"
 	case w.Recurring != "":
 		return "Recurring", "neutral"
 	case now.Before(w.StartTime):
@@ -67,6 +69,12 @@ func maintenanceState(w *storage.MaintenanceWindow) (label, tone string) {
 	default:
 		return "Active", "warn"
 	}
+}
+
+// beforeFirstWindow reports whether maintenance that repeats has yet to begin.
+// A cron expression applies whatever the start is.
+func beforeFirstWindow(w *storage.MaintenanceWindow) bool {
+	return w.Recurring != "cron" && time.Now().Before(w.StartTime)
 }
 
 func toneTextClass(tone string) string {
@@ -140,6 +148,10 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 												@Timestamp(sameClockToday(w.StartTime), "time")
 												{ " – " }
 												@Timestamp(sameClockToday(w.EndTime), "time")
+												if beforeFirstWindow(w) {
+													{ ", from " }
+													@Timestamp(w.StartTime, "date")
+												}
 											</span>
 										} else {
 											@Timestamp(w.StartTime, "minute")

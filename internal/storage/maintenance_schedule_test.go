@@ -41,6 +41,38 @@ func TestMonthlyMaintenanceUsesTheLastDayOfAShortMonth(t *testing.T) {
 	}
 }
 
+func TestRecurringMaintenanceWaitsForItsFirstWindow(t *testing.T) {
+	start := time.Date(2027, 3, 31, 23, 0, 0, 500, time.UTC)
+	for _, recurring := range []string{"daily", "weekly", "monthly"} {
+		s := testStore(t)
+		mon := createTestMonitor(t, s, t.Context(), recurring)
+		mw := &MaintenanceWindow{Name: recurring, Recurring: recurring, StartTime: start, EndTime: start.Add(2 * time.Hour)}
+		if err := s.CreateMaintenanceWindow(t.Context(), mw); err != nil {
+			t.Fatal(err)
+		}
+		previous := map[string]time.Time{
+			"daily":   start.AddDate(0, 0, -1),
+			"weekly":  start.AddDate(0, 0, -7),
+			"monthly": time.Date(2027, 2, 28, 23, 0, 0, 0, time.UTC),
+		}[recurring]
+		for _, tc := range []struct {
+			name string
+			at   time.Time
+			want bool
+		}{
+			{"an earlier occurrence", previous.Add(time.Minute), false},
+			{"an earlier occurrence, past midnight", previous.Add(90 * time.Minute), false},
+			{"the first window", start.Add(time.Minute), true},
+			{"the first window, past midnight", start.Add(90 * time.Minute), true},
+		} {
+			got, err := s.IsMonitorInMaintenance(t.Context(), mon.ID, tc.at)
+			if err != nil || got != tc.want {
+				t.Errorf("%s, %s: %v %v, want %v", recurring, tc.name, got, err, tc.want)
+			}
+		}
+	}
+}
+
 func TestCronMaintenanceLastsExactlyAsLongAsItsWindow(t *testing.T) {
 	start := time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
 	for _, length := range []time.Duration{time.Second, 30 * time.Second, time.Minute, 90 * time.Second, time.Hour} {
