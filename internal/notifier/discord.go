@@ -71,6 +71,9 @@ func formatDiscordEmbed(p *Payload) (title, description string, color int) {
 	switch p.EventType {
 	case "incident.created":
 		color = 0xE74C3C
+		if p.Message != "" {
+			return "Severity Increased", p.Message, color
+		}
 		title = "Incident Opened"
 		if p.Incident != nil {
 			description = fmt.Sprintf("**%s** is %s", p.Incident.MonitorName, incidentState(p.Incident))

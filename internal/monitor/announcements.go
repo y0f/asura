@@ -65,7 +65,7 @@ func (p *Pipeline) reconcilePendingIncident(ctx context.Context, id int64) {
 	if err != nil || !mon.Enabled || (mon.Status != "down" && mon.Status != "degraded") {
 		return
 	}
-	if inc.AnnouncementPending {
+	if inc.AnnouncementPending || inc.SeverityPending {
 		p.announceIncident(ctx, mon, inc)
 		return
 	}

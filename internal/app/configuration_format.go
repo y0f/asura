@@ -84,12 +84,13 @@ type ConfigurationProxy struct {
 }
 
 type ConfigurationChannel struct {
-	ID       int64           `json:"id"`
-	Name     string          `json:"name"`
-	Type     string          `json:"type"`
-	Enabled  bool            `json:"enabled"`
-	Settings json.RawMessage `json:"settings"`
-	Events   []string        `json:"events"`
+	ID          int64           `json:"id"`
+	Name        string          `json:"name"`
+	Type        string          `json:"type"`
+	Enabled     bool            `json:"enabled"`
+	Settings    json.RawMessage `json:"settings"`
+	Events      []string        `json:"events"`
+	MinSeverity string          `json:"min_severity,omitempty"`
 }
 
 type ConfigurationEscalation struct {
@@ -182,7 +183,7 @@ func configurationFile(c *storage.ConfigurationSnapshot, hideSecrets bool) *Conf
 		f.Proxies = append(f.Proxies, out)
 	}
 	for _, ch := range c.Channels {
-		out := ConfigurationChannel{ID: ch.ID, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Settings: ch.Settings, Events: ch.Events}
+		out := ConfigurationChannel{ID: ch.ID, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Settings: ch.Settings, Events: ch.Events, MinSeverity: ch.MinSeverity}
 		if hideSecrets {
 			out.Settings = json.RawMessage(`{}`)
 		}
@@ -237,7 +238,7 @@ func (f *ConfigurationFile) snapshot() *storage.ConfigurationSnapshot {
 		c.Proxies = append(c.Proxies, &storage.Proxy{ID: p.ID, Name: p.Name, Protocol: p.Protocol, Host: p.Host, Port: p.Port, AuthUser: p.AuthUser, AuthPass: p.AuthPass, Enabled: p.Enabled})
 	}
 	for _, ch := range f.NotificationChannels {
-		c.Channels = append(c.Channels, &storage.NotificationChannel{ID: ch.ID, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Settings: ch.Settings, Events: ch.Events})
+		c.Channels = append(c.Channels, &storage.NotificationChannel{ID: ch.ID, Name: ch.Name, Type: ch.Type, Enabled: ch.Enabled, Settings: ch.Settings, Events: ch.Events, MinSeverity: ch.MinSeverity})
 	}
 	for _, p := range f.EscalationPolicies {
 		out := &storage.EscalationPolicy{ID: p.ID, Name: p.Name, Description: p.Description, Enabled: p.Enabled, Repeat: p.Repeat}

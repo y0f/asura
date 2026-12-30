@@ -276,6 +276,9 @@ func ValidateNotificationChannel(ch *storage.NotificationChannel) error {
 			return fmt.Errorf("invalid event: %s", ev)
 		}
 	}
+	if ch.MinSeverity != "" && !incident.ValidSeverity(ch.MinSeverity) {
+		return fmt.Errorf("min_severity must be one of: critical, major, minor, warning")
+	}
 	return validateNotificationSettings(ch)
 }
 

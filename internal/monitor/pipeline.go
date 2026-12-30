@@ -463,17 +463,16 @@ func (p *Pipeline) processFailure(ctx context.Context, mon *storage.Monitor, mon
 func (p *Pipeline) incidentFailed(ctx context.Context, mon *storage.Monitor, inc *storage.Incident, created bool) {
 	p.incidentOpen.Store(mon.ID, true)
 	switch {
-	case created && !inc.AnnouncementPending:
+	case inc.SeverityRaised || (created && !inc.AnnouncementPending):
 		p.incidentAnnounced(ctx, mon, inc)
-	case inc.AnnouncementPending:
+	case inc.AnnouncementPending || inc.SeverityPending:
 		p.announceIncident(ctx, mon, inc)
 	default:
 		p.followUpIncident(ctx, mon, inc)
 	}
 }
 
-// announceIncident queues the opening alert an incident still owes, once the
-// maintenance it began in is over.
+// announceIncident retries an alert held back by maintenance.
 func (p *Pipeline) announceIncident(ctx context.Context, mon *storage.Monitor, inc *storage.Incident) {
 	announced, err := p.store.AnnounceIncident(ctx, inc.ID)
 	if err != nil {

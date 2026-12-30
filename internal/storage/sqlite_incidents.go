@@ -12,10 +12,13 @@ func (s *SQLStore) CreateIncident(ctx context.Context, inc *Incident) error {
 	if inc.Severity == "" {
 		inc.Severity = "critical"
 	}
+	if !inc.AnnouncementPending || inc.Status == "acknowledged" {
+		inc.AlertedSeverity = inc.Severity
+	}
 	now := formatTime(time.Now())
 	id, err := insertID(ctx, s.writeDB,
-		`INSERT INTO incidents (monitor_id, status, severity, cause, started_at, announcement_pending, escalation_pending) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		inc.MonitorID, inc.Status, inc.Severity, inc.Cause, now, boolToInt(inc.AnnouncementPending), boolToInt(inc.EscalationPending))
+		`INSERT INTO incidents (monitor_id, status, severity, cause, started_at, announcement_pending, escalation_pending, alerted_severity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		inc.MonitorID, inc.Status, inc.Severity, inc.Cause, now, boolToInt(inc.AnnouncementPending), boolToInt(inc.EscalationPending), inc.AlertedSeverity)
 	if err != nil {
 		return err
 	}
@@ -25,7 +28,7 @@ func (s *SQLStore) CreateIncident(ctx context.Context, inc *Incident) error {
 }
 
 const incidentColumns = `i.id, i.monitor_id, i.status, i.severity, i.cause, i.started_at,
-		        i.acknowledged_at, i.acknowledged_by, i.resolved_at, i.resolved_by, i.announcement_pending, i.escalation_pending`
+		        i.acknowledged_at, i.acknowledged_by, i.resolved_at, i.resolved_by, i.announcement_pending, i.escalation_pending, i.alerted_severity, i.severity_pending`
 
 const incidentColumnsWithName = incidentColumns + `, COALESCE(m.name, ''), m.group_id`
 
@@ -35,7 +38,7 @@ func scanIncident(scan func(dest ...any) error, withName bool) (*Incident, error
 	var ackAt, resAt sql.NullString
 	var dest []any
 	dest = append(dest, &inc.ID, &inc.MonitorID, &inc.Status, &inc.Severity, &inc.Cause, &startedAt,
-		&ackAt, &inc.AcknowledgedBy, &resAt, &inc.ResolvedBy, &inc.AnnouncementPending, &inc.EscalationPending)
+		&ackAt, &inc.AcknowledgedBy, &resAt, &inc.ResolvedBy, &inc.AnnouncementPending, &inc.EscalationPending, &inc.AlertedSeverity, &inc.SeverityPending)
 	if withName {
 		dest = append(dest, &inc.MonitorName, &inc.MonitorGroupID)
 	}

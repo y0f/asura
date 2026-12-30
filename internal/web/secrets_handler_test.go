@@ -203,6 +203,49 @@ func TestMonitorUpdateErrorDoesNotRenderStoredSecret(t *testing.T) {
 	}
 }
 
+func TestChannelMinimumSeveritySurvivesEdits(t *testing.T) {
+	h, store := storeHandler(t)
+	form := url.Values{"name": {"Ops"}, "type": {"webhook"}, "enabled": {"on"}, "event_mode": {"all"},
+		"min_severity": {"critical"}, "notif_webhook_url": {"https://example.com/typed-secret"}}
+	w := httptest.NewRecorder()
+	h.NotificationCreate(w, adminRequest("POST", "/notifications", form))
+	channels, err := store.ListNotificationChannels(t.Context())
+	if err != nil || len(channels) != 1 || channels[0].MinSeverity != "critical" {
+		t.Fatalf("create channel: %d, %v", w.Code, err)
+	}
+	ch := channels[0]
+	w = httptest.NewRecorder()
+	h.Notifications(w, adminRequest("GET", "/notifications", nil))
+	body := html.UnescapeString(w.Body.String())
+	if !strings.Contains(body, `"min_severity":"critical"`) || !strings.Contains(body, `name="min_severity"`) || strings.Contains(body, "typed-secret") {
+		t.Fatal("edit dialog lost the threshold or exposed the credential")
+	}
+
+	form.Set("notif_webhook_url", "")
+	id := strconvI(ch.ID)
+	for _, minimum := range []string{"", "major", "invalid"} {
+		form.Del("min_severity")
+		if minimum != "" {
+			form.Set("min_severity", minimum)
+		}
+		w = httptest.NewRecorder()
+		r := adminRequest("POST", "/notifications/"+id, form)
+		r.SetPathValue("id", id)
+		h.NotificationUpdate(w, r)
+		want := "major"
+		if minimum == "" {
+			want = "critical"
+		}
+		if minimum == "invalid" && !strings.Contains(w.Body.String(), `data-field="min_severity"`) {
+			t.Error("rejected form did not identify the minimum severity field")
+		}
+		got, err := store.GetNotificationChannel(t.Context(), ch.ID)
+		if err != nil || got.MinSeverity != want || !strings.Contains(string(got.Settings), "typed-secret") {
+			t.Fatalf("edit with %q lost the threshold or credential: %v", minimum, err)
+		}
+	}
+}
+
 func TestNotificationTypeChangeRequiresNewSecret(t *testing.T) {
 	h, store := storeHandler(t)
 	ch := &storage.NotificationChannel{Name: "Ops", Type: "slack", Enabled: true,

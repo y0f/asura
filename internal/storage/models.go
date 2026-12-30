@@ -108,21 +108,28 @@ type AgentJob struct {
 type Incident struct {
 	// AnnouncementPending survives restarts until the initial notification has
 	// been queued. It is internal delivery state, not API-editable incident data.
-	AnnouncementPending bool       `json:"-"`
-	EscalationPending   bool       `json:"-"`
-	ID                  int64      `json:"id"`
-	MonitorID           int64      `json:"monitor_id"`
-	MonitorName         string     `json:"monitor_name,omitempty"`
-	MonitorGroupID      *int64     `json:"-"`
-	MonitorStatus       string     `json:"-"`        // only in lists, for who may read the monitor
-	Status              string     `json:"status"`   // open, acknowledged, resolved
-	Severity            string     `json:"severity"` // critical, major, minor, warning
-	Cause               string     `json:"cause"`
-	StartedAt           time.Time  `json:"started_at"`
-	AcknowledgedAt      *time.Time `json:"acknowledged_at,omitempty"`
-	AcknowledgedBy      string     `json:"acknowledged_by,omitempty"`
-	ResolvedAt          *time.Time `json:"resolved_at,omitempty"`
-	ResolvedBy          string     `json:"resolved_by,omitempty"`
+	AnnouncementPending bool `json:"-"`
+	EscalationPending   bool `json:"-"`
+	SeverityPending     bool `json:"-"`
+	// AlertedSeverity is the highest severity announced, or acknowledged
+	// before the first announcement. A lower edit does not reset it.
+	AlertedSeverity string `json:"-"`
+	// SeverityRaised is true only on the failure that queued a new alert.
+	SeverityRaised bool `json:"-"`
+
+	ID             int64      `json:"id"`
+	MonitorID      int64      `json:"monitor_id"`
+	MonitorName    string     `json:"monitor_name,omitempty"`
+	MonitorGroupID *int64     `json:"-"`
+	MonitorStatus  string     `json:"-"`        // only in lists, for who may read the monitor
+	Status         string     `json:"status"`   // open, acknowledged, resolved
+	Severity       string     `json:"severity"` // critical, major, minor, warning
+	Cause          string     `json:"cause"`
+	StartedAt      time.Time  `json:"started_at"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+	AcknowledgedBy string     `json:"acknowledged_by,omitempty"`
+	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
+	ResolvedBy     string     `json:"resolved_by,omitempty"`
 }
 
 // IncidentEvent is a timeline entry within an incident.
@@ -136,14 +143,15 @@ type IncidentEvent struct {
 
 // NotificationChannel configures how alerts are delivered.
 type NotificationChannel struct {
-	ID        int64           `json:"id"`
-	Name      string          `json:"name"`
-	Type      string          `json:"type"` // of a sender in package notifier
-	Enabled   bool            `json:"enabled"`
-	Settings  json.RawMessage `json:"settings"`
-	Events    []string        `json:"events"` // incident.created, incident.resolved, etc.
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID          int64           `json:"id"`
+	Name        string          `json:"name"`
+	Type        string          `json:"type"` // of a sender in package notifier
+	Enabled     bool            `json:"enabled"`
+	Settings    json.RawMessage `json:"settings"`
+	Events      []string        `json:"events"`       // incident.created, incident.resolved, etc.
+	MinSeverity string          `json:"min_severity"` // of the incidents it hears about; empty means warning
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
 // MaintenanceWindow defines a period where alerts are suppressed.

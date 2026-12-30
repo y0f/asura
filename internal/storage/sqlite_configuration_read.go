@@ -59,10 +59,10 @@ func (s *SQLStore) SnapshotConfiguration(ctx context.Context) (*ConfigurationSna
 			})
 		},
 		func() error {
-			return read("SELECT id,name,type,enabled,settings,events FROM notification_channels ORDER BY id", func(row *sql.Rows) error {
+			return read("SELECT id,name,type,enabled,settings,events,min_severity FROM notification_channels ORDER BY id", func(row *sql.Rows) error {
 				ch := new(NotificationChannel)
 				var settings, events string
-				if err := row.Scan(&ch.ID, &ch.Name, &ch.Type, &ch.Enabled, &settings, &events); err != nil {
+				if err := row.Scan(&ch.ID, &ch.Name, &ch.Type, &ch.Enabled, &settings, &events, &ch.MinSeverity); err != nil {
 					return err
 				}
 				plain, err := s.decryptRequiredSecret(settings)

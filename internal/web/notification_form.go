@@ -31,12 +31,17 @@ func notificationInput(r *http.Request, channel *storage.NotificationChannel) (a
 	if err != nil {
 		return app.NotificationInput{}, fmt.Errorf("encode events: %w", err)
 	}
+	var minimum *string
+	if r.PostForm.Has("min_severity") {
+		minimum = &channel.MinSeverity
+	}
 	return app.NotificationInput{
 		Name:         &channel.Name,
 		Type:         &channel.Type,
 		Enabled:      &channel.Enabled,
 		Settings:     channel.Settings,
 		Events:       events,
+		MinSeverity:  minimum,
 		ClearSecrets: r.Form["clear_secrets"],
 		Check:        requireChannelSecret,
 	}, nil
@@ -74,10 +79,11 @@ func (h *Handler) parseNotificationForm(r *http.Request) (*storage.NotificationC
 	}
 
 	ch := &storage.NotificationChannel{
-		Name:    r.FormValue("name"),
-		Type:    r.FormValue("type"),
-		Enabled: formOn(r, "enabled"),
-		Events:  parseNotificationEvents(r),
+		Name:        r.FormValue("name"),
+		Type:        r.FormValue("type"),
+		Enabled:     formOn(r, "enabled"),
+		Events:      parseNotificationEvents(r),
+		MinSeverity: r.FormValue("min_severity"),
 	}
 
 	if r.FormValue("notif_settings_mode") == "json" {
@@ -247,7 +253,7 @@ func channelSettingKeys(r *http.Request, kind string) []string {
 func channelRejection(r *http.Request, kind string, err error) views.Rejection {
 	rejected := rejection(err)
 	switch {
-	case rejected.Field == "name":
+	case rejected.Field == "name", rejected.Field == "min_severity":
 	case r.FormValue("notif_settings_mode") == "json":
 		rejected.Field = "settings_json"
 	case slices.Contains(channelSettingKeys(r, kind), rejected.Field):

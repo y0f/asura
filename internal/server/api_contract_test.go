@@ -198,8 +198,16 @@ func TestResponsesMatchSpecification(t *testing.T) {
 	key("updateProxy", "proxies/1", `{"name":"Frankfurt","protocol":"http","host":"proxy.example.com","port":8080,"enabled":true}`, 200)
 	key("getProxy", "proxies/1", "", 200)
 	channel := `{"name":"Hook","type":"webhook","settings":{"url":"` + receiver.URL + `"}}`
-	key("createNotificationChannel", "notifications", channel, 201)
-	key("updateNotificationChannel", "notifications/1", channel, 200)
+	if body := key("createNotificationChannel", "notifications", channel, 201); !strings.Contains(body, `"min_severity":"warning"`) {
+		t.Errorf("missing default severity: %s", body)
+	}
+	key("updateNotificationChannel", "notifications/1", `{"min_severity":"critical"}`, 200)
+	for _, invalid := range []string{`{"min_severity":"high"}`, `{"min_severity":""}`} {
+		key("updateNotificationChannel", "notifications/1", invalid, 400)
+	}
+	if body := key("updateNotificationChannel", "notifications/1", channel, 200); !strings.Contains(body, `"min_severity":"critical"`) {
+		t.Errorf("update lost minimum severity: %s", body)
+	}
 	key("testNotificationChannel", "notifications/1/test", "", 200)
 	policy := `{"name":"Production","enabled":true,"steps":[{"delay_minutes":0,"notification_channel_ids":[1]}]}`
 	key("createEscalationPolicy", "escalation-policies", policy, 201)

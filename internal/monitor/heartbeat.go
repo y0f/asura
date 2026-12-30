@@ -113,7 +113,7 @@ func (w *HeartbeatWatcher) resendIfNeeded(ctx context.Context, hb *storage.Heart
 		w.logger.Error("heartbeat watcher: get open incident", "monitor_id", mon.ID, "error", err)
 		return
 	}
-	if inc.AnnouncementPending {
+	if inc.AnnouncementPending || inc.SeverityPending {
 		w.pipeline.announceIncident(ctx, mon, inc)
 	} else {
 		w.pipeline.followUpIncident(ctx, mon, inc)

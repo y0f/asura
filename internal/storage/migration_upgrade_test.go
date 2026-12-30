@@ -82,6 +82,26 @@ func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLStore)) *SQLStore
 			}
 		}
 	}
+	if v < 43 {
+		if _, err := s.writeDB.Exec("DROP TABLE incident_recipients"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.writeDB.Exec("ALTER TABLE notification_channels DROP COLUMN min_severity"); err != nil {
+			t.Fatal(err)
+		}
+		if v >= 37 {
+			if _, err := s.writeDB.Exec(`DROP INDEX idx_incidents_pending;
+CREATE INDEX idx_incidents_pending ON incidents(id)
+WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1);`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, column := range []string{"alerted_severity", "severity_pending"} {
+			if _, err := s.writeDB.Exec("ALTER TABLE incidents DROP COLUMN " + column); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if _, err := s.writeDB.Exec("UPDATE schema_version SET version = ?", v); err != nil {
 		t.Fatal(err)
 	}

@@ -24,6 +24,11 @@ func SeverityForStatus(status string) string {
 	return "critical"
 }
 
+// SeverityAtLeast reports whether an incident meets a notification threshold.
+func SeverityAtLeast(severity, minimum string) bool {
+	return incidentSeverityRank(severity) >= incidentSeverityRank(minimum)
+}
+
 func incidentSeverityRank(severity string) int {
 	switch severity {
 	case "warning":
@@ -73,18 +78,20 @@ func (s *SQLStore) TransitionIncident(ctx context.Context, id int64, change Inci
 		return nil, err
 	}
 	announced := !inc.AnnouncementPending
-	inMaintenance, err := monitorInMaintenance(ctx, tx, inc.MonitorID, time.Now())
-	if err != nil {
-		return nil, err
-	}
 	if err := transitionIncidentTx(ctx, tx, inc, change, false); err != nil {
 		return nil, err
 	}
 	switch {
-	case change.Action == "acknowledge" && announced && !inMaintenance:
-		err = s.enqueueEvent(ctx, tx, incidentEvent(EventIncidentAcknowledged, "acknowledged", inc))
+	case change.Action == "acknowledge" && announced:
+		var inMaintenance bool
+		inMaintenance, err = monitorInMaintenance(ctx, tx, inc.MonitorID, time.Now())
+		if err == nil && !inMaintenance {
+			err = s.enqueueEvent(ctx, tx, incidentEvent(EventIncidentAcknowledged, "acknowledged", inc))
+		}
 	case change.Action == "resolve" && announced:
 		err = s.enqueueEvent(ctx, tx, incidentEvent(EventIncidentResolved, "resolved", inc))
+	case change.Action == "severity":
+		err = s.announceRaiseTx(ctx, tx, inc)
 	}
 	if err != nil {
 		return nil, err
@@ -103,8 +110,12 @@ func transitionIncidentTx(ctx context.Context, tx *sqlTransaction, inc *Incident
 		if inc.Status != "open" {
 			return ErrIncidentConflict
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE incidents SET status='acknowledged',acknowledged_at=?,acknowledged_by=?,escalation_pending=0 WHERE id=?`, now, change.Actor, inc.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE incidents SET status='acknowledged',acknowledged_at=?,acknowledged_by=?,escalation_pending=0,
+			alerted_severity=CASE WHEN announcement_pending=1 THEN severity ELSE alerted_severity END WHERE id=?`, now, change.Actor, inc.ID); err != nil {
 			return err
+		}
+		if inc.AnnouncementPending {
+			inc.AlertedSeverity = inc.Severity // Whoever acknowledged it has seen it.
 		}
 		at := parseTime(now)
 		inc.Status, inc.AcknowledgedAt, inc.AcknowledgedBy, inc.EscalationPending = "acknowledged", &at, change.Actor, false
@@ -113,12 +124,12 @@ func transitionIncidentTx(ctx context.Context, tx *sqlTransaction, inc *Incident
 		if inc.Status != "open" && inc.Status != "acknowledged" {
 			return ErrIncidentConflict
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE incidents SET status='resolved',resolved_at=?,resolved_by=?,announcement_pending=0,escalation_pending=0 WHERE id=?`, now, change.Actor, inc.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE incidents SET status='resolved',resolved_at=?,resolved_by=?,announcement_pending=0,escalation_pending=0,severity_pending=0 WHERE id=?`, now, change.Actor, inc.ID); err != nil {
 			return err
 		}
 		at := parseTime(now)
 		inc.Status, inc.ResolvedAt, inc.ResolvedBy = "resolved", &at, change.Actor
-		inc.AnnouncementPending, inc.EscalationPending = false, false
+		inc.AnnouncementPending, inc.EscalationPending, inc.SeverityPending = false, false, false
 		kind, message = "resolved", "Manually resolved by "+change.Actor
 		if recovery {
 			kind, message = "check_recovered", "Monitor recovered, incident auto-resolved"
@@ -139,6 +150,49 @@ func transitionIncidentTx(ctx context.Context, tx *sqlTransaction, inc *Incident
 		}
 	}
 	return incidentEventTx(ctx, tx, inc.ID, kind, message, now)
+}
+
+// An incident waiting for its first alert will be announced at its latest
+// severity. If someone acknowledged it first, only a worse failure needs an alert.
+func (s *SQLStore) announceRaiseTx(ctx context.Context, tx *sqlTransaction, inc *Incident) error {
+	if inc.Status == "resolved" || inc.AlertedSeverity == "" {
+		return nil
+	}
+	raised := incidentSeverityRank(inc.Severity) > incidentSeverityRank(inc.AlertedSeverity)
+	if raised {
+		inMaintenance, err := monitorInMaintenance(ctx, tx, inc.MonitorID, time.Now())
+		if err != nil {
+			return err
+		}
+		if !inMaintenance {
+			return s.queueAnnouncementTx(ctx, tx, inc)
+		}
+	}
+	// A manual monitor may never have another check to retry this alert.
+	// Cancel it if the severity falls back before maintenance ends.
+	if raised == inc.SeverityPending {
+		return nil
+	}
+	inc.SeverityPending = raised
+	_, err := tx.ExecContext(ctx, "UPDATE incidents SET severity_pending=? WHERE id=?", boolToInt(raised), inc.ID)
+	return err
+}
+
+func (s *SQLStore) queueAnnouncementTx(ctx context.Context, tx *sqlTransaction, inc *Incident) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE incidents SET announcement_pending=0,
+		severity_pending=0,alerted_severity=severity WHERE id=?`, inc.ID); err != nil {
+		return err
+	}
+	event := incidentEvent(EventIncidentCreated, "created", inc)
+	if !inc.AnnouncementPending {
+		event.Key = fmt.Sprintf("incident:%d:raised:%s", inc.ID, inc.Severity)
+		event.channelsOnly = true
+		event.Payload.Message = fmt.Sprintf("[ALERT] Incident #%d for %s is now %s", inc.ID, inc.MonitorName, inc.Severity)
+	}
+	inc.SeverityRaised = inc.AlertedSeverity != ""
+	inc.AlertedSeverity = inc.Severity
+	inc.AnnouncementPending, inc.SeverityPending = false, false
+	return s.enqueueEvent(ctx, tx, event)
 }
 
 // maxFailedCheckEvents bounds the timeline of one incident. An outage can last
@@ -198,7 +252,11 @@ func (s *SQLStore) failIncidentTx(ctx context.Context, tx *sqlTransaction, monit
 		if err != nil {
 			return nil, false, err
 		}
-		id, err := insertID(ctx, tx, `INSERT INTO incidents (monitor_id,status,severity,cause,started_at,announcement_pending,escalation_pending) VALUES (?,'open',?,?,?,?,1)`, monitorID, severity, cause, now, boolToInt(inMaintenance))
+		alerted := severity
+		if inMaintenance {
+			alerted = ""
+		}
+		id, err := insertID(ctx, tx, `INSERT INTO incidents (monitor_id,status,severity,cause,started_at,announcement_pending,escalation_pending,alerted_severity) VALUES (?,'open',?,?,?,?,1,?)`, monitorID, severity, cause, now, boolToInt(inMaintenance), alerted)
 		if err != nil {
 			return nil, false, err
 		}
@@ -226,6 +284,9 @@ func (s *SQLStore) failIncidentTx(ctx context.Context, tx *sqlTransaction, monit
 				return nil, false, err
 			}
 			inc.Severity = severity
+		}
+		if err := s.announceRaiseTx(ctx, tx, inc); err != nil {
+			return nil, false, err
 		}
 	}
 	return inc, created, nil
@@ -273,10 +334,8 @@ func (s *SQLStore) recoverIncidentTx(ctx context.Context, tx *sqlTransaction, mo
 	return inc, true, nil
 }
 
-// AnnounceIncident queues the opening alert an incident still owes because it
-// began during maintenance. It reports false when there is nothing to announce,
-// because someone already acknowledged it for example, or the maintenance is
-// not over.
+// AnnounceIncident retries the initial alert or a severity increase held
+// back by maintenance. The writer lock serializes it with checks and edits.
 func (s *SQLStore) AnnounceIncident(ctx context.Context, id int64) (bool, error) {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -290,18 +349,15 @@ func (s *SQLStore) AnnounceIncident(ctx context.Context, id int64) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	if !inc.AnnouncementPending || inc.Status != "open" {
+	opening := inc.AnnouncementPending && inc.Status == "open"
+	if !opening && !inc.SeverityPending {
 		return false, nil
 	}
 	inMaintenance, err := monitorInMaintenance(ctx, tx, inc.MonitorID, time.Now())
 	if err != nil || inMaintenance {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE incidents SET announcement_pending=0 WHERE id=?", id); err != nil {
-		return false, err
-	}
-	inc.AnnouncementPending = false
-	if err := s.enqueueEvent(ctx, tx, incidentEvent(EventIncidentCreated, "created", inc)); err != nil {
+	if err := s.queueAnnouncementTx(ctx, tx, inc); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -1,6 +1,6 @@
 package storage
 
-const schemaVersion = 42
+const schemaVersion = 43
 
 // Database triggers also invalidate queued checks after trusted setters,
 // assignment cascades and proxy edits. Advancing a revision itself cannot
@@ -40,6 +40,13 @@ const legacyAgentAssignmentsSchema = `CREATE TABLE IF NOT EXISTS legacy_agent_as
 	id INTEGER NOT NULL,
 	PRIMARY KEY (kind, id)
 );`
+
+const incidentRecipientsSchema = `CREATE TABLE incident_recipients (
+	incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+	channel_id INTEGER NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE,
+	PRIMARY KEY (incident_id, channel_id)
+);
+CREATE INDEX idx_incident_recipients_channel ON incident_recipients(channel_id);`
 
 const schema = legacyAgentAssignmentsSchema + `
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -166,12 +173,14 @@ CREATE TABLE IF NOT EXISTS incidents (
 	resolved_at     TEXT,
 	resolved_by     TEXT    NOT NULL DEFAULT '',
 	announcement_pending INTEGER NOT NULL DEFAULT 0,
-	escalation_pending INTEGER NOT NULL DEFAULT 0
+	escalation_pending INTEGER NOT NULL DEFAULT 0,
+	alerted_severity TEXT NOT NULL DEFAULT '',
+	severity_pending INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_incidents_monitor_id ON incidents(monitor_id, status);
 CREATE INDEX IF NOT EXISTS idx_incidents_pending ON incidents(id)
-WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1);
+WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1);
 
 CREATE TABLE IF NOT EXISTS incident_events (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -202,7 +211,8 @@ CREATE TABLE IF NOT EXISTS notification_channels (
 	settings   TEXT    NOT NULL DEFAULT '{}',
 	events     TEXT    NOT NULL DEFAULT '[]',
 	created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-	updated_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+	updated_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+	min_severity TEXT NOT NULL DEFAULT 'warning'
 );
 
 CREATE TABLE IF NOT EXISTS maintenance_windows (
@@ -453,7 +463,7 @@ CREATE TABLE IF NOT EXISTS notification_history (
 CREATE INDEX IF NOT EXISTS idx_notif_history_channel ON notification_history(channel_id, sent_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notif_history_sent_at ON notification_history(sent_at DESC);
 
-` + notificationOutboxSchema + monitorRevisionTriggers
+` + notificationOutboxSchema + incidentRecipientsSchema + monitorRevisionTriggers
 
 const notificationOutboxSchema = `
 CREATE TABLE IF NOT EXISTS notification_outbox (
@@ -809,5 +819,43 @@ ALTER TABLE check_result_daily_v41 RENAME TO check_result_daily;`,
 	{
 		version: 42,
 		sql:     notificationOutboxSchema,
+	},
+	{
+		version: 43,
+		sql: incidentRecipientsSchema + `
+INSERT INTO incident_recipients (incident_id, channel_id)
+SELECT h.incident_id, h.channel_id FROM notification_history h JOIN incidents i ON i.id=h.incident_id
+WHERE i.status IN ('open','acknowledged') AND h.status='sent'
+  AND h.event_type IN ('incident.created','incident.reminder','incident.escalated')
+UNION
+SELECT o.incident_id, o.channel_id FROM notification_outbox o JOIN incidents i ON i.id=o.incident_id
+WHERE i.status IN ('open','acknowledged') AND o.status='sent' AND o.channel_id IS NOT NULL
+  AND o.event_type IN ('incident.created','incident.reminder','incident.escalated');
+ALTER TABLE incidents ADD COLUMN alerted_severity TEXT NOT NULL DEFAULT '';
+ALTER TABLE incidents ADD COLUMN severity_pending INTEGER NOT NULL DEFAULT 0;
+-- Prefer the opening snapshot. Without it, use the level before the first
+-- change recorded after a confirmed opening delivery. Earlier changes may
+-- have occurred during maintenance. Fall back to the current level when
+-- the remaining history cannot establish an earlier one.
+UPDATE incidents SET alerted_severity=COALESCE(
+	(SELECT CASE WHEN json_valid(payload) THEN json_extract(payload, '$.incident.severity') END
+	 FROM notification_outbox
+	 WHERE event_key='incident:' || incidents.id || ':created' LIMIT 1),
+	(SELECT CASE
+		WHEN message LIKE 'Severity changed from critical to %' THEN 'critical'
+		WHEN message LIKE 'Severity changed from major to %' OR message LIKE 'Severity raised from major to %' THEN 'major'
+		WHEN message LIKE 'Severity changed from minor to %' OR message LIKE 'Severity raised from minor to %' THEN 'minor'
+		WHEN message LIKE 'Severity changed from warning to %' OR message LIKE 'Severity raised from warning to %' THEN 'warning'
+	 END FROM incident_events
+	 WHERE incident_id=incidents.id AND type='severity_changed' AND incidents.announcement_pending=0
+	   AND created_at > (SELECT MIN(sent_at) FROM notification_history
+	                    WHERE incident_id=incidents.id AND event_type='incident.created' AND status='sent')
+	 ORDER BY id LIMIT 1),
+	severity)
+WHERE status='acknowledged' OR (status='open' AND announcement_pending=0);
+DROP INDEX idx_incidents_pending;
+CREATE INDEX idx_incidents_pending ON incidents(id)
+WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1);
+ALTER TABLE notification_channels ADD COLUMN min_severity TEXT NOT NULL DEFAULT 'warning';`,
 	},
 }

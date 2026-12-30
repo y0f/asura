@@ -4,6 +4,10 @@
 
     const DEFAULT_EVENTS = ['incident.created', 'incident.resolved', 'incident.reminder'];
 
+    function blankForm() {
+        return { name: '', type: 'webhook', enabled: true, min_severity: 'warning', settings_json: '{}' };
+    }
+
     function blankSettings() {
         return {
             webhook: { url: '', secret: '' },
@@ -35,7 +39,7 @@
             secretsSet: [],
             clearSecrets: [],
             advancedSettings: false,
-            form: { name: '', type: 'webhook', enabled: true, settings_json: '{}' },
+            form: blankForm(),
             allEvents: false,
             selectedEvents: [...DEFAULT_EVENTS],
             ...blankSettings(),
@@ -64,7 +68,7 @@
                 this.clearSecrets = [];
                 this.edited = {};
                 this.advancedSettings = false;
-                this.form = { name: '', type: 'webhook', enabled: true, settings_json: '{}' };
+                this.form = blankForm();
                 this.allEvents = false;
                 this.selectedEvents = [...DEFAULT_EVENTS];
                 Object.assign(this, blankSettings());
@@ -83,7 +87,11 @@
                 this.originalType = channel.type;
                 this.secretsSet = channel.secrets_set || [];
                 this.clearSecrets = channel.clear_secrets || [];
-                this.form = { name: channel.name, type: channel.type, enabled: channel.enabled, settings_json: channel.settings_json ?? JSON.stringify(settings) };
+                this.form = {
+                    name: channel.name, type: channel.type, enabled: channel.enabled,
+                    min_severity: channel.min_severity || 'warning',
+                    settings_json: channel.settings_json ?? JSON.stringify(settings),
+                };
                 this.advancedSettings = channel.settings_json !== undefined;
                 this.allEvents = !channel.events?.length;
                 this.selectedEvents = [...(channel.events || [])];

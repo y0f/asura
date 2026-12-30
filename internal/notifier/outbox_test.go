@@ -238,6 +238,29 @@ func TestDispatcherFailsRatherThanRetryPastExpiry(t *testing.T) {
 	}
 }
 
+func TestReminderRechecksSeverityBeforeSending(t *testing.T) {
+	store := newStore(t)
+	ctx := t.Context()
+	inc := openIncident(t, store, newMonitor(t, store))
+	receiver := newRecorder(t, 200)
+	ch := webhookChannel(t, store, receiver.URL)
+	if _, err := store.UpdateNotificationChannelWith(ctx, ch.ID, func(ch *storage.NotificationChannel) (*storage.NotificationChannel, error) {
+		ch.MinSeverity = "critical"
+		return ch, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	enqueue(t, store, storage.ReminderEvent(inc, time.Minute, time.Now()))
+	if _, err := store.TransitionIncident(ctx, inc.ID, storage.IncidentTransition{Action: "severity", Severity: "warning"}); err != nil {
+		t.Fatal(err)
+	}
+	d := newTestDispatcher(t, store)
+	d.outbox.process(ctx, claimOne(t, store, storage.OutboxChannels))
+	if ids, _ := receiver.requests(); len(ids) != 0 {
+		t.Fatal("sent a warning reminder to a critical channel")
+	}
+}
+
 func TestDispatcherSkipsDisabledChannel(t *testing.T) {
 	store := newStore(t)
 	receiver := newRecorder(t, 200)
