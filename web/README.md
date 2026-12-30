@@ -86,7 +86,7 @@ The favicon files in `web/static` and `docs/assets` are copies; keep them the sa
 | `notifications-form.js` | Channel form |
 | `resources.js` | Groups, tags, escalation policies, rotations, agents, maintenance and imports |
 | `appearance.js` | Custom theme |
-| `sse-refresh.js` | Live updates |
+| `sse-refresh.js` | Live updates, at most one every 2 seconds |
 | `status-page.js` | Public status page |
 
 - No script is inline in a template. Pass data in `data-*` attributes.
