@@ -12,7 +12,7 @@ Pushing a tag publishes the release for everyone, so do it only when a maintaine
 3. If an upgrade can need action, add the version to "What changed" in `docs/upgrade.md`.
 4. Except for a prerelease, put the new version in the commands of `docs/getting-started.md` and `docs/upgrade.md`, and in `.github/ISSUE_TEMPLATE/bug_report.yml`.
 5. For a new major version, change the module path in `go.mod` and every import, and the versions in `scripts/test-release-tag.sh`. The tag must match `go.mod`.
-6. Merge, and wait until the Pages run of that commit has succeeded, because the release notes link to the upgrade guide. Then `git checkout main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`.
+6. Merge. If `docs/` changed, wait until its Pages run has succeeded, because the release notes link to the upgrade guide. Tag right after that, because the commands in the guide need the tag: `git checkout main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z`.
 7. Watch the run with `gh run watch`. If it fails for a reason outside the repository, rerun the failed jobs. Otherwise delete the draft, fix it on `main` and release the next patch version.
 
 ## Changelog
