@@ -62,7 +62,7 @@ These classes name the parts of the page:
 
 ## Subscriptions {#subscriptions}
 
-Visitors can get an email or webhook when an incident opens or is resolved, once you [turn this on](configuration.html#subscriptions). A page that does not list incidents takes no subscriptions.
+Visitors can get an email or webhook when an incident opens or is resolved, once you [turn this on](configuration.html#subscriptions). Email also needs a mail server there; without one, the form asks only for a webhook. A page that does not list incidents takes no subscriptions.
 
 Email subscribers must confirm within 24 hours, through a link in their mail. Every later email has a link to unsubscribe, which keeps working when you turn subscriptions off. Webhook URLs must use HTTPS. A page accepts 10,000 subscribers.
 

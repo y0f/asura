@@ -11,14 +11,23 @@ import (
 
 const subscriberEntity = "subscriber"
 
-var errEmailUnavailable = errors.New("email subscriptions are unavailable")
+// ErrNoSubscriberEmail refuses an email subscription without a mail server.
+var ErrNoSubscriberEmail = &Error{Kind: Unavailable, Message: "this status page does not send email; use a webhook instead"}
 
 type Subscribers struct{ *core }
+
+// SendsEmail reports whether visitors can subscribe with an email address.
+func (s *Subscribers) SendsEmail() bool {
+	return s.SubscriberNotifier != nil && s.SubscriberNotifier.MailConfigured()
+}
 
 // Subscribe adds a public subscriber to page and returns the page as it was at
 // that moment. A destination that is already subscribed reports success, so
 // the response does not disclose who subscribed.
 func (s *Subscribers) Subscribe(ctx context.Context, page *storage.StatusPage, audience storage.PublicStatusPageAudience, in SubscriptionInput) (*storage.StatusPage, error) {
+	if in.Type == "email" && !s.SendsEmail() {
+		return page, ErrNoSubscriberEmail
+	}
 	if msg := in.validate(ctx, s.Config.Monitor.AllowPrivateTargets); msg != "" {
 		return page, InvalidInput(msg)
 	}
@@ -49,10 +58,7 @@ func (s *Subscribers) Subscribe(ctx context.Context, page *storage.StatusPage, a
 // sendConfirmation removes the new subscriber when its email cannot be queued,
 // so an unconfirmable subscription does not block a retry.
 func (s *Subscribers) sendConfirmation(ctx context.Context, subscriber *storage.StatusPageSubscriber, page *storage.StatusPage) error {
-	err := errEmailUnavailable
-	if s.SubscriberNotifier != nil {
-		err = s.SubscriberNotifier.QueueConfirmationEmail(ctx, subscriber)
-	}
+	err := s.SubscriberNotifier.QueueConfirmationEmail(ctx, subscriber)
 	if err == nil {
 		return nil
 	}

@@ -183,7 +183,7 @@ Asura checks a stable monitor less often: after 60 successes in a row, the inter
 
 ## Subscriptions {#subscriptions}
 
-Visitors can [subscribe to a status page](status-pages.html#subscriptions) when this is on. Email needs a mail server; webhooks do not.
+Visitors can [subscribe to a status page](status-pages.html#subscriptions) when this is on. Email needs a mail server, with at least `host` and `from`. Without one, visitors can only use a webhook.
 
 ```yaml
 subscriptions:

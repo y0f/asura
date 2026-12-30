@@ -73,7 +73,7 @@ func pages(write bool) map[string]templ.Component {
 		"settings":       SettingsPage(SettingsParams{LayoutParams: lp("Settings")}),
 		"login":          LoginPage(LoginParams{Error: "bad key"}),
 		"totp":           TOTPPage(TOTPParams{}),
-		"public":         PublicStatusPage(PublicStatusPageParams{Title: "Acme", Config: &storage.StatusPage{Slug: "status", ShowIncidents: true}, Overall: "operational", Monitors: []MonitorWithUptime{{Monitor: m, Days: []*storage.DailyUptime{{Date: "2026-11-08", TotalChecks: 2, UpChecks: 1, DownChecks: 1, UptimePct: 50}}}}, Incidents: []*storage.Incident{inc}, HasIncidents: true, SubscriptionsEnabled: true}),
+		"public":         PublicStatusPage(PublicStatusPageParams{Title: "Acme", Config: &storage.StatusPage{Slug: "status", ShowIncidents: true}, Overall: "operational", Monitors: []MonitorWithUptime{{Monitor: m, Days: []*storage.DailyUptime{{Date: "2026-11-08", TotalChecks: 2, UpChecks: 1, DownChecks: 1, UptimePct: 50}}}}, Incidents: []*storage.Incident{inc}, HasIncidents: true, SubscriptionsEnabled: true, SendsEmail: true}),
 		"public-auth":    StatusPageAuthPage(StatusPageAuthParams{Title: "Acme", Slug: "status"}),
 	}
 }

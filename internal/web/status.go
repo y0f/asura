@@ -101,6 +101,7 @@ func (h *Handler) renderStatusPage(w http.ResponseWriter, r *http.Request, pageI
 		Incidents:            snapshot.Incidents,
 		HasIncidents:         len(snapshot.Incidents) > 0,
 		SubscriptionsEnabled: h.cfg.Subscriptions.Enabled && page.ShowIncidents,
+		SendsEmail:           h.app.Subscribers.SendsEmail(),
 		Message:              subscriptionNotices[r.URL.Query().Get("msg")],
 		Subscription:         draft,
 	}), policy)

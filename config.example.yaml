@@ -159,6 +159,7 @@ monitor:
 
 # Status page subscriptions (email + webhook)
 # Allows public status page visitors to subscribe to incident updates.
+# Without smtp, they can only use a webhook.
 # subscriptions:
 #   enabled: true
 #   smtp:

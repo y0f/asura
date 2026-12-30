@@ -119,16 +119,18 @@ templ statusSubscribeWidget(p PublicStatusPageParams) {
 				<button type="button" x-show="!open" @click="show()" class="btn-secondary">Subscribe</button>
 			</div>
 			<form x-show="open" x-cloak method="POST" action={ templ.SafeURL(p.BasePath + "/" + p.Config.Slug + "/subscribe") } class="fields">
-				<div class="segmented" role="group" aria-label="Delivery method">
-					<button type="button" @click="type = 'email'" :aria-pressed="type === 'email'">Email</button>
-					<button type="button" @click="type = 'webhook'" :aria-pressed="type === 'webhook'">Webhook</button>
-				</div>
 				<input type="hidden" name="type" :value="type"/>
-				<div x-show="type === 'email'" class="field">
-					<label class="form-label" for="sub-email">Email address</label>
-					<input id="sub-email" type="email" name="email" value={ draft.Email } x-ref="email" :required="type === 'email'" :disabled="type !== 'email'" placeholder="you@example.com" class="form-input"/>
-					<p class="form-hint">You'll get a confirmation email first.</p>
-				</div>
+				if p.SendsEmail {
+					<div class="segmented" role="group" aria-label="Delivery method">
+						<button type="button" @click="type = 'email'" :aria-pressed="type === 'email'">Email</button>
+						<button type="button" @click="type = 'webhook'" :aria-pressed="type === 'webhook'">Webhook</button>
+					</div>
+					<div x-show="type === 'email'" class="field">
+						<label class="form-label" for="sub-email">Email address</label>
+						<input id="sub-email" type="email" name="email" value={ draft.Email } x-ref="email" :required="type === 'email'" :disabled="type !== 'email'" placeholder="you@example.com" class="form-input"/>
+						<p class="form-hint">You'll get a confirmation email first.</p>
+					</div>
+				}
 				<div x-show="type === 'webhook'" x-cloak class="field">
 					<label class="form-label" for="sub-webhook">Webhook URL</label>
 					<input id="sub-webhook" type="url" name="webhook_url" value={ draft.WebhookURL } x-ref="webhook" :required="type === 'webhook'" :disabled="type !== 'webhook'" placeholder="https://example.com/webhook" class="form-input"/>
