@@ -553,12 +553,12 @@ func (s *SQLStore) UpdateBaseline(ctx context.Context, monitorID int64, avg, std
 
 func (s *SQLStore) GetResponseTimeStats(ctx context.Context, monitorID int64, from time.Time) (avg, stddev float64, count int64, err error) {
 	err = s.readDB.QueryRowContext(ctx,
-		`SELECT COALESCE(AVG(response_time), 0), COALESCE(
+		`WITH sub AS MATERIALIZED (SELECT AVG(response_time) AS a FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND status='up' AND created_at>=?)
+		 SELECT COALESCE(AVG(response_time), 0), COALESCE(
 			CASE WHEN COUNT(*) > 1 THEN
 				SQRT(SUM((response_time - sub.a) * (response_time - sub.a)) / (COUNT(*) - 1))
 			ELSE 0 END, 0), COUNT(*)
-		 FROM check_results,
-		      (SELECT AVG(response_time) AS a FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND status='up' AND created_at>=?) sub
+		 FROM check_results, sub
 		 WHERE monitor_id=? AND observation_kind='probe' AND status='up' AND created_at>=?`,
 		monitorID, formatTime(from), monitorID, formatTime(from)).
 		Scan(&avg, &stddev, &count)
