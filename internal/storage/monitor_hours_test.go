@@ -22,10 +22,13 @@ func TestMonitorHours(t *testing.T) {
 		{busy, from.Add(time.Minute), "degraded", 301},
 		{busy, from.Add(2 * time.Minute), "down", 10000},
 		{busy, from.Add(3 * time.Hour), "up", 0},
+		{busy, to.Add(-time.Minute), "degraded", 71},
 		{busy, to, "up", 9000},
 		{down, from.Add(time.Hour), "down", 10000},
-		{down, from.Add(5 * time.Hour), "up", 50},
-		{down, from.Add(5*time.Hour + time.Minute), "down", 10000},
+		{down, from.Add(5*time.Hour - time.Hour/2), "up", 50},
+		{down, from.Add(5 * time.Hour), "down", 10000},
+		{down, from.Add(5*time.Hour + time.Hour/2 - time.Second), "degraded", 53},
+		{down, from.Add(5*time.Hour + time.Hour/2), "up", 900},
 	} {
 		insertRollupCheck(t, s, check.monitor.ID, check.at, check.status, check.rt)
 	}
@@ -38,8 +41,8 @@ func TestMonitorHours(t *testing.T) {
 		access []MonitorAccess
 		want   map[int64][]hour
 	}{
-		{"every monitor", nil, map[int64][]hour{busy.ID: {{3, 3, 1, 200}, {6, 1, 1, 0}}, down.ID: {{4, 1, 0, -1}, {8, 2, 1, 50}}}},
-		{"one monitor", []MonitorAccess{{MonitorIDs: []int64{down.ID}}}, map[int64][]hour{down.ID: {{4, 1, 0, -1}, {8, 2, 1, 50}}}},
+		{"every monitor", nil, map[int64][]hour{busy.ID: {{3, 3, 1, 200}, {6, 1, 1, 0}, {27, 1, 0, 71}}, down.ID: {{4, 1, 0, -1}, {8, 3, 1, 51}, {9, 1, 1, 900}}}},
+		{"one monitor", []MonitorAccess{{MonitorIDs: []int64{down.ID}}}, map[int64][]hour{down.ID: {{4, 1, 0, -1}, {8, 3, 1, 51}, {9, 1, 1, 900}}}},
 		{"another group", []MonitorAccess{{GroupIDs: []int64{groups[1].ID}}}, nil},
 		{"no monitor", []MonitorAccess{{}}, nil},
 	}

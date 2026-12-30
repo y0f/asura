@@ -73,6 +73,8 @@ func openPostgres(ctx context.Context, options Options) (_ *SQLStore, err error)
 	config.RuntimeParams["search_path"] = "public"
 	config.RuntimeParams["timezone"] = "UTC"
 	config.RuntimeParams["application_name"] = "asura"
+	// Compiling a query costs these reads more time than it saves.
+	config.RuntimeParams["jit"] = "off"
 	if config.ConnectTimeout == 0 || config.ConnectTimeout > 10*time.Second {
 		config.ConnectTimeout = 10 * time.Second
 	}
