@@ -14,7 +14,7 @@ templ monitorIncidents(p MonitorDetailParams) {
 			<a href={ templ.SafeURL(fmt.Sprintf("%s/incidents?monitor=%d", p.BasePath, p.Monitor.ID)) } class="text-link" aria-label={ "View all incidents for " + p.Monitor.Name }>View all</a>
 		</div>
 		<div class="panel">
-			<table class="data-table">
+			<table class="data-table table-stacked">
 				<thead>
 					<tr>
 						<th scope="col">Opened</th>
@@ -29,7 +29,7 @@ templ monitorIncidents(p MonitorDetailParams) {
 							<th scope="row"><a href={ templ.SafeURL(fmt.Sprintf("%s/incidents/%d", p.BasePath, inc.ID)) } class="row-title">@Timestamp(inc.StartedAt, "minute")</a></th>
 							<td>@StatusPill(inc.Status)</td>
 							<td class="w-full max-w-80 truncate" title={ p.incidentCause(inc) }>{ p.incidentCause(inc) }</td>
-							<td class="num text-right whitespace-nowrap">{ IncidentDuration(inc.StartedAt, inc.ResolvedAt) }</td>
+							<td class="num text-right whitespace-nowrap" data-label="Duration">{ IncidentDuration(inc.StartedAt, inc.ResolvedAt) }</td>
 						</tr>
 					}
 				</tbody>
@@ -78,7 +78,7 @@ func pageOf(result *storage.PaginatedResult) string {
 
 templ monitorCheckTable(p MonitorDetailParams, checks []*storage.CheckResult) {
 	{{ columns := p.historyColumns() }}
-	<table class="data-table">
+	<table class="data-table table-stacked">
 		<thead>
 			<tr>
 				<th scope="col">Time</th>
@@ -106,35 +106,33 @@ templ monitorCheckTable(p MonitorDetailParams, checks []*storage.CheckResult) {
 					<td>@StatusPill(ck.Status)</td>
 					if columns.Response {
 						if probe {
-							<td class={ "num text-right whitespace-nowrap", limitColor(ck.ResponseTime, p.ResponseLimit) }>{ responseTime(ck.ResponseTime, ck.Status) }</td>
+							<td class={ "num text-right whitespace-nowrap", limitColor(ck.ResponseTime, p.ResponseLimit) } data-label="Response">{ responseTime(ck.ResponseTime, ck.Status) }</td>
 						} else {
-							<td class="text-right text-muted">—</td>
+							<td class="text-right text-muted" data-label="Response">—</td>
 						}
 					}
 					if columns.Code {
 						if probe && ck.StatusCode != 0 {
-							<td class={ "num text-right", HttpStatusColor(ck.StatusCode) }>{ fmt.Sprint(ck.StatusCode) }</td>
+							<td class={ "num text-right", HttpStatusColor(ck.StatusCode) } data-label="Code">{ fmt.Sprint(ck.StatusCode) }</td>
 						} else {
-							<td class="text-right text-muted">—</td>
+							<td class="text-right text-muted" data-label="Code">—</td>
 						}
 					}
 					if columns.Certificate {
 						if probe && ck.CertExpiry != nil {
-							<td class={ "num hidden text-right sm:table-cell", CertColor(ck.CertExpiry) }>{ fmt.Sprintf("%dd", CertDays(ck.CertExpiry)) }</td>
+							<td class={ "num hidden text-right sm:table-cell", CertColor(ck.CertExpiry) } data-label="Cert">{ fmt.Sprintf("%dd", CertDays(ck.CertExpiry)) }</td>
 						} else {
-							<td class="hidden text-right text-muted sm:table-cell">—</td>
+							<td class="hidden text-right text-muted sm:table-cell" data-label="Cert">—</td>
 						}
 					}
 					if p.showsDiagnostics() {
-						<td class="w-full min-w-65 max-w-65">
+						<td class="w-full @min-[44rem]/panel:min-w-65 @min-[44rem]/panel:max-w-65">
 							if ck.Message != "" {
 								@LongText(fmt.Sprintf("check-%d", ck.ID), ck.Message, ck.Message)
-							} else {
-								<span class="text-muted">—</span>
 							}
 						</td>
 					}
-					<td class="hidden whitespace-nowrap text-muted sm:table-cell">{ checkSource(ck) }</td>
+					<td class="hidden whitespace-nowrap text-muted sm:table-cell" data-label="Source">{ checkSource(ck) }</td>
 				</tr>
 			}
 		</tbody>
