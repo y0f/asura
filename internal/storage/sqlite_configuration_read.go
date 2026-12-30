@@ -215,10 +215,10 @@ func (s *SQLStore) SnapshotConfiguration(ctx context.Context) (*ConfigurationSna
 	for _, p := range c.EscalationPolicies {
 		policies[p.ID] = p
 	}
-	if err := read("SELECT policy_id,step_order,delay_minutes,notification_channel_ids FROM escalation_policy_steps ORDER BY policy_id,step_order,id", func(row *sql.Rows) error {
+	if err := read("SELECT policy_id,step_order,delay_minutes,min_severity,notification_channel_ids FROM escalation_policy_steps ORDER BY policy_id,step_order,id", func(row *sql.Rows) error {
 		step := new(EscalationPolicyStep)
 		var ids string
-		if err := row.Scan(&step.PolicyID, &step.StepOrder, &step.DelayMinutes, &ids); err != nil {
+		if err := row.Scan(&step.PolicyID, &step.StepOrder, &step.DelayMinutes, &step.MinSeverity, &ids); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(ids), &step.NotificationChannelIDs); err != nil {

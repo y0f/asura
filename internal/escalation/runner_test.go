@@ -133,3 +133,66 @@ func TestTickDeletesStateOnDisabledPolicy(t *testing.T) {
 		t.Fatalf("state: %+v %v", state, err)
 	}
 }
+
+func TestTickChecksSeverityAtEachStep(t *testing.T) {
+	for _, severity := range []string{"warning", "minor", "major", "critical"} {
+		t.Run(severity, func(t *testing.T) {
+			ctx := t.Context()
+			store := testStore(t)
+			ch := testChannel(t, store)
+			policy := savePolicy(t, store, &storage.EscalationPolicy{Name: "Ops", Enabled: true, Steps: []*storage.EscalationPolicyStep{
+				{MinSeverity: "major", NotificationChannelIDs: []int64{ch.ID}},
+				{NotificationChannelIDs: []int64{ch.ID}},
+			}})
+			mon := testMonitor()
+			mon.EscalationPolicyID = &policy.ID
+			if err := store.CreateMonitorWithRelations(ctx, mon, storage.MonitorCreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			inc, _, err := store.RecordIncidentFailure(ctx, mon.ID, severity, "slow")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := StartEscalation(ctx, store, mon, inc.ID); err != nil {
+				t.Fatal(err)
+			}
+			runner := NewRunner(store, testLogger())
+			runner.Tick(ctx)
+			want := 0
+			if severity == "major" || severity == "critical" {
+				want = 1
+			}
+			if got := alerts(t, store); got != want {
+				t.Fatalf("first step sent %d alerts, want %d", got, want)
+			}
+			runner.Tick(ctx)
+			if got := alerts(t, store); got != 1 {
+				t.Fatalf("second step sent %d alerts, want 1", got)
+			}
+			if _, err := escalationState(ctx, store, inc.ID); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("completed policy still scheduled: %v", err)
+			}
+		})
+	}
+}
+
+func TestSkippedStepRepeatsAtTheUsualTime(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	mon, inc := escalationFixture(t, store, 0, true)
+	editPolicy(t, store, *mon.EscalationPolicyID, func(policy *storage.EscalationPolicy) {
+		policy.Steps[0].MinSeverity = "critical"
+	})
+	if _, err := store.TransitionIncident(ctx, inc.ID, storage.IncidentTransition{Action: "severity", Severity: "warning"}); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	NewRunner(store, testLogger()).Tick(ctx)
+	if got := alerts(t, store); got != 0 {
+		t.Fatalf("lowered incident escalated %d times", got)
+	}
+	state, err := escalationState(ctx, store, inc.ID)
+	if err != nil || state.CurrentStep != 0 || state.NextFireAt.Before(before.Add(minRepeatInterval-time.Second)) {
+		t.Fatalf("skipped step did not schedule the next cycle: %+v %v", state, err)
+	}
+}

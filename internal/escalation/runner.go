@@ -115,7 +115,11 @@ func (r *Runner) processState(ctx context.Context, state *storage.EscalationStat
 		return
 	}
 
-	alert := storage.EscalationStepAlert{Number: current + 1, Total: len(steps), ChannelIDs: steps[current].NotificationChannelIDs}
+	step := steps[current]
+	alert := storage.EscalationStepAlert{
+		Number: current + 1, Total: len(steps),
+		ChannelIDs: step.NotificationChannelIDs, MinSeverity: step.MinSeverity,
+	}
 	fired, err := r.store.AdvanceEscalation(ctx, state, nextState(policy, current, time.Now()), alert)
 	if err != nil {
 		r.logger.Error("escalation: fire step", "incident_id", inc.ID, "error", err)

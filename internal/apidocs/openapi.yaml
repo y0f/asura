@@ -482,7 +482,7 @@ paths:
       summary: Create a policy
       x-permissions: [escalation_policies.create, notifications.read]
       x-notes: ["A new policy is off unless you send `enabled: true`."]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyInput"}, example: {name: Production, enabled: true, repeat: false, steps: [{delay_minutes: 0, notification_channel_ids: [1]}, {delay_minutes: 15, notification_channel_ids: [2, 3]}]}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyInput"}, example: {name: Production, enabled: true, repeat: false, steps: [{delay_minutes: 0, notification_channel_ids: [1]}, {delay_minutes: 15, min_severity: critical, notification_channel_ids: [2, 3]}]}}}}
       responses:
         <<: *query
         "413": {$ref: "#/components/responses/TooLarge"}
@@ -1541,11 +1541,12 @@ components:
       properties: &stepFields
         step_order: {type: integer, description: Position. Assigned from the list order., examples: [0]}
         delay_minutes: {type: integer, minimum: 0, description: Minutes to wait after the previous step., examples: [15]}
+        min_severity: {$ref: "#/components/schemas/Severity", description: Minimum severity when this step is due. Defaults to `warning`. Below it the policy advances without sending an alert., examples: [critical]}
         notification_channel_ids: {type: array, minItems: 1, items: {type: integer, format: int64}, description: Channels to alert., examples: [[2, 3]]}
     EscalationStep:
       type: object
       description: A step of a policy.
-      required: [step_order, delay_minutes, notification_channel_ids]
+      required: [step_order, delay_minutes, min_severity, notification_channel_ids]
       properties:
         id: {$ref: "#/components/schemas/ID", description: Step id.}
         policy_id: {$ref: "#/components/schemas/ID", description: Its policy.}

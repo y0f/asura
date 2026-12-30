@@ -48,6 +48,7 @@ func TestConfigurationRoundTripRemapsEveryRelationship(t *testing.T) {
 	s := testStore(t)
 	data := configurationFixture()
 	data.Channels[0].MinSeverity = "major"
+	data.EscalationPolicies[0].Steps[0].MinSeverity = "critical"
 	original := cloneConfiguration(data)
 	result, err := s.ApplyConfiguration(ctx, data, configurationOptions("replace"))
 	if err != nil {
@@ -65,6 +66,9 @@ func TestConfigurationRoundTripRemapsEveryRelationship(t *testing.T) {
 	}
 	if len(got.Monitors) != 2 || got.Monitors[0].ID == data.Monitors[0].ID || got.Monitors[0].Name != got.Monitors[1].Name {
 		t.Fatal("file-local IDs or duplicate display names not preserved correctly")
+	}
+	if got.EscalationPolicies[0].Steps[0].MinSeverity != "critical" {
+		t.Fatal("step threshold lost during import or export")
 	}
 	if got.Channels[0].MinSeverity != "major" || got.Channels[1].MinSeverity != "warning" {
 		t.Fatal("channel thresholds lost during import or export")

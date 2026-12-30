@@ -72,13 +72,14 @@ type OutboxEvent struct {
 // It never holds credentials or check diagnostics: channel settings and
 // monitor details are read when the delivery is sent.
 type OutboxPayload struct {
-	Incident        *Incident `json:"incident,omitempty"`
-	MonitorName     string    `json:"monitor_name,omitempty"`
-	ChangeID        int64     `json:"change_id,omitempty"`
-	EscalationStep  int       `json:"escalation_step,omitempty"`
-	EscalationTotal int       `json:"escalation_total,omitempty"`
-	Message         string    `json:"message,omitempty"`
-	MaintenanceID   int64     `json:"maintenance_id,omitempty"`
+	Incident              *Incident `json:"incident,omitempty"`
+	MonitorName           string    `json:"monitor_name,omitempty"`
+	ChangeID              int64     `json:"change_id,omitempty"`
+	EscalationStep        int       `json:"escalation_step,omitempty"`
+	EscalationTotal       int       `json:"escalation_total,omitempty"`
+	EscalationMinSeverity string    `json:"escalation_min_severity,omitempty"`
+	Message               string    `json:"message,omitempty"`
+	MaintenanceID         int64     `json:"maintenance_id,omitempty"`
 }
 
 // OutboxDelivery is one claimed delivery. Attempts counts this claim and

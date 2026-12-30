@@ -11,7 +11,7 @@ An escalation policy alerts more people the longer an incident goes unanswered. 
 ## Create a policy {#creating-a-policy}
 
 1. Under **Escalation policies**, click **New policy**.
-2. Add steps. Each has a delay in minutes and the channels to alert.
+2. Add steps. For each step, choose a delay in minutes, a minimum severity and the channels to alert.
 3. Select the policy on each [monitor](monitors.html#monitor-fields) that should use it.
 
 <span id="assigning-to-a-monitor"></span>
@@ -26,13 +26,21 @@ For example:
 
 With **Repeat**, the policy starts over after the last step. It waits for the delay of step 1, and for at least five minutes.
 
+## Minimum severity {#minimum-severity}
+
+Each step checks the incident's current severity when the step is due. The levels are `warning` (the default, all incidents), `minor`, `major` and `critical`. If the severity is below the threshold, the policy skips the alert and starts the next delay as usual. If delivery is delayed, Asura checks the severity again before sending.
+
+For example, set the first step to alert a pager after five minutes at `critical`. Set the second to alert team chat after another ten minutes at `warning`. A warning that lasts fifteen minutes reaches team chat without paging anyone.
+
+If the incident gets worse later, the policy continues from its current step. A skipped step runs again only if the policy repeats. The monitor's [normal severity alerts](notifications.html#severity) still apply.
+
 ## How it works {#how-it-works}
 
 - The monitor's normal alerts are sent as well.
 - Steps send to the enabled channels they name. They ignore the monitor's routing and each channel's event and [severity filters](notifications.html#minimum-severity).
 - Steps can be up to 30 seconds late. During maintenance they wait until it ends.
 - Incidents that were already open when you assign a policy do not use it.
-- A step always alerts the channels it names. An [on-call rotation](api-guide.html#on-call-rotations) does not change that.
+- A step that meets its threshold alerts the enabled channels it names. An [on-call rotation](api-guide.html#on-call-rotations) does not change that.
 
 ## API {#api}
 
@@ -44,8 +52,8 @@ curl -X POST https://monitor.example.com/api/v1/escalation-policies \
     "enabled": true,
     "repeat": false,
     "steps": [
-      {"delay_minutes": 5, "notification_channel_ids": [1]},
-      {"delay_minutes": 10, "notification_channel_ids": [2]}
+      {"delay_minutes": 5, "min_severity": "critical", "notification_channel_ids": [1]},
+      {"delay_minutes": 10, "min_severity": "warning", "notification_channel_ids": [2]}
     ]
   }'
 ```

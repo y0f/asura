@@ -448,6 +448,7 @@ type EscalationPolicyStep struct {
 	PolicyID               int64   `json:"policy_id,omitempty"`
 	StepOrder              int     `json:"step_order"`
 	DelayMinutes           int     `json:"delay_minutes"`
+	MinSeverity            string  `json:"min_severity"`
 	NotificationChannelIDs []int64 `json:"notification_channel_ids"`
 }
 

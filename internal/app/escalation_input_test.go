@@ -26,6 +26,14 @@ func TestEscalationInputPreservesHiddenAssignmentsAndSeparatesAuthority(t *testi
 	if _, err := input.apply(current, false); err != nil {
 		t.Fatalf("unchanged IDs required new authority: %v", err)
 	}
+	identical[0].MinSeverity = "warning"
+	if _, err := input.apply(current, false); err != nil {
+		t.Fatalf("explicit default changed routing: %v", err)
+	}
+	identical[0].MinSeverity = "critical"
+	if _, err := input.apply(current, false); !errors.Is(err, ErrEscalationChannelPermission) {
+		t.Fatalf("severity change bypassed channel read permission: %v", err)
+	}
 	changed := []*storage.EscalationPolicyStep{{DelayMinutes: 2, NotificationChannelIDs: []int64{8}}}
 	input.Steps = &changed
 	if _, err := input.apply(current, false); !errors.Is(err, ErrEscalationChannelPermission) {

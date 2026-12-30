@@ -45,7 +45,7 @@
     }
 
     function escalationEditor() {
-        const step = () => ({ delay_minutes: 0, notification_channel_ids: [] });
+        const step = () => ({ delay_minutes: 0, min_severity: 'warning', notification_channel_ids: [] });
 
         return {
             ...editor(this.$el, () => ({ name: '', description: '', enabled: true, repeat: false, steps: [step()] })),

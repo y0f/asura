@@ -32,7 +32,7 @@ Under **Notifications**, edit a channel and set **Minimum severity**. The levels
 
 For example, set team chat to `warning` and a pager to `critical`. When anomaly detection or a **Degrade only** condition opens a warning, only chat receives it. If the monitor goes down, both receive the critical alert. Both receive the resolution even if someone lowers the severity first.
 
-Opening alerts and reminders use the current severity. Acknowledgements and resolutions use the highest severity announced. Other events, such as certificate changes, have no severity. [Escalation steps](escalation-policies.html#how-it-works) select their own channels.
+Opening alerts and reminders use the current severity. Acknowledgements and resolutions use the highest severity announced. Other events, such as certificate changes, have no severity. [Escalation steps](escalation-policies.html#minimum-severity) have their own severity thresholds and channels.
 
 To change only the threshold through the API, send `{"min_severity":"critical"}` to `PUT /api/v1/notifications/{id}`.
 

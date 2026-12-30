@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS escalation_policy_steps (
 	step_order               BIGINT NOT NULL,
 	delay_minutes            BIGINT NOT NULL DEFAULT 0,
 	notification_channel_ids TEXT COLLATE "C"    NOT NULL DEFAULT '[]',
+	min_severity             TEXT COLLATE "C"    NOT NULL DEFAULT 'warning',
 	UNIQUE(policy_id, step_order)
 );
 
