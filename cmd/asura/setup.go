@@ -42,6 +42,34 @@ func generateEncryptionKey() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// printCredentials writes what --setup generates. install.sh finds the values by
+// their labels, so no other line may contain one.
+func printCredentials(w io.Writer) error {
+	key, hash, err := generateAPIKey()
+	if err != nil {
+		return err
+	}
+	encryptionKey, err := generateEncryptionKey()
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(w, `
+  API Key        : %s
+  Hash           : %s
+  Encryption Key : %s
+
+  Put the hash in config.yaml under auth.api_keys[].hash
+  Save the API key — it cannot be recovered.
+
+  Put the encryption key in config.yaml under database.encryption_key, but
+  only if Asura has none yet. Never replace one in use: with another key, Asura
+  cannot read its stored credentials and does not start.
+  Back up the encryption key separately from the database.
+
+`, key, hash, encryptionKey)
+	return err
+}
+
 func handleTOTPCommands(configPath, setupName, verifyName, removeName string, args []string) error {
 	cfg, err := config.Load(configPath)
 	if err != nil {

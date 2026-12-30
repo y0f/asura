@@ -70,7 +70,7 @@ For a PostgreSQL server on another machine, verify its certificate with `sslmode
 
 With an `encryption_key`, Asura encrypts monitor settings, channel settings, proxy passwords and two-factor secrets with AES-256-GCM. The rest of the database is not encrypted. Generate a key with `asura --setup`; Asura warns when it is missing or shorter than 32 characters.
 
-Back up the key apart from the database. Without it, the encrypted values are lost.
+Back up the key apart from the database, and never replace one in use. Without it, the encrypted values are lost and Asura does not start.
 {: .warning}
 
 A value saved before you set the key is encrypted the next time it is saved.
@@ -106,6 +106,9 @@ asura --setup
 ```
 
 This prints a new API key, its hash and an encryption key. Put the hash in `config.yaml` and give the API key, which cannot be recovered, to its user.
+
+Use the encryption key only if Asura has none yet. If it has one, keep that and ignore the new one: with another key, Asura cannot read its [stored credentials](#encryption-at-rest) and does not start.
+{: .warning}
 
 In Docker, use `docker compose run --rm --no-deps asura --setup`.
 

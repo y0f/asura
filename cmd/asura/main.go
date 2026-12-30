@@ -43,26 +43,10 @@ func main() {
 	}
 
 	if *setup {
-		key, hash, err := generateAPIKey()
-		if err != nil {
+		if err := printCredentials(os.Stdout); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
-		encryptionKey, err := generateEncryptionKey()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			os.Exit(1)
-		}
-		fmt.Println()
-		fmt.Printf("  API Key        : %s\n", key)
-		fmt.Printf("  Hash           : %s\n", hash)
-		fmt.Printf("  Encryption Key : %s\n", encryptionKey)
-		fmt.Println()
-		fmt.Println("  Put the hash in config.yaml under auth.api_keys[].hash")
-		fmt.Println("  Put the encryption key in config.yaml under database.encryption_key")
-		fmt.Println("  Back up the encryption key separately from the database.")
-		fmt.Println("  Save the API key — it cannot be recovered.")
-		fmt.Println()
 		os.Exit(0)
 	}
 
@@ -133,7 +117,7 @@ func serve(cfg *config.Config, logger *slog.Logger) int {
 	case cfg.Database.EncryptionKey == "":
 		logger.Warn("encryption at rest is disabled: stored credentials and TOTP secrets are kept in plaintext; set database.encryption_key (asura --setup generates one)")
 	case len(cfg.Database.EncryptionKey) < minEncryptionKeyLength:
-		logger.Warn("database.encryption_key is short; use a random key of at least 32 characters (asura --setup generates one)")
+		logger.Warn("database.encryption_key is short; use a random key of at least 32 characters (asura --setup generates one), but only on a new installation: once monitors or other settings are saved with a key, Asura does not start with another")
 	default:
 		logger.Info("encryption at rest enabled")
 	}

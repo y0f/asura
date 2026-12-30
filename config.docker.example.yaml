@@ -2,6 +2,7 @@
 # Generate credentials with: docker compose run --rm --no-deps asura --setup
 # Save the Hash value in .env as ASURA_ADMIN_KEY_HASH=... and the Encryption Key
 # value as ASURA_ENCRYPTION_KEY=... Back up the encryption key separately.
+# When you generate another API key later, keep the encryption key you have.
 server:
   # Listen inside the container; Compose publishes only to the host's loopback.
   listen: "0.0.0.0:8090"

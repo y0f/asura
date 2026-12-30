@@ -30,6 +30,23 @@ func TestServeFailsWhenItCannotListen(t *testing.T) {
 	}
 }
 
+func TestShortEncryptionKeyWarningKeepsAKeyInUse(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cfg := config.Defaults()
+	cfg.Server.Listen = ln.Addr().String() // taken, so serve returns
+	cfg.Database.Path = filepath.Join(t.TempDir(), "asura.db")
+	cfg.Database.EncryptionKey = "short"
+	var log strings.Builder
+	serve(cfg, slog.New(slog.NewTextHandler(&log, nil)))
+	if !strings.Contains(log.String(), "encryption_key is short") || !strings.Contains(log.String(), "only on a new installation") {
+		t.Fatalf("log: %q", log.String())
+	}
+}
+
 func TestChannelTestOutlastsServerTimeouts(t *testing.T) {
 	srv := httptest.NewUnstartedServer(&requestTracker{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
