@@ -574,7 +574,7 @@ func statusPageSubscribers(p StatusPageFormParams) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<input type=\"search\" x-model=\"filter\" placeholder=\"Filter subscribers\" aria-label=\"Filter subscribers\" @keydown.enter.prevent class=\"form-input\"></div></div><template x-for=\"subscriber in matches().slice(0, limit)\" :key=\"subscriber.id\"><div class=\"picker-row\"><span class=\"picker-name\"><span class=\"row-title\" x-text=\"subscriber.name\"></span> <span class=\"text-muted\" x-text=\"`since ${formatTime(new Date(subscriber.since), 'date')}`\"></span></span> <span></span> ")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<input type=\"search\" x-model=\"filter\" placeholder=\"Filter subscribers\" aria-label=\"Filter subscribers\" @keydown.enter.prevent class=\"form-input\"></div></div><template x-for=\"subscriber in matches().slice(0, limit)\" :key=\"subscriber.id\"><div class=\"picker-row\"><span class=\"picker-name\"><span class=\"row-title\" x-text=\"subscriber.name\"></span> <span class=\"text-muted\">since <time :datetime=\"subscriber.since\" data-format=\"date\" x-text=\"formatTime(new Date(subscriber.since), 'date')\"></time></span></span> <span></span> ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
