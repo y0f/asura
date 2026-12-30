@@ -22,13 +22,18 @@ func redactPayload(p *Payload) *Payload {
 	return &safe
 }
 
-// dedupKey groups the alerts of one incident at incident managers.
+// dedupKey groups the alerts of one incident at incident managers. Other alerts
+// about a monitor are grouped by event, so that one does not hide another.
 func (p *Payload) dedupKey() string {
 	if p.Incident != nil {
 		return fmt.Sprintf("asura-monitor-%d-incident-%d", p.Incident.MonitorID, p.Incident.ID)
 	}
 	if p.Monitor != nil {
-		return fmt.Sprintf("asura-monitor-%d", p.Monitor.ID)
+		key := fmt.Sprintf("asura-monitor-%d-%s", p.Monitor.ID, p.EventType)
+		if p.SLABudget != "" {
+			key += "-" + p.SLABudget
+		}
+		return key
 	}
 	if p.MaintenanceID != 0 {
 		return fmt.Sprintf("asura-maintenance-%d", p.MaintenanceID)

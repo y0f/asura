@@ -203,7 +203,7 @@ Only `topic` is required. `priority` goes from 1 to 5, and `click_url` sets the 
 {"routing_key": "your-events-api-v2-key"}
 ```
 
-An incident triggers, acknowledges and resolves one PagerDuty alert. A maintenance window that you switch on and off triggers and resolves one too, with severity `info`.
+An incident triggers, acknowledges and resolves one PagerDuty alert. A maintenance window that you switch on and off triggers and resolves one too, with severity `info`. Other alerts about a monitor open one for each event, and for each level of an error budget. Resolve those yourself.
 
 ### Opsgenie {#opsgenie}
 
@@ -211,7 +211,7 @@ An incident triggers, acknowledges and resolves one PagerDuty alert. A maintenan
 {"api_key": "your-api-key", "region": "eu"}
 ```
 
-Leave out `region` outside the EU. An incident creates, acknowledges and closes one Opsgenie alert. A maintenance window that you switch on and off creates and closes one too, with priority `P5`. The alert's message stops at Opsgenie's limit of 130 characters; its description has the full text.
+Leave out `region` outside the EU. An incident creates, acknowledges and closes one Opsgenie alert. A maintenance window that you switch on and off creates and closes one too, with priority `P5`. Other alerts about a monitor open one for each event, and for each level of an error budget. Close those yourself. The alert's message stops at Opsgenie's limit of 130 characters; its description has the full text.
 
 ## What alerts leave out {#diagnostic-data-in-deliveries}
 

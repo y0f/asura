@@ -80,6 +80,7 @@ type OutboxPayload struct {
 	EscalationMinSeverity string    `json:"escalation_min_severity,omitempty"`
 	Message               string    `json:"message,omitempty"`
 	MaintenanceID         int64     `json:"maintenance_id,omitempty"`
+	SLABudget             string    `json:"sla_budget,omitempty"`
 }
 
 // OutboxDelivery is one claimed delivery. Attempts counts this claim and
@@ -246,6 +247,7 @@ func SLABreachEvent(mon *Monitor, period string, level int) OutboxEvent {
 		Type: EventSLABreach, MonitorID: mon.ID,
 		Payload: OutboxPayload{
 			MonitorName: mon.Name,
+			SLABudget:   fmt.Sprintf("%s-%d", period, level),
 			Message:     fmt.Sprintf("[SLA] Error budget %s for %s (target: %s%%)", state, mon.Name, strconv.FormatFloat(mon.SLATarget, 'f', -1, 64)),
 		},
 	}
