@@ -433,9 +433,9 @@ paths:
       operationId: deleteNotificationChannel
       tags: [notifications]
       summary: Delete a channel
-      description: Removes the channel, also from escalation steps and rotations. Pending deliveries to it are dropped.
+      description: Removes the channel, also from escalation steps, rotations and monitors. Pending deliveries to it are dropped.
       x-permissions: [notifications.delete]
-      x-notes: ["The only channel of an escalation step or rotation cannot be deleted. Give that another channel first."]
+      x-notes: ["The only channel of an escalation step or rotation, or the only one selected on a monitor, cannot be deleted. Give that another channel first."]
       responses: {<<: *conflict, "200": *deleted}
   /api/v1/notifications/{id}/test:
     parameters: [{$ref: "#/components/parameters/ChannelID"}]

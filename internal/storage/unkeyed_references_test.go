@@ -116,6 +116,75 @@ func TestDeletedChannelLeavesNoReference(t *testing.T) {
 	assertExports(t, s)
 }
 
+// Without a selection a monitor alerts every channel.
+func TestDeletingTheOnlySelectedChannelIsRefused(t *testing.T) {
+	s, ctx := testStore(t), t.Context()
+	own, second, other := newTestChannel(t, s, "own"), newTestChannel(t, s, "second"), newTestChannel(t, s, "other")
+	private, shared := newTestMonitor(t, s, "private"), newTestMonitor(t, s, "shared")
+	newTestMonitor(t, s, "without a selection")
+	setMonitorChannels(t, s, private.ID, own.ID)
+	setMonitorChannels(t, s, shared.ID, own.ID, second.ID)
+
+	err := s.DeleteNotificationChannel(ctx, own.ID)
+	if !errors.Is(err, ErrChannelNeeded) || err.Error() != `this channel is the only one in monitor "private": give it another channel first` {
+		t.Fatalf("deleting the only channel of a monitor: %v", err)
+	}
+	for id, want := range map[int64][]int64{private.ID: {own.ID}, shared.ID: {own.ID, second.ID}} {
+		if got, err := s.GetMonitorNotificationChannelIDs(ctx, id); err != nil || !slices.Equal(got, want) {
+			t.Errorf("channels of monitor %d = %v, %v; want %v", id, got, err, want)
+		}
+	}
+	mustFail(t, s, private)
+	if got := claim(t, s, 10); len(got) != 1 || got[0].ChannelID != own.ID {
+		t.Fatalf("deliveries = %+v, want only channel %d", got, own.ID)
+	}
+
+	setMonitorChannels(t, s, private.ID, second.ID)
+	if err := s.DeleteNotificationChannel(ctx, own.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteNotificationChannel(ctx, other.ID); err != nil {
+		t.Fatalf("deleting a channel that no monitor selects: %v", err)
+	}
+	if err := s.DeleteNotificationChannel(ctx, own.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("deleting it again: %v", err)
+	}
+}
+
+func TestNeededChannelNamesOnlyVisibleMonitors(t *testing.T) {
+	s, ctx := testStore(t), t.Context()
+	ch := testChannels(t, s, 1)[0]
+	group := &MonitorGroup{Name: "team"}
+	if err := s.CreateMonitorGroup(ctx, group); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for i := range 7 {
+		m := newTestMonitor(t, s, fmt.Sprintf("m%d", i))
+		setMonitorChannels(t, s, m.ID, ch)
+		ids = append(ids, m.ID)
+	}
+	if _, err := s.BulkSetMonitorGroup(ctx, ids[6:], &group.ID); err != nil {
+		t.Fatal(err)
+	}
+	savePolicy(t, s, "Ops", []int64{ch})
+	for _, tt := range []struct {
+		access []MonitorAccess
+		want   string
+	}{
+		{nil, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", monitor "m4", 2 more monitors`},
+		{[]MonitorAccess{{All: true}}, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", monitor "m4", 2 more monitors`},
+		{[]MonitorAccess{{MonitorIDs: ids[:6]}}, `monitor "m0", monitor "m1", monitor "m2", monitor "m3", monitor "m4", 1 more monitor, a monitor you may not see`},
+		{[]MonitorAccess{{MonitorIDs: ids[1:2], GroupIDs: []int64{group.ID}}}, `monitor "m1", monitor "m6", a monitor you may not see`},
+		{[]MonitorAccess{{}}, `a monitor you may not see`},
+	} {
+		err := s.DeleteNotificationChannel(ctx, ch, tt.access...)
+		if want := `this channel is the only one in escalation policy "Ops", ` + tt.want + ": give it another channel first"; err == nil || err.Error() != want {
+			t.Errorf("access %+v:\n got %v\nwant %s", tt.access, err, want)
+		}
+	}
+}
+
 func TestDeletedMonitorLeavesNoReference(t *testing.T) {
 	for name, remove := range map[string]func(*SQLStore, []int64) error{
 		"single": func(s *SQLStore, ids []int64) error {

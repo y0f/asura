@@ -62,7 +62,7 @@ type Store interface {
 	GetNotificationChannel(ctx context.Context, id int64) (*NotificationChannel, error)
 	ListNotificationChannels(ctx context.Context) ([]*NotificationChannel, error)
 	UpdateNotificationChannelWith(ctx context.Context, id int64, prepare NotificationUpdate) (*NotificationChannel, error)
-	DeleteNotificationChannel(ctx context.Context, id int64) error
+	DeleteNotificationChannel(ctx context.Context, id int64, access ...MonitorAccess) error
 
 	// Notification history
 	InsertNotificationHistory(ctx context.Context, h *NotificationHistory) error

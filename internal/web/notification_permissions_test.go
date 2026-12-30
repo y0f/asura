@@ -62,3 +62,35 @@ func TestNotificationReadAndDeleteFailuresReturnErrors(t *testing.T) {
 		}
 	}
 }
+
+// Browsers drop a cookie of more than 4096 bytes, and the refusal with it.
+func TestRefusedChannelDeleteFitsTheToastCookie(t *testing.T) {
+	h, store := storeHandler(t)
+	ch := &storage.NotificationChannel{Name: "c", Type: "webhook", Settings: json.RawMessage(`{"url":"https://example.test"}`)}
+	if err := store.CreateNotificationChannel(t.Context(), ch); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		m := &storage.Monitor{Name: strings.Repeat("😀", 255), Type: "http", Target: "https://example.test", Interval: 60, Timeout: 10, NotificationChannelIDs: []int64{ch.ID}}
+		if err := store.CreateMonitorWithRelations(t.Context(), m, storage.MonitorCreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := adminRequest("POST", "/notifications/"+strconvI(ch.ID)+"/delete", nil)
+	r.SetPathValue("id", strconvI(ch.ID))
+	w := httptest.NewRecorder()
+	h.NotificationDelete(w, r)
+	cookies := w.Result().Cookies()
+	if w.Code != http.StatusSeeOther || len(cookies) != 1 {
+		t.Fatalf("%d, cookies %v", w.Code, cookies)
+	}
+	if size := len(cookies[0].Name) + len(cookies[0].Value); size > 4096 {
+		t.Errorf("the cookie has %d bytes", size)
+	}
+	r = adminRequest("GET", "/notifications", nil)
+	r.AddCookie(cookies[0])
+	kind, message := h.takeToast(httptest.NewRecorder(), r)
+	if kind != "error" || !strings.HasPrefix(message, `This channel is the only one in monitor "😀`) || !strings.HasSuffix(message, "give it another channel first") {
+		t.Errorf("%s toast: %s", kind, message)
+	}
+}

@@ -10,14 +10,23 @@ import (
 	"time"
 )
 
-// ErrChannelNeeded refuses to delete a channel that an escalation step or
-// rotation cannot do without.
+// ErrChannelNeeded refuses to delete a channel that an escalation step, rotation
+// or monitor cannot do without.
 var ErrChannelNeeded = errors.New("give it another channel first")
 
+// These keep the message short enough for the cookie that carries it to the next
+// page. A character takes up to 12 of the 4096 bytes that a browser accepts.
+const (
+	maxNamedMonitors = 5
+	maxNameShown     = 50
+)
+
 // ChannelNeededError names what needs the channel. The caller may not be allowed
-// to see these names.
+// to see the policies and rotations. Monitors holds only those that the caller
+// may see; HiddenMonitors says that there are others.
 type ChannelNeededError struct {
-	Policies, Rotations []string
+	Policies, Rotations, Monitors []string
+	HiddenMonitors                bool
 }
 
 func (e *ChannelNeededError) Error() string { return e.Message(true, true) }
@@ -32,11 +41,25 @@ func (e *ChannelNeededError) Message(showPolicies, showRotations bool) string {
 			return
 		}
 		for _, name := range names {
+			if runes := []rune(name); len(runes) > maxNameShown {
+				name = string(runes[:maxNameShown-1]) + "…"
+			}
 			users = append(users, fmt.Sprintf("%s %q", kind, name))
 		}
 	}
 	list("escalation policy", "an escalation policy", e.Policies, showPolicies)
 	list("on-call rotation", "an on-call rotation", e.Rotations, showRotations)
+	named := e.Monitors[:min(len(e.Monitors), maxNamedMonitors)]
+	list("monitor", "", named, true)
+	switch more := len(e.Monitors) - len(named); {
+	case more == 1:
+		users = append(users, "1 more monitor")
+	case more > 1:
+		users = append(users, fmt.Sprintf("%d more monitors", more))
+	}
+	if e.HiddenMonitors {
+		users = append(users, "a monitor you may not see")
+	}
 	return fmt.Sprintf("this channel is the only one in %s: %v", strings.Join(users, ", "), ErrChannelNeeded)
 }
 
@@ -72,7 +95,10 @@ func (s *SQLStore) CleanReferences(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := s.forgetChannels(ctx, tx, gone, true); err != nil {
+	if _, err := s.forgetStepChannels(ctx, tx, gone, true); err != nil {
+		return err
+	}
+	if _, err := s.forgetRotationChannels(ctx, tx, gone, true); err != nil {
 		return err
 	}
 	if gone, err = missing("monitors"); err != nil {
@@ -95,24 +121,58 @@ func remainingIDs(ids []int64, gone func(int64) bool) []int64 {
 	return kept
 }
 
-// forgetChannels refuses to leave an escalation step or a rotation without
-// channels. With repair set it deletes them instead: they already reach nobody.
-func (s *SQLStore) forgetChannels(ctx context.Context, tx *sqlTransaction, gone func(int64) bool, repair bool) error {
-	policies, err := s.forgetStepChannels(ctx, tx, gone, repair)
-	if err != nil {
+// forgetChannel refuses to leave an escalation step, a rotation or a monitor's
+// selection without channels. It runs before the channel is deleted, because
+// that also deletes it from the selections.
+func (s *SQLStore) forgetChannel(ctx context.Context, tx *sqlTransaction, id int64, access []MonitorAccess) error {
+	gone := func(channel int64) bool { return channel == id }
+	var needed ChannelNeededError
+	var err error
+	if needed.Policies, err = s.forgetStepChannels(ctx, tx, gone, false); err != nil {
 		return err
 	}
-	rotations, err := s.forgetRotationChannels(ctx, tx, gone, repair)
-	if err != nil {
+	if needed.Rotations, err = s.forgetRotationChannels(ctx, tx, gone, false); err != nil {
 		return err
 	}
-	if len(policies) == 0 && len(rotations) == 0 {
+	if needed.Monitors, needed.HiddenMonitors, err = monitorsNeedingChannel(ctx, tx, id, access); err != nil {
+		return err
+	}
+	if len(needed.Policies) == 0 && len(needed.Rotations) == 0 && len(needed.Monitors) == 0 && !needed.HiddenMonitors {
 		return nil
 	}
-	return &ChannelNeededError{Policies: policies, Rotations: rotations}
+	return &needed
+}
+
+// monitorsNeedingChannel returns the visible monitors that alert only this
+// channel, and whether there are others. An empty selection would alert every
+// channel.
+func monitorsNeedingChannel(ctx context.Context, tx *sqlTransaction, id int64, access []MonitorAccess) (names []string, hidden bool, err error) {
+	clause, args := monitorAccessSQL("m", access)
+	rows, err := tx.QueryContext(ctx, `SELECT m.name, CASE WHEN TRUE`+clause+` THEN 1 ELSE 0 END FROM monitors m
+		WHERE m.id IN (SELECT monitor_id FROM monitor_notifications WHERE channel_id=?)
+		AND NOT EXISTS (SELECT 1 FROM monitor_notifications WHERE monitor_id=m.id AND channel_id<>?)
+		ORDER BY m.id`, append(args, id, id)...)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var visible bool
+		if err := rows.Scan(&name, &visible); err != nil {
+			return nil, false, err
+		}
+		if visible {
+			names = append(names, name)
+		} else {
+			hidden = true
+		}
+	}
+	return names, hidden, rows.Err()
 }
 
 // forgetStepChannels returns the policies with a step that needs a gone channel.
+// With repair set it deletes such a step instead: it already reaches nobody.
 func (s *SQLStore) forgetStepChannels(ctx context.Context, tx *sqlTransaction, gone func(int64) bool, repair bool) (needed []string, err error) {
 	policies, err := escalationPolicyNames(ctx, tx)
 	if err != nil {
@@ -204,7 +264,8 @@ func (s *SQLStore) readableSteps(ctx context.Context, tx *sqlTransaction) ([]*Es
 	return steps, rows.Err()
 }
 
-// forgetRotationChannels returns the rotations that need a gone channel.
+// forgetRotationChannels returns the rotations that need a gone channel, or
+// deletes them with repair set.
 func (s *SQLStore) forgetRotationChannels(ctx context.Context, tx *sqlTransaction, gone func(int64) bool, repair bool) (needed []string, err error) {
 	rotations, err := s.readableRotations(ctx, tx)
 	if err != nil {

@@ -345,7 +345,7 @@ func NotificationListPage(p NotificationListParams) templ.Component {
 						}
 					}
 					if p.Can("notifications.delete") {
-						templ_7745c5c3_Err = DeleteButton(ch.Name, fmt.Sprintf("%s/notifications/%d/delete", p.BasePath, ch.ID), "Alerts are no longer sent to it. The only channel of a rotation or escalation step cannot be deleted.").Render(ctx, templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = DeleteButton(ch.Name, fmt.Sprintf("%s/notifications/%d/delete", p.BasePath, ch.ID), "Alerts are no longer sent to it. The only channel of a rotation, escalation step or monitor cannot be deleted.").Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}

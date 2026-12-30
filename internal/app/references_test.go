@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/y0f/asura/v4/internal/config"
 	"github.com/y0f/asura/v4/internal/storage"
 )
 
@@ -31,6 +32,37 @@ func TestDeletingANeededChannelIsAConflict(t *testing.T) {
 	}
 	if _, err := services.Configuration.Export(t.Context(), admin, false); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeletingTheOnlyChannelOfAMonitorIsAConflict(t *testing.T) {
+	services, store := newTestApp(t)
+	channel := &storage.NotificationChannel{Name: "c", Type: "webhook", Settings: json.RawMessage(`{"url":"https://example.test"}`)}
+	if err := store.CreateNotificationChannel(t.Context(), channel); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for _, name := range []string{"mine", "secret"} {
+		m := &storage.Monitor{Name: name, Type: "http", Target: "https://example.test", Interval: 60, Timeout: 10, NotificationChannelIDs: []int64{channel.ID}}
+		if err := store.CreateMonitorWithRelations(t.Context(), m, storage.MonitorCreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, m.ID)
+	}
+	scoped := relationKey(t, []string{"notifications.delete"}, config.RoleBindingConfig{Role: "viewer", Scope: config.MonitorAccess{MonitorIDs: ids[:1]}})
+	for name, tt := range map[string]struct {
+		actor Actor
+		want  string
+	}{
+		"admin":         {admin, `monitor "mine", monitor "secret"`},
+		"scoped":        {Actor{Key: scoped}, `monitor "mine", a monitor you may not see`},
+		"no monitors":   {Actor{Key: relationKey(t, []string{"notifications.delete"})}, "a monitor you may not see"},
+		"every monitor": {Actor{Key: relationKey(t, []string{"notifications.delete", "monitors.read"})}, `monitor "mine", monitor "secret"`},
+	} {
+		err := services.Notifications.Delete(t.Context(), tt.actor, channel.ID)
+		if got := AsError(err); got.Kind != Conflict || got.Message != "this channel is the only one in "+tt.want+": give it another channel first" {
+			t.Errorf("%s: error = %v (%d)", name, err, got.Kind)
+		}
 	}
 }
 

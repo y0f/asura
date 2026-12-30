@@ -41,7 +41,7 @@ func (s *Notifications) Update(ctx context.Context, actor Actor, id int64, in No
 }
 
 func (s *Notifications) Delete(ctx context.Context, actor Actor, id int64) error {
-	if err := s.Store.DeleteNotificationChannel(ctx, id); err != nil {
+	if err := s.Store.DeleteNotificationChannel(ctx, id, actor.MonitorAccess("monitors.read")...); err != nil {
 		var needed *storage.ChannelNeededError
 		if errors.As(err, &needed) {
 			message := needed.Message(actor.Key.HasPermission("escalation_policies.read"), actor.Key.HasPermission("on_call.read"))
