@@ -1,9 +1,11 @@
 package config
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -198,9 +200,11 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
-	if err := yaml.Unmarshal([]byte(expandEnv(string(data))), cfg); err != nil {
+	data = []byte(expandEnv(string(data)))
+	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	warnUnknownKeys(data)
 
 	cfg.roundDefaultTimeout()
 	if err := cfg.Validate(); err != nil {
@@ -216,6 +220,24 @@ func Load(path string) (*Config, error) {
 	cfg.trustedNets = nets
 
 	return cfg, nil
+}
+
+var unknownKey = regexp.MustCompile(`(?s)^line (\d+): field (.*) not found in type `)
+
+// warnUnknownKeys reads the file again, because the decoder reports unknown keys
+// only as errors. An upgrade that removes a setting must not stop the server.
+func warnUnknownKeys(data []byte) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	var problems *yaml.TypeError
+	if !errors.As(decoder.Decode(new(Config)), &problems) {
+		return
+	}
+	for _, problem := range problems.Errors {
+		if match := unknownKey.FindStringSubmatch(problem); match != nil {
+			slog.Warn("ignoring an unknown key in the configuration file", "key", match[2], "line", match[1])
+		}
+	}
 }
 
 func (c *Config) Validate() error {
