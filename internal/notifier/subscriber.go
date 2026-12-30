@@ -57,7 +57,7 @@ func (n *SubscriberNotifier) worker(queue string, concurrency int, timeout time.
 	return &outboxWorker{
 		store: n.store, queue: queue, concurrency: concurrency, send: n.deliver,
 		maxAge: subscriberMaxAge, timeout: timeout,
-		poll: outboxPoll, grace: outboxGrace, backoff: baseBackoff,
+		poll: outboxPoll, pause: outboxPause, grace: outboxGrace, backoff: baseBackoff,
 		counters: &n.counters, logger: n.logger,
 	}
 }

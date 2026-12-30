@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -351,6 +352,41 @@ func TestHangingChannelDoesNotStarveOthers(t *testing.T) {
 	stop()
 	if inFlight != 1 {
 		t.Fatalf("stuck channel %d held %d sends at once", stuck.ID, inFlight)
+	}
+}
+
+func TestChannelGetsABurstInOrder(t *testing.T) {
+	store := newStore(t)
+	newChannel(t, store, "fixture", `{}`)
+	var want []string
+	for i := range 30 {
+		want = append(want, fmt.Sprint(i))
+		enqueue(t, store, storage.OutboxEvent{Key: want[i], Type: "test", Payload: storage.OutboxPayload{Message: want[i]}})
+	}
+	d := newTestDispatcher(t, store)
+	sent := make(chan string, len(want))
+	d.RegisterSender(senderFunc(func(_ context.Context, _ *storage.NotificationChannel, p *Payload) error {
+		sent <- p.Message
+		return nil
+	}))
+	stop := start(t, d.Run)
+	var got []string
+	deadline := time.After(10 * time.Second)
+	for range want {
+		select {
+		case message := <-sent:
+			got = append(got, message)
+		case <-deadline:
+			t.Fatalf("only %q arrived", got)
+		}
+	}
+	stop()
+	close(sent)
+	for message := range sent {
+		got = append(got, message)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("sent %q", got)
 	}
 }
 

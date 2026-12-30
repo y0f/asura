@@ -97,7 +97,7 @@ func NewDispatcher(store storage.Store, logger *slog.Logger, allowPrivateTargets
 	d.outbox = &outboxWorker{
 		store: store, queue: storage.OutboxChannels, concurrency: maxConcurrentSends, send: d.deliver,
 		maxAge: channelMaxAge, timeout: emailTimeout,
-		poll: outboxPoll, grace: outboxGrace, backoff: baseBackoff,
+		poll: outboxPoll, pause: channelPause, grace: outboxGrace, backoff: baseBackoff,
 		counters: &d.counters, logger: logger,
 	}
 	d.RegisterSender(&WebhookSender{AllowPrivate: allowPrivateTargets})
