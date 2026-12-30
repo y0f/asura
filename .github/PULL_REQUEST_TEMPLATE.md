@@ -1,12 +1,22 @@
-## Change
+## What
 
-What was wrong or missing, and what happens now. Link the issue.
+<!-- The problem and the change, in a paragraph or two. -->
 
-## Validation
+## Why
 
-What you ran and looked at, and the result. Say what failed or was not tested.
+<!-- The issue ("Fixes #123") or the behavior this fixes. Write "None" for a refactor. -->
 
-## Compatibility
+## Reviewability
 
-Changes to configuration, permissions, the API, stored data or agents, and how to
-upgrade and go back. Or "None".
+- [ ] This PR covers one coherent change. If it depends on another PR, I linked it above.
+- [ ] `make check lint test` passes, and generated files are committed.
+- [ ] "Allow edits by maintainers" is enabled (personal forks).
+- [ ] I did not edit `CHANGELOG.md` (updated by maintainers at release time).
+
+## Tests
+
+<!-- What you ran and looked at, and the result. For a bug, name the test that failed before. Say what is not tested, and why. -->
+
+## Behavior change
+
+<!-- What someone who runs Asura will notice: configuration, permissions, the API, stored data, agents, upgrading and going back. Or "None". -->

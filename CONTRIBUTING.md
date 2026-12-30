@@ -1,9 +1,11 @@
 # Contributing
 
-Open an issue before a large feature or a compatibility change. For a bug, give
-the Asura version, your operating system, the steps, what you expected and what
-happened, with secrets removed from any logs. Report vulnerabilities privately,
-as described in [SECURITY.md](SECURITY.md).
+- **Report a bug.** Search the [open issues](https://github.com/y0f/asura/issues)
+  first, then use the bug form. One problem per issue.
+- **Suggest a feature.** Open an issue before you write a large feature or
+  change how something existing behaves.
+- **Report a vulnerability.** Never in public. Follow [SECURITY.md](SECURITY.md).
+- **Send a small fix.** Go ahead, no issue needed.
 
 ## Set up
 
@@ -57,9 +59,32 @@ go test -tags postgres -race ./internal/storage -run '^TestPostgres'
 
 ## Open a pull request
 
-Solve one problem. Fill in the template: what changed, what you ran and what
-happened, and anything that affects an upgrade. Check the licence of any code
-you bring in.
+- **One coherent change.** Split independent parts, and say what depends on what.
+  Keep changes to security, concurrency and the database small.
+- **Name the branch** `type/short-name`, such as `fix/websocket-large-reply`.
+- **Write the title** as `type(scope): what it does`, in the imperative and at
+  most 72 characters. It becomes the commit on `main`, and CI checks it.
+- **Fill in every part of the template:** what, why, tests and what someone who
+  runs Asura will notice.
+- **Leave `CHANGELOG.md` alone.** Maintainers write it at release time.
+- **Keep "Allow edits by maintainers" on**, so that we can fix small things.
+- **Overlapping work:** the earliest pull request goes first. Check the
+  [open ones](https://github.com/y0f/asura/pulls) before you start.
+- **Check the licence** of any code you bring in.
+
+| Type | For |
+| --- | --- |
+| `feat` | Something new for the people who run Asura |
+| `fix` | A bug or a vulnerability |
+| `perf` | The same result, faster or with less |
+| `refactor`, `test`, `docs` | No change in behaviour |
+| `build`, `ci`, `deps`, `chore` | Tooling, dependencies and releases |
+
+The scope is the Go package or part you changed, such as `checker`, `web`,
+`api`, `storage`, `notifier` or `agent`. Leave it out when there is no single one. Add `!` before the colon when an upgrade needs action.
+
+A pull request is merged when every check is green and every review comment is
+fixed or answered.
 
 Your contribution is licensed under the [MIT License](LICENSE).
 
