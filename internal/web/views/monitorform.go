@@ -50,6 +50,8 @@ type MonitorFormParams struct {
 	// the server. Their values are never rendered; see SettingPassword.
 	SecretsStored map[string]bool
 	Rejection     Rejection
+	// Defaults holds the configured schedule, shown where Monitor has none.
+	Defaults storage.Monitor
 	// SettingsAsJSON and ConditionsAsJSON open the JSON editors.
 	SettingsAsJSON   bool
 	ConditionsAsJSON bool

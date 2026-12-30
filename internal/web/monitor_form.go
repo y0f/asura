@@ -91,6 +91,7 @@ func (h *Handler) renderMonitorForm(w http.ResponseWriter, r *http.Request, titl
 		h.failRead(w, r, err, "failed to load monitor form")
 		return
 	}
+	h.app.Monitors.ApplyDefaults(&form.Defaults)
 	form.LayoutParams = h.newLayoutParams(w, r, title, "monitors")
 	h.renderComponent(w, r, views.MonitorFormPage(*form))
 }

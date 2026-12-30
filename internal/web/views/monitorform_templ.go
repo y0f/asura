@@ -319,19 +319,19 @@ func monitorSchedule(p MonitorFormParams) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = InputField("number", Field{ID: "interval", Label: "Check every", Unit: "s", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.Interval, 60), "min": "5", "max": "86400"}}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = InputField("number", Field{ID: "interval", Label: "Check every", Unit: "s", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.Interval, p.Defaults.Interval), "min": "5", "max": "86400"}}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = InputField("number", Field{ID: "timeout", Label: "Timeout", Unit: "s", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.Timeout, 10), "min": "1", "max": "300"}}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = InputField("number", Field{ID: "timeout", Label: "Timeout", Unit: "s", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.Timeout, p.Defaults.Timeout), "min": "1", "max": "300"}}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = InputField("number", Field{ID: "failure_threshold", Label: "Alert after", Unit: "failures", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.FailureThreshold, 3), "min": "1"}}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = InputField("number", Field{ID: "failure_threshold", Label: "Alert after", Unit: "failures", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.FailureThreshold, p.Defaults.FailureThreshold), "min": "1"}}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = InputField("number", Field{ID: "success_threshold", Label: "Recover after", Unit: "successes", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.SuccessThreshold, 1), "min": "1"}}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = InputField("number", Field{ID: "success_threshold", Label: "Recover after", Unit: "successes", Width: "quarter", Attrs: templ.Attributes{"value": intOrDefault(p.Monitor.SuccessThreshold, p.Defaults.SuccessThreshold), "min": "1"}}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
