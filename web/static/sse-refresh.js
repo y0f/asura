@@ -12,15 +12,27 @@
     let source = null;
     let url = '';
     let missedEvents = false;
+    let refreshedAt = -Infinity;
+    let pending = null;
 
     function subscription() {
         return document.querySelector('[data-sse-url][data-sse-target]');
     }
 
     function refreshTarget() {
-        // Refreshes replace the target element, so look it up for every event.
+        // Refreshes replace the target element, so look it up every time.
         const target = document.getElementById(subscription()?.dataset.sseTarget ?? '');
         if (target) htmx.trigger(target, 'sse:refresh');
+    }
+
+    // An outage sends many events a second. Refreshing for each one would use up
+    // the rate limit that everyone behind one address shares.
+    function requestRefresh() {
+        pending ??= setTimeout(() => {
+            pending = null;
+            refreshedAt = performance.now();
+            refreshTarget();
+        }, Math.max(0, refreshedAt + 2000 - performance.now()));
     }
 
     function close() {
@@ -41,7 +53,7 @@
         close();
         url = wanted;
         source = new EventSource(url);
-        for (const event of EVENTS) source.addEventListener(event, refreshTarget);
+        for (const event of EVENTS) source.addEventListener(event, requestRefresh);
     }
 
     function suspend() {
@@ -53,7 +65,7 @@
         sync();
         if (!source || !missedEvents) return;
         missedEvents = false;
-        refreshTarget();
+        requestRefresh();
     }
 
     document.addEventListener('htmx:afterSwap', sync);
