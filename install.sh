@@ -143,9 +143,11 @@ allow_ping() {
     if ! read -r low high 2>/dev/null < "$PING_RANGE"; then
         warn "Could not read ${PING_RANGE}: ping monitors may not work"
     elif (( low > high )); then
-        if echo "$gid $gid" > "$PING_RANGE" && mkdir -p "$(dirname "$PING_CONFIG")" &&
+        # The file comes first: once the range is open, a next run would not write it.
+        if mkdir -p "$(dirname "$PING_CONFIG")" &&
             printf '# Written by install.sh: lets the group %s send pings.\nnet.ipv4.ping_group_range = %s %s\n' \
-                "$SERVICE_USER" "$gid" "$gid" > "$PING_CONFIG"; then
+                "$SERVICE_USER" "$gid" "$gid" > "$PING_CONFIG" &&
+            echo "$gid $gid" > "$PING_RANGE"; then
             info "Group '${SERVICE_USER}' may send pings (${PING_CONFIG})"
         else
             warn "Could not set net.ipv4.ping_group_range: ping monitors may not work"
