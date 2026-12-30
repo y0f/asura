@@ -30,7 +30,7 @@ func (s *DiscordSender) Send(ctx context.Context, channel *storage.NotificationC
 	}
 
 	title, description, color := formatDiscordEmbed(payload)
-	description += payload.noteSuffix()
+	description += payload.noteSuffix() + payload.linkSuffix()
 
 	var fields []map[string]any
 	if payload.Incident != nil {
@@ -82,7 +82,7 @@ func formatDiscordEmbed(p *Payload) (title, description string, color int) {
 		color = 0x2ECC71
 		title = "Incident Resolved"
 		if p.Incident != nil {
-			description = fmt.Sprintf("**%s** is back up", p.Incident.MonitorName)
+			description = fmt.Sprintf("**%s** is back up%s", p.Incident.MonitorName, p.lasted())
 		}
 	case "incident.acknowledged":
 		color = 0xF39C12

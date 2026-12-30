@@ -478,6 +478,35 @@ func TestContentAlertNamesTheMonitor(t *testing.T) {
 	check("deleted monitor")
 }
 
+func TestAlertsLinkToTheirPage(t *testing.T) {
+	store := newStore(t)
+	mon := newMonitor(t, store)
+	inc := openIncident(t, store, mon)
+	d := newTestDispatcher(t, store)
+	check := func(delivery storage.OutboxDelivery, want string) {
+		t.Helper()
+		delivery.OccurredAt = time.Now()
+		p, err := d.payload(t.Context(), &delivery)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.URL != want {
+			t.Errorf("%s links to %q, want %q", delivery.EventType, p.URL, want)
+		}
+	}
+	opened := storage.OutboxDelivery{EventType: storage.EventIncidentCreated, MonitorID: mon.ID, IncidentID: inc.ID,
+		Payload: storage.OutboxPayload{Incident: inc}}
+	check(opened, "")
+	d.ExternalURL = "https://example.com/asura"
+	check(opened, fmt.Sprintf("https://example.com/asura/incidents/%d", inc.ID))
+	check(storage.OutboxDelivery{EventType: storage.EventCertChanged, MonitorID: mon.ID}, fmt.Sprintf("https://example.com/asura/monitors/%d", mon.ID))
+	check(storage.OutboxDelivery{EventType: storage.EventMaintenanceStarted}, "")
+	if err := store.DeleteMonitor(t.Context(), mon.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(opened, "")
+}
+
 func TestRemindersAndEscalationsStopOnceHandled(t *testing.T) {
 	store := newStore(t)
 	mon := newMonitor(t, store)

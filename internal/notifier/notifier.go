@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/y0f/asura/v4/internal/sla"
 	"github.com/y0f/asura/v4/internal/storage"
 )
 
@@ -36,6 +37,8 @@ type Payload struct {
 	SLABudget string `json:"-"`
 	// Note says when an alert is late and may no longer describe the present.
 	Note string `json:"note,omitempty"`
+	// URL is the page of the incident or monitor, if Asura knows its public address.
+	URL string `json:"url,omitempty"`
 }
 
 func (p *Payload) noteSuffix() string {
@@ -60,10 +63,16 @@ const (
 	MaxTestDuration = emailTimeout + historyTimeout
 	// lateAfter is when an alert starts to say that it is delayed.
 	lateAfter = 5 * time.Minute
+	// openLabel names the link to Asura where a service shows a title for it.
+	openLabel = "Open in Asura"
 )
 
 // Dispatcher delivers alerts to notification channels.
 type Dispatcher struct {
+	// ExternalURL is where alerts link to. Set it before deliveries start;
+	// without it, alerts have no link.
+	ExternalURL string
+
 	store    storage.Store
 	senders  map[string]Sender
 	logger   *slog.Logger
@@ -181,6 +190,11 @@ func (d *Dispatcher) payload(ctx context.Context, del *storage.OutboxDelivery) (
 			mon = &storage.Monitor{ID: del.MonitorID, Name: del.Payload.MonitorName}
 		} else if err != nil {
 			return nil, fmt.Errorf("load monitor: %w", err)
+		} else if d.ExternalURL != "" {
+			p.URL = fmt.Sprintf("%s/monitors/%d", d.ExternalURL, mon.ID)
+			if p.Incident != nil {
+				p.URL = fmt.Sprintf("%s/incidents/%d", d.ExternalURL, p.Incident.ID)
+			}
 		}
 		p.Monitor = mon
 	}
@@ -263,6 +277,24 @@ func (d *Dispatcher) recordTest(ctx context.Context, ch *storage.NotificationCha
 // FormatMessage is the one-line text of an alert.
 func FormatMessage(p *Payload) string { return p.summary() + p.noteSuffix() }
 
+// linkedMessage is FormatMessage for services that make a link of a URL in text.
+func linkedMessage(p *Payload) string { return FormatMessage(p) + p.linkSuffix() }
+
+func (p *Payload) linkSuffix() string {
+	if p.URL == "" {
+		return ""
+	}
+	return "\n" + p.URL
+}
+
+// lasted says how long a resolved incident took.
+func (p *Payload) lasted() string {
+	if p.Incident.ResolvedAt == nil {
+		return ""
+	}
+	return " after " + sla.FormatDuration(int64(p.Incident.ResolvedAt.Sub(p.Incident.StartedAt).Seconds()))
+}
+
 func (p *Payload) summary() string {
 	if p.Message != "" {
 		return p.Message
@@ -285,8 +317,8 @@ func (p *Payload) summary() string {
 		}
 	case "incident.resolved":
 		if p.Incident != nil {
-			return fmt.Sprintf("[RESOLVED] Incident #%d for %s resolved by %s",
-				p.Incident.ID, p.Incident.MonitorName, p.Incident.ResolvedBy)
+			return fmt.Sprintf("[RESOLVED] Incident #%d for %s resolved by %s%s",
+				p.Incident.ID, p.Incident.MonitorName, p.Incident.ResolvedBy, p.lasted())
 		}
 	case "incident.escalated":
 		if p.Incident != nil {

@@ -28,12 +28,14 @@ func (s *TelegramSender) Send(ctx context.Context, channel *storage.Notification
 		return permanent(fmt.Errorf("telegram bot_token and chat_id are required"))
 	}
 
-	text := html.EscapeString(FormatMessage(payload))
+	text := html.EscapeString(linkedMessage(payload))
 	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", settings.BotToken)
 
 	return postJSON(ctx, "telegram", url, false, map[string]any{
 		"chat_id":    settings.ChatID,
 		"text":       text,
 		"parse_mode": "HTML",
+		// The preview of a link to Asura would only show its login page.
+		"link_preview_options": map[string]bool{"is_disabled": true},
 	})
 }

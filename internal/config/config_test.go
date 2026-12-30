@@ -388,6 +388,26 @@ func TestIsTrustedProxy(t *testing.T) {
 	})
 }
 
+func TestAlertURL(t *testing.T) {
+	for external, want := range map[string]string{
+		"":                           "",
+		"http://localhost:8090/":     "",
+		"https://example.com/asura/": "https://example.com/asura",
+	} {
+		cfg := Defaults()
+		cfg.Server.Listen, cfg.Server.ExternalURL = "0.0.0.0:8090", external
+		if got := cfg.AlertURL(); got != want {
+			t.Errorf("external_url %q: got %q, want %q", external, got, want)
+		}
+	}
+
+	cfg, webUI := Defaults(), false
+	cfg.Server.ExternalURL, cfg.Server.WebUIEnabled = "https://example.com", &webUI
+	if got := cfg.AlertURL(); got != "" {
+		t.Errorf("without a web interface: %q", got)
+	}
+}
+
 func TestResolvedExternalURL(t *testing.T) {
 	t.Run("with external URL", func(t *testing.T) {
 		cfg := Defaults()

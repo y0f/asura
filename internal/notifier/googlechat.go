@@ -30,7 +30,7 @@ func (s *GoogleChatSender) Send(ctx context.Context, channel *storage.Notificati
 
 	// Google Chat documents no escape for <users/all> and <url|text>, so an
 	// invisible space keeps text from being read as either.
-	text := strings.ReplaceAll(FormatMessage(payload), "<", "<\u200b")
+	text := strings.ReplaceAll(linkedMessage(payload), "<", "<\u200b")
 	msg := map[string]any{
 		"text": text,
 	}

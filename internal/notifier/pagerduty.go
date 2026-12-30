@@ -42,6 +42,9 @@ func (s *PagerDutySender) Send(ctx context.Context, channel *storage.Notificatio
 			"severity":  severity,
 			"timestamp": payload.occurredAt().Format(time.RFC3339),
 		}
+		if payload.URL != "" {
+			event["client"], event["client_url"] = "Asura", payload.URL
+		}
 	}
 
 	return postJSON(ctx, "pagerduty", "https://events.pagerduty.com/v2/enqueue", false, event)

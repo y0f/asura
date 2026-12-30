@@ -115,11 +115,12 @@ Asura posts JSON like this, leaving out what does not apply:
   "incident": {"id": 12, "monitor_id": 3, "status": "open"},
   "monitor": {"id": 3, "name": "Checkout API"},
   "delivery_id": "9f2c...",
-  "occurred_at": "2026-01-15T14:22:00Z"
+  "occurred_at": "2026-01-15T14:22:00Z",
+  "url": "https://monitor.example.com/incidents/12"
 }
 ```
 
-`incident` and `monitor` hold more fields than shown. `note` appears when an alert is [late](#delivery-and-shutdown).
+`incident` and `monitor` hold more fields than shown. `url` needs an [`external_url`](#links). `note` appears when an alert is [late](#delivery-and-shutdown).
 
 The URL must answer with a 2xx status itself: redirects are not followed.
 
@@ -183,7 +184,7 @@ A webhook can arrive twice. Remember the `X-Asura-Delivery` header, which equals
 {"topic": "my-alerts", "server_url": "https://ntfy.sh", "priority": 4, "tags": "warning"}
 ```
 
-Only `topic` is required. `priority` goes from 1 to 5, and `click_url` sets the link to open.
+Only `topic` is required. `priority` goes from 1 to 5, and `click_url` sets the link to open instead of the [one to Asura](#links).
 
 ### Gotify {#gotify}
 
@@ -214,6 +215,12 @@ An incident triggers, acknowledges and resolves one PagerDuty alert. A maintenan
 ```
 
 Leave out `region` outside the EU. An incident creates, acknowledges and closes one Opsgenie alert. A maintenance window that you switch on and off creates and closes one too, with priority `P5`. Other alerts about a monitor open one for each event, and for each level of an error budget. Close those yourself. The alert's message stops at Opsgenie's limit of 130 characters; its description has the full text.
+
+## Links to Asura {#links}
+
+Once you set [`external_url`](configuration.html#server-settings) to the public address of Asura, alerts link to their incident, or to the monitor if there is no incident. Alerts about maintenance and test messages have no link. With the default address there are no links, because it often works only on the server itself. Without the [web interface](deployment.html#api-only) there are none either, because it has the pages.
+
+Whoever opens a link signs in first, with a key that may read the incident or monitor. The service that delivers the alert sees the address of your server.
 
 ## What alerts leave out {#diagnostic-data-in-deliveries}
 

@@ -463,6 +463,20 @@ func (c *Config) ResolvedExternalURL() string {
 	if c.Server.ExternalURL != "" {
 		return strings.TrimRight(c.Server.ExternalURL, "/")
 	}
+	return c.defaultExternalURL()
+}
+
+// AlertURL is the address that alerts link to. It is empty while external_url
+// is unset or the default, which often works only on the server itself, and
+// without the web interface, which has the pages.
+func (c *Config) AlertURL() string {
+	if external := c.ResolvedExternalURL(); c.IsWebUIEnabled() && external != c.defaultExternalURL() {
+		return external
+	}
+	return ""
+}
+
+func (c *Config) defaultExternalURL() string {
 	listen := c.Server.Listen
 	if host, port, err := net.SplitHostPort(listen); err == nil && (host == "" || net.ParseIP(host).IsUnspecified()) {
 		listen = net.JoinHostPort("localhost", port)

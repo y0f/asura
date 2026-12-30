@@ -30,7 +30,7 @@ func (s *SlackSender) Send(ctx context.Context, channel *storage.NotificationCha
 		return permanent(fmt.Errorf("slack webhook_url is required"))
 	}
 
-	text := escapeSlackMrkdwn(FormatMessage(payload))
+	text := escapeSlackMrkdwn(linkedMessage(payload))
 
 	msg := map[string]any{
 		"text": text,

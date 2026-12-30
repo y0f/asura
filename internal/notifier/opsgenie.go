@@ -66,6 +66,9 @@ func opsgenieCreate(ctx context.Context, baseURL, apiKey, alias string, payload 
 		"priority":    priority,
 		"source":      "asura",
 	}
+	if payload.URL != "" {
+		alert["details"] = map[string]string{"url": payload.URL}
+	}
 
 	return opsgeniePost(ctx, baseURL+"/v2/alerts", apiKey, alert)
 }

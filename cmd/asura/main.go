@@ -129,6 +129,7 @@ func serve(cfg *config.Config, logger *slog.Logger) int {
 	incMgr := incident.NewManager(store, logger)
 	pipeline := monitor.NewPipeline(store, registry, incMgr, cfg.Monitor.Workers, cfg.Monitor.AdaptiveIntervals, logger)
 	dispatcher := notifier.NewDispatcher(store, logger, cfg.Monitor.AllowPrivateTargets, cfg.Monitor.PrivateSMTPHosts...)
+	dispatcher.ExternalURL = cfg.AlertURL()
 
 	var subNotifier *notifier.SubscriberNotifier
 	if cfg.Subscriptions.Enabled {

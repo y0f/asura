@@ -34,3 +34,7 @@ func (p emailPage) html() string {
 func emailText(text string) string {
 	return `<p style="margin:0;font-size:14px;color:#dedede;line-height:1.6;overflow-wrap:anywhere">` + html.EscapeString(text) + `</p>`
 }
+
+func emailButton(url, label string) string {
+	return `<a href="` + html.EscapeString(url) + `" style="display:inline-block;margin-top:16px;max-width:100%;box-sizing:border-box;padding:12px 16px;line-height:1.5;background:#005bbf;color:#fff;font-size:14px;font-weight:600;text-decoration:none;border-radius:6px">` + html.EscapeString(label) + `</a>`
+}

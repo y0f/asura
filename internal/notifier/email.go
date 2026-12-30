@@ -89,7 +89,7 @@ func buildHTMLBody(subject string, payload *Payload) string {
 			statusColor = "#f87171"
 			eventLabel = fmt.Sprintf("Escalation step %d/%d", payload.EscalationStep, payload.EscalationTotal)
 		}
-		if payload.Message == "" {
+		if payload.Message == "" && payload.EventType != storage.EventIncidentResolved {
 			detail = payload.Incident.MonitorName + ": " + payload.Incident.Cause + payload.noteSuffix()
 		}
 	} else if payload.EventType == "cert.changed" && payload.Monitor != nil {
@@ -108,6 +108,10 @@ func buildHTMLBody(subject string, payload *Payload) string {
 		detail = "This is a test notification from Asura"
 	}
 
+	body := emailText(detail)
+	if payload.URL != "" {
+		body += emailButton(payload.URL, openLabel)
+	}
 	return emailPage{Accent: statusColor, Label: eventLabel, Title: "Asura Alert",
-		Body: emailText(detail), Footer: "Sent by Asura"}.html()
+		Body: body, Footer: "Sent by Asura"}.html()
 }
