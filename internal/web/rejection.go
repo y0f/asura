@@ -71,7 +71,7 @@ var messageFields = []struct{ prefix, field string }{
 	{"invalid HTTP status", "settings_expected_status"},
 	{"multi-step HTTP", "settings_json"},
 	{"invalid step", "settings_json"},
-	{"settings JSON", "settings_json"},
+	{"settings ", "settings_json"},
 	{"Settings JSON", "settings_json"},
 	{"Conditions JSON", "assertions_json"},
 	{"oauth2 token URL", "settings_oauth2_token_url"},

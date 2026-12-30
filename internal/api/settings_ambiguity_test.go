@@ -22,14 +22,18 @@ func TestSettingsAmbiguityCannotDisappearDuringAPISecretMerge(t *testing.T) {
 	if err := env.store.CreateNotificationChannel(ctx, channel); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ path, body string }{
-		{fmt.Sprintf("/api/v1/monitors/%d", monitor.ID), `{"name":"changed","type":"http","target":"https://example.test","interval":60,"timeout":10,"failure_threshold":1,"success_threshold":1,"settings":{"bearer_token":"","bearer_token":null}}`},
-		{fmt.Sprintf("/api/v1/notifications/%d", channel.ID), `{"name":"changed","type":"telegram","settings":{"bot_token":"","bot_token":null,"chat_id":"123"}}`},
-		{fmt.Sprintf("/api/v1/notifications/%d", channel.ID), `{"name":"changed","type":"telegram","settings":{"bot_token":42,"chat_id":"123"}}`},
+	for _, tc := range []struct{ path, body, field string }{
+		{fmt.Sprintf("/api/v1/monitors/%d", monitor.ID), `{"name":"changed","type":"http","target":"https://example.test","interval":60,"timeout":10,"failure_threshold":1,"success_threshold":1,"settings":{"bearer_token":"","bearer_token":null}}`, "bearer_token"},
+		{fmt.Sprintf("/api/v1/monitors/%d", monitor.ID), `{"name":"changed","type":"http","target":"https://example.test","interval":60,"timeout":10,"failure_threshold":1,"success_threshold":1,"settings":{"bearer_token":42}}`, "bearer_token"},
+		{fmt.Sprintf("/api/v1/notifications/%d", channel.ID), `{"name":"changed","type":"telegram","settings":{"bot_token":"","bot_token":null,"chat_id":"123"}}`, "bot_token"},
+		{fmt.Sprintf("/api/v1/notifications/%d", channel.ID), `{"name":"changed","type":"telegram","settings":{"bot_token":42,"chat_id":"123"}}`, "bot_token"},
 	} {
 		w := env.do("PUT", tc.path, tc.body, admin)
 		if w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "private-original") {
 			t.Fatalf("ambiguous edit accepted or disclosed stored data: %d %s", w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), tc.field) || strings.Contains(w.Body.String(), "42") {
+			t.Errorf("the error does not name %s, or shows its value: %s", tc.field, w.Body.String())
 		}
 	}
 	gotMonitor, err := env.store.GetMonitor(ctx, monitor.ID)

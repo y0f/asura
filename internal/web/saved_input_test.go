@@ -244,9 +244,11 @@ func TestOverrideDialogHoldsTheCurrentOverride(t *testing.T) {
 func TestRejectedJSONSettingsNameTheJSONField(t *testing.T) {
 	h, store := storeHandler(t)
 	saved := savedMonitor(t, store, nil)
-	body := submitMonitor(h, saved.ID, httpMonitorForm("", url.Values{"settings_mode": {"json"}, "settings_json": {`{"expected_status":999}`}})).Body.String()
-	if !strings.Contains(body, `data-field="settings_json"`) {
-		t.Error("the reason is not shown at the JSON editor")
+	for _, settings := range []string{`{"expected_status":999}`, `{"expected_status":"200"}`, `{"expected_statuss":200}`} {
+		body := submitMonitor(h, saved.ID, httpMonitorForm("", url.Values{"settings_mode": {"json"}, "settings_json": {settings}})).Body.String()
+		if !strings.Contains(body, `data-field="settings_json"`) {
+			t.Errorf("%s: the reason is not shown at the JSON editor", settings)
+		}
 	}
 }
 

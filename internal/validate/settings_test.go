@@ -38,6 +38,38 @@ func TestMonitorSettingsRejectAmbiguousKeysAndTypes(t *testing.T) {
 	}
 }
 
+func TestSettingsErrorsNameTheFieldButNoValue(t *testing.T) {
+	long := strings.Repeat("private", 20)
+	for _, tc := range []struct{ kind, settings, want string }{
+		{"http", `{"expected_statuss":200}`, `unknown or incorrectly capitalized field: "expected_statuss"`},
+		{"http", `{"` + long + `":1}`, "unknown or incorrectly capitalized field"},
+		{"http", `{"expected_status":"private"}`, `wrong type: "expected_status"`},
+		{"http", `{"expected_status":731.5}`, `wrong type: "expected_status"`},
+		{"http", `{"headers":{"X-Token":731}}`, `wrong type: "headers`},
+		{"http", `{"bearer_token":"private","bearer_token":""}`, `duplicate JSON members: "bearer_token"`},
+		{"http", `{"bearer_token":{"private":1,"private":2}}`, "duplicate JSON members"},
+		{"http", `{"headers":{"X-Token":"private","X-Token":""}}`, `duplicate JSON members: "X-Token"`},
+		{"docker", `{"container_name":731}`, `wrong type: "container_name"`},
+		{"http_multi", `{"steps":[{"Method":"private"}]}`, `unknown or incorrectly capitalized field: "Method"`},
+		{"telegram", `{"bot_token":731}`, `wrong type: "bot_token"`},
+		{"slack", `{"webhook":"private"}`, `unknown or incorrectly capitalized field: "webhook"`},
+	} {
+		var err error
+		if _validNotificationTypes[tc.kind] {
+			err = ValidateNotificationChannel(&storage.NotificationChannel{Name: "alerts", Type: tc.kind, Settings: []byte(tc.settings)})
+		} else {
+			m := validMonitor()
+			m.Type, m.Settings = tc.kind, []byte(tc.settings)
+			err = ValidateMonitor(m)
+		}
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s %s: error %v, want %q", tc.kind, tc.settings, err, tc.want)
+		} else if strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "731") {
+			t.Errorf("%s %s: the error shows the value: %v", tc.kind, tc.settings, err)
+		}
+	}
+}
+
 func TestPassiveMonitorLimitsAndAssertionsAreValidated(t *testing.T) {
 	for _, kind := range []string{"manual", "heartbeat"} {
 		for _, field := range []string{"interval", "timeout", "threshold", "settings", "assertions"} {

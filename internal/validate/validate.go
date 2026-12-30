@@ -3,7 +3,6 @@ package validate
 import (
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net"
@@ -156,38 +155,10 @@ func validateMonitorLimits(m *storage.Monitor) error {
 	if m.ResendInterval > 86400 {
 		return fmt.Errorf("resend_interval must be at most 86400 seconds")
 	}
-	return validateMonitorJSON(m)
-}
-
-func validateMonitorJSON(m *storage.Monitor) error {
-	if len(m.Settings) > 0 && string(m.Settings) != "{}" {
-		var s map[string]any
-		if err := json.Unmarshal(m.Settings, &s); err != nil {
-			return fmt.Errorf("settings must be a valid JSON object")
-		}
-	}
-	if m.Type == "docker" {
-		if err := validateDockerSettings(m); err != nil {
-			return err
-		}
-	}
-	if m.Type == "http" {
-		if err := validateHTTPSettings(m); err != nil {
-			return err
-		}
-	}
 	return validateMonitorConfiguration(m)
 }
 
-func validateHTTPSettings(m *storage.Monitor) error {
-	if len(m.Settings) == 0 {
-		return nil
-	}
-	var s storage.HTTPSettings
-	if err := json.Unmarshal(m.Settings, &s); err != nil {
-		return fmt.Errorf("invalid http settings: %w", err)
-	}
-
+func validateHTTPSettings(s *storage.HTTPSettings) error {
 	if s.AuthMethod == "oauth2" {
 		if s.OAuth2TokenURL == "" {
 			return fmt.Errorf("oauth2 token URL is required")
@@ -236,16 +207,10 @@ func validateHTTPSettings(m *storage.Monitor) error {
 	return nil
 }
 
-func validateDockerSettings(m *storage.Monitor) error {
-	var ds storage.DockerSettings
-	if len(m.Settings) > 0 {
-		if err := json.Unmarshal(m.Settings, &ds); err != nil {
-			return fmt.Errorf("invalid docker settings: %w", err)
-		}
-	}
+func validateDockerSettings(target string, ds *storage.DockerSettings) error {
 	name := ds.ContainerName
 	if name == "" {
-		name = m.Target
+		name = target
 	}
 	if strings.ContainsAny(name, "/\\") || strings.Contains(name, "..") {
 		return fmt.Errorf("container name contains invalid characters")
