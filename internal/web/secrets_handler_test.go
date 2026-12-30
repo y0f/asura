@@ -309,8 +309,8 @@ func TestReplacedAgentTokenIsRevealedOnce(t *testing.T) {
 	h.store = failingCollectionStore{Store: store, fail: "agents"}
 	w = httptest.NewRecorder()
 	h.Agents(w, adminRequest("GET", page, nil))
-	if strings.Contains(w.Body.String(), "ASURA_AGENT_TOKEN=") {
-		t.Fatal("the list did not fail")
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("a list that fails to load: %d", w.Code)
 	}
 	h.store = store
 	w = httptest.NewRecorder()
