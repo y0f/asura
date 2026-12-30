@@ -236,7 +236,7 @@ Alerts are saved before they are sent, so a restart or a long outage does not lo
 
 - **Failures are retried** with growing pauses of up to 5 minutes, or as long as the receiver asks, up to an hour. Asura gives up after 24 hours, or 6 for status page subscribers.
 - **Rejections are final.** Asura does not retry a redirect, a permanent mail error, or an HTTP error below 500 other than 408, 425 and 429.
-- **Order is kept.** A recipient gets one alert at a time, so a failing one waits for its own retries but holds up nobody else.
+- **Order is kept for each incident and maintenance window.** A recipient gets one alert at a time. Of the alerts that wait, the one with the fewest attempts goes first, but never before an earlier one about the same incident or window. A failing recipient holds up nobody else.
 - **Late alerts say so.** After 5 minutes they carry a note such as "delayed 2h0m, since resolved". Reminders and escalations of an acknowledged or resolved incident are dropped.
 - **An alert can arrive twice**, when Asura is interrupted while sending it.
 

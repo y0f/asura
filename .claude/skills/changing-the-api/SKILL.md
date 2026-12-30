@@ -18,6 +18,7 @@ If a page offers the same action, call the same service from `internal/web`.
 ## Rules
 
 - v1 is stable: add fields, but never rename, remove or retype one.
+- Existing clients do not send a new field. Where an update replaces the whole object, say in the contract what leaving the field out does.
 - A list is `[]`, never `null`. Use `listing` or `pageListing`.
 - Limit a read to what the key may see by passing `actor(r).MonitorAccess("monitors.read")` to the query. Filtering afterwards leaks counts and pages.
 - An object the key may not see is a 404, not a 403.
