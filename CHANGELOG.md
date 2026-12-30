@@ -10,7 +10,6 @@
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
-- Daily, weekly and monthly maintenance no longer applies before its first window, and is listed as scheduled until then
 
 ### Security
 
