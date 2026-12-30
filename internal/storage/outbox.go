@@ -292,7 +292,7 @@ func (event OutboxEvent) meetsMinimum(minimum string) bool {
 	if event.Type == EventIncidentResolved || event.Type == EventIncidentAcknowledged {
 		severity = inc.AlertedSeverity
 	}
-	return incidentSeverityRank(severity) >= incidentSeverityRank(minimum)
+	return SeverityAtLeast(severity, minimum)
 }
 
 // channelAccepts treats an unreadable filter as a match: the delivery then

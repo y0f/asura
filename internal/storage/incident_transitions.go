@@ -24,6 +24,11 @@ func SeverityForStatus(status string) string {
 	return "critical"
 }
 
+// SeverityAtLeast reports whether an incident meets a notification threshold.
+func SeverityAtLeast(severity, minimum string) bool {
+	return incidentSeverityRank(severity) >= incidentSeverityRank(minimum)
+}
+
 func incidentSeverityRank(severity string) int {
 	switch severity {
 	case "warning":
