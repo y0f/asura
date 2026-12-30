@@ -31,6 +31,8 @@ type SQLStore struct {
 
 	notifySubscribers bool
 
+	publicPageReads chan struct{}
+
 	rollupMu    sync.Mutex
 	beforeClose func() error
 	closeOnce   sync.Once
@@ -96,7 +98,8 @@ func NewSQLiteStore(path string, maxReadConns int) (*SQLStore, error) {
 		return nil, fmt.Errorf("hash legacy tokens: %w", err)
 	}
 
-	return &SQLStore{readDB: &sqlPool{DB: readDB}, writeDB: &sqlPool{DB: writeDB, writer: true}, dbPath: path}, nil
+	return &SQLStore{readDB: &sqlPool{DB: readDB}, writeDB: &sqlPool{DB: writeDB, writer: true}, dbPath: path,
+		publicPageReads: newPublicPageReads(maxReadConns)}, nil
 }
 
 // hashLegacyTokens is a one-time data migration that rewrites any agent or

@@ -54,9 +54,21 @@ func publicStatusPageQuery(ctx context.Context, reader monitorReadQuery, id int6
 	return &page, nil
 }
 
+// newPublicPageReads limits public pages to half of the read connections, so
+// that a crowd of visitors cannot hold up the recording of checks.
+func newPublicPageReads(maxReadConns int) chan struct{} {
+	return make(chan struct{}, max(1, maxReadConns/2))
+}
+
 // GetPublicStatusPageSnapshot binds publication, branding, members and their
 // metrics/incidents to one snapshot. RSS skips the unused uptime queries.
 func (s *SQLStore) GetPublicStatusPageSnapshot(ctx context.Context, id int64, access PublicStatusPageAccess, now time.Time, includeUptime bool) (*PublicStatusPageSnapshot, error) {
+	select {
+	case s.publicPageReads <- struct{}{}:
+		defer func() { <-s.publicPageReads }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -128,6 +130,72 @@ func TestPublicStatusPageSnapshotRequiresCurrentHashAndVisibility(t *testing.T) 
 				}
 			}
 		}
+	}
+}
+
+func TestPublicStatusPageSnapshotsLeaveConnectionsForOtherReads(t *testing.T) {
+	s := testStore(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	monitor := newTestMonitor(t, s, "published")
+	page := &StatusPage{Slug: "busy", Enabled: true}
+	if err := s.CreateStatusPage(ctx, page); err != nil {
+		t.Fatal(err)
+	}
+	view := func(ctx context.Context) error {
+		_, err := s.GetPublicStatusPageSnapshot(ctx, page.ID, PublicStatusPageAccess{Audience: PublicStatusPageWeb}, time.Now(), true)
+		return err
+	}
+
+	// The first view stops as soon as it has one of the two connections.
+	held, release := make(chan struct{}), make(chan struct{})
+	var once atomic.Bool
+	s.readDB.guard = func() error {
+		if s.readDB.Stats().InUse > 0 && once.CompareAndSwap(false, true) {
+			close(held)
+			<-release
+		}
+		return nil
+	}
+	first := make(chan error, 1)
+	go func() { first <- view(ctx) }()
+	select {
+	case <-held:
+	case err := <-first:
+		t.Fatalf("first view did not hold a connection: %v", err)
+	}
+
+	impatient, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stop()
+	if err := view(impatient); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("second view took the last connection: %v", err)
+	}
+	if _, err := s.GetMonitorStatus(ctx, monitor.ID); err != nil {
+		t.Errorf("other read during a view: %v", err)
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if err := view(ctx); err != nil {
+		t.Fatalf("view after the others ended: %v", err)
+	}
+}
+
+func TestPublicStatusPageSnapshotWithOneReadConnection(t *testing.T) {
+	s, err := NewSQLiteStore(filepath.Join(t.TempDir(), "asura.db"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	page := &StatusPage{Slug: "single", Enabled: true}
+	if err := s.CreateStatusPage(ctx, page); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetPublicStatusPageSnapshot(ctx, page.ID, PublicStatusPageAccess{Audience: PublicStatusPageWeb}, time.Now(), true); err != nil {
+		t.Fatal(err)
 	}
 }
 

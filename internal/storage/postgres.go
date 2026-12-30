@@ -96,6 +96,8 @@ func openPostgres(ctx context.Context, options Options) (_ *SQLStore, err error)
 	store := &SQLStore{
 		readDB:  &sqlPool{DB: reader, dialect: postgresDialect},
 		writeDB: &sqlPool{DB: writer, dialect: postgresDialect, writer: true},
+
+		publicPageReads: newPublicPageReads(options.MaxReadConns),
 	}
 	defer func() {
 		if err != nil {

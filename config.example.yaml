@@ -63,7 +63,8 @@ database:
   # SQLite database file path
   path: "asura.db"
 
-  # Number of read-only connections (default: 4)
+  # Number of read-only connections (default: 4). Public status pages use at
+  # most half of them, and always at least one.
   max_read_conns: 4
 
   # How many days to keep check results, incidents, etc.
