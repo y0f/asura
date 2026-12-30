@@ -11,6 +11,10 @@
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
 
+### Security
+
+- Changing the server or topic of an ntfy channel needs the passwords in its addresses again, except for super admins. Before, someone who may edit the channel could have a hidden password sent to a server of their own
+
 ## v4.1.2
 
 Security fixes for monitors, notifications and status pages, and more reliable conditions and maintenance.

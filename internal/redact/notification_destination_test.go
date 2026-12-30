@@ -35,6 +35,14 @@ func TestNotificationCredentialDestinationAndCosmeticChanges(t *testing.T) {
 		{"gotify", `{"server_url":"https://gotify.test/","app_token":"saved-secret"}`, `{"server_url":"https://gotify.test"}`, false},
 		{"email", `{"HOST":"smtp.test","PASSWORD":"saved-secret"}`, `{"host":"other.test"}`, true},
 		{"email", `{"host":"smtp.test","password":"saved-secret"}`, `{"host":"other.test","password":"new-secret"}`, false},
+		{"ntfy", `{"topic":"ops","click_url":"https://admin:saved-secret@dash.test"}`, `{"server_url":"https://other.test","topic":"ops","click_url":"https://dash.test"}`, true},
+		{"ntfy", `{"topic":"ops","click_url":"https://admin:saved-secret@dash.test"}`, `{"topic":"other","click_url":"https://dash.test"}`, true},
+		{"ntfy", `{"server_url":"https://user:saved-secret@ntfy.test","topic":"ops"}`, `{"server_url":"https://ntfy.test","topic":"other"}`, true},
+		{"ntfy", `{"server_url":"https://user:saved-secret@ntfy.test","topic":"ops"}`, `{"server_url":"https://ntfy.test/","topic":"ops","priority":5}`, false},
+		{"ntfy", `{"server_url":"https://user:saved-secret@ntfy.test","topic":"ops"}`, `{"server_url":"https://user:new@ntfy.test","topic":"other"}`, false},
+		{"ntfy", `{"topic":"ops","click_url":"https://admin:saved-secret@dash.test"}`, `{"server_url":"https://ntfy.sh","topic":"ops","click_url":"https://dash.test"}`, false},
+		{"ntfy", `{"topic":"ops","click_url":"https://admin:saved-secret@dash.test"}`, `{"topic":"other","click_url":"https://status.test"}`, false},
+		{"ntfy", `{"topic":"ops"}`, `{"server_url":"https://other.test","topic":"other"}`, false},
 	} {
 		t.Run(tc.kind+tc.edit, func(t *testing.T) {
 			merged, err := MergeNotificationSecrets(tc.kind, json.RawMessage(tc.edit), json.RawMessage(tc.old), nil, false)
@@ -52,5 +60,10 @@ func TestNotificationCredentialDestinationAndCosmeticChanges(t *testing.T) {
 	got, err := MergeNotificationSecrets("email", json.RawMessage(`{"host":"other.test"}`), json.RawMessage(`{"host":"smtp.test","password":"saved-secret"}`), map[string]bool{"password": true}, false)
 	if err != nil || strings.Contains(string(got), "saved-secret") {
 		t.Fatal("explicit clearing did not allow a new destination")
+	}
+	got, err = MergeNotificationSecrets("ntfy", json.RawMessage(`{"topic":"other","click_url":"https://dash.test"}`),
+		json.RawMessage(`{"topic":"ops","click_url":"https://admin:saved-secret@dash.test"}`), map[string]bool{"click_url": true}, false)
+	if err != nil || strings.Contains(string(got), "saved-secret") {
+		t.Fatal("clearing the password of an address did not allow a new destination")
 	}
 }
