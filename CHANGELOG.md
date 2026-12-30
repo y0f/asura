@@ -10,7 +10,6 @@
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
-- Email with many recipients, or a long subject or name in a script such as Chinese, no longer has lines that mail servers refuse
 
 ### Security
 
