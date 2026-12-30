@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -130,7 +131,7 @@ func (s *SQLStore) DeleteEscalationPolicy(ctx context.Context, id int64) error {
 }
 
 func getEscalationPolicySteps(ctx context.Context, db escalationDB, policyID *int64) ([]*EscalationPolicyStep, error) {
-	query := `SELECT id,policy_id,step_order,delay_minutes,notification_channel_ids FROM escalation_policy_steps`
+	query := `SELECT id,policy_id,step_order,delay_minutes,min_severity,notification_channel_ids FROM escalation_policy_steps`
 	var args []any
 	if policyID != nil {
 		query += " WHERE policy_id=?"
@@ -145,7 +146,7 @@ func getEscalationPolicySteps(ctx context.Context, db escalationDB, policyID *in
 	for rows.Next() {
 		var st EscalationPolicyStep
 		var channelIDs string
-		if err := rows.Scan(&st.ID, &st.PolicyID, &st.StepOrder, &st.DelayMinutes, &channelIDs); err != nil {
+		if err := rows.Scan(&st.ID, &st.PolicyID, &st.StepOrder, &st.DelayMinutes, &st.MinSeverity, &channelIDs); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(channelIDs), &st.NotificationChannelIDs); err != nil {
@@ -172,7 +173,10 @@ func replaceEscalationPolicySteps(ctx context.Context, tx *sqlTransaction, id in
 			return nil, err
 		}
 		copy := *step
-		err = tx.QueryRowContext(ctx, `INSERT INTO escalation_policy_steps (policy_id,step_order,delay_minutes,notification_channel_ids) VALUES (?,?,?,?) RETURNING id`, id, i, step.DelayMinutes, string(channels)).Scan(&copy.ID)
+		copy.MinSeverity = cmp.Or(step.MinSeverity, defaultMinSeverity)
+		err = tx.QueryRowContext(ctx, `INSERT INTO escalation_policy_steps
+			(policy_id,step_order,delay_minutes,min_severity,notification_channel_ids)
+			VALUES (?,?,?,?,?) RETURNING id`, id, i, step.DelayMinutes, copy.MinSeverity, string(channels)).Scan(&copy.ID)
 		if err != nil {
 			return nil, err
 		}

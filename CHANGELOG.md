@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Set a minimum severity for each escalation step. Steps below the threshold skip the alert and keep the policy on schedule.
+- Choose a minimum severity for each notification channel to keep warnings in incident history without paging the on-call team.
+
+### Fixed
+
+- A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
+
+### Security
+
+- Changing the server or topic of an ntfy channel, or the room of a Matrix channel, needs the passwords in its addresses again, except for super admins. Before, someone who may edit the channel could have a hidden password sent to a server of their own
+
 ## v4.1.2
 
 Security fixes for monitors, notifications and status pages, and more reliable conditions and maintenance.

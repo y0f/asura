@@ -238,6 +238,54 @@ func TestDispatcherFailsRatherThanRetryPastExpiry(t *testing.T) {
 	}
 }
 
+func TestReminderRechecksSeverityBeforeSending(t *testing.T) {
+	store := newStore(t)
+	ctx := t.Context()
+	inc := openIncident(t, store, newMonitor(t, store))
+	receiver := newRecorder(t, 200)
+	ch := webhookChannel(t, store, receiver.URL)
+	if _, err := store.UpdateNotificationChannelWith(ctx, ch.ID, func(ch *storage.NotificationChannel) (*storage.NotificationChannel, error) {
+		ch.MinSeverity = "critical"
+		return ch, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	enqueue(t, store, storage.ReminderEvent(inc, time.Minute, time.Now()))
+	if _, err := store.TransitionIncident(ctx, inc.ID, storage.IncidentTransition{Action: "severity", Severity: "warning"}); err != nil {
+		t.Fatal(err)
+	}
+	d := newTestDispatcher(t, store)
+	d.outbox.process(ctx, claimOne(t, store, storage.OutboxChannels))
+	if ids, _ := receiver.requests(); len(ids) != 0 {
+		t.Fatal("sent a warning reminder to a critical channel")
+	}
+}
+
+func TestDelayedEscalationUsesTheStepThreshold(t *testing.T) {
+	store := newStore(t)
+	ctx := t.Context()
+	inc := openIncident(t, store, newMonitor(t, store))
+	receiver := newRecorder(t, 200)
+	ch := webhookChannel(t, store, receiver.URL)
+	if _, err := store.TransitionIncident(ctx, inc.ID, storage.IncidentTransition{Action: "severity", Severity: "minor"}); err != nil {
+		t.Fatal(err)
+	}
+	d := newTestDispatcher(t, store)
+	delivery := &storage.OutboxDelivery{EventType: storage.EventIncidentEscalated, ChannelID: ch.ID,
+		IncidentID: inc.ID, MonitorID: inc.MonitorID, OccurredAt: time.Now()}
+	delivery.Payload.EscalationMinSeverity = "critical"
+	if err := d.deliver(ctx, delivery); !errors.Is(err, errSkip) {
+		t.Fatalf("downgraded escalation: %v", err)
+	}
+	delivery.Payload.EscalationMinSeverity = "minor"
+	if err := d.deliver(ctx, delivery); err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := receiver.requests(); len(ids) != 1 {
+		t.Fatalf("sent %d alerts, want 1", len(ids))
+	}
+}
+
 func TestDispatcherSkipsDisabledChannel(t *testing.T) {
 	store := newStore(t)
 	receiver := newRecorder(t, 200)

@@ -19,7 +19,7 @@ type NotificationListParams struct {
 func eventLabel(ev string) string {
 	switch ev {
 	case "incident.created":
-		return "Incident opened"
+		return "Incident opened or severity increased"
 	case "incident.resolved":
 		return "Incident resolved"
 	case "incident.acknowledged":
@@ -55,6 +55,20 @@ func eventSummary(events []string) string {
 		labels[i] = eventLabel(event)
 	}
 	return strings.Join(labels, ", ")
+}
+
+// severitySummary is empty when every severity qualifies.
+func severitySummary(minimum string) string {
+	switch minimum {
+	case "critical":
+		return " · Critical incidents only"
+	case "major":
+		return " · Major or critical incidents"
+	case "minor":
+		return " · Minor incidents and above"
+	default:
+		return ""
+	}
 }
 
 func channelTypeLabel(t string) string {
@@ -125,7 +139,7 @@ templ NotificationListPage(p NotificationListParams) {
 								<tr>
 									<td>
 										<div class="row-title">{ ch.Name }</div>
-										<div class="row-detail">{ channelTypeLabel(ch.Type) }</div>
+										<div class="row-detail">{ channelTypeLabel(ch.Type) + severitySummary(ch.MinSeverity) }</div>
 									</td>
 									<td class="hidden lg:table-cell">{ eventSummary(ch.Events) }</td>
 									<td>
@@ -177,6 +191,9 @@ templ NotificationListPage(p NotificationListParams) {
 						}
 						@editorToggle("advancedSettings", "true")
 						@notificationEvents()
+						@SelectField(Field{ID: "notif-min-severity", Name: "min_severity", Label: "Minimum severity", Width: "half", Hint: "Applies to incidents. Escalation steps use their own routing.", Attrs: templ.Attributes{"x-model": "form.min_severity"}}) {
+							@minimumSeverityOptions()
+						}
 						<div class="switch-list">
 							@SwitchField(Field{ID: "notif-enabled", Name: "enabled", Label: "Enabled", Attrs: templ.Attributes{"x-model": "form.enabled"}})
 						</div>
@@ -188,4 +205,11 @@ templ NotificationListPage(p NotificationListParams) {
 			}
 		</div>
 	}
+}
+
+templ minimumSeverityOptions() {
+	<option value="warning">Warning (all incidents)</option>
+	<option value="minor">Minor</option>
+	<option value="major">Major</option>
+	<option value="critical">Critical</option>
 }

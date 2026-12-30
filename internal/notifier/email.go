@@ -89,7 +89,9 @@ func buildHTMLBody(subject string, payload *Payload) string {
 			statusColor = "#f87171"
 			eventLabel = fmt.Sprintf("Escalation step %d/%d", payload.EscalationStep, payload.EscalationTotal)
 		}
-		detail = payload.Incident.MonitorName + ": " + payload.Incident.Cause + payload.noteSuffix()
+		if payload.Message == "" {
+			detail = payload.Incident.MonitorName + ": " + payload.Incident.Cause + payload.noteSuffix()
+		}
 	} else if payload.EventType == "cert.changed" && payload.Monitor != nil {
 		statusColor = "#fbbf24"
 		eventLabel = "Certificate Changed"

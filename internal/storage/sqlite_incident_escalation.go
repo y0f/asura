@@ -12,13 +12,15 @@ import (
 type EscalationStepAlert struct {
 	Number, Total int
 	ChannelIDs    []int64
+	MinSeverity   string
 }
 
 func (s *SQLStore) ListPendingIncidentIDs(ctx context.Context, afterID int64, limit int) ([]int64, error) {
-	// The second condition makes the partial index usable.
+	// Match the partial index, then exclude acknowledged incidents unless they got worse.
 	rows, err := s.readDB.QueryContext(ctx, `SELECT id FROM incidents
-		WHERE status='open' AND status IN ('open','acknowledged')
-		AND (announcement_pending=1 OR escalation_pending=1)
+		WHERE status IN ('open','acknowledged')
+		AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1)
+		AND (status='open' OR severity_pending=1)
 		AND id>? ORDER BY id LIMIT ?`, afterID, limit)
 	if err != nil {
 		return nil, err
@@ -35,10 +37,9 @@ func (s *SQLStore) ListPendingIncidentIDs(ctx context.Context, afterID int64, li
 	return ids, rows.Err()
 }
 
-// AdvanceEscalation queues the alerts of the step state is on and moves the
-// chain to next, or ends it when next is nil. It reports false, changing
-// nothing, when the incident or the chain moved on since state was read, or
-// while the monitor is paused.
+// AdvanceEscalation advances or ends the chain and reports whether the step
+// fired. A step below its minimum severity advances silently. A paused monitor
+// or stale state leaves the chain unchanged.
 func (s *SQLStore) AdvanceEscalation(ctx context.Context, state, next *EscalationState, step EscalationStepAlert) (bool, error) {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -74,9 +75,15 @@ func (s *SQLStore) AdvanceEscalation(ctx context.Context, state, next *Escalatio
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
+	// Use the severity read under the writer lock. It may have changed since
+	// the runner looked up the incident.
+	if !SeverityAtLeast(inc.Severity, step.MinSeverity) {
+		return false, tx.Commit()
+	}
 	event := incidentEvent(EventIncidentEscalated, fmt.Sprintf("escalated:%d:%s", step.Number, formatTime(state.NextFireAt)), inc)
 	event.supersedes = fmt.Sprintf("incident:%d:escalated:%d:", inc.ID, step.Number)
 	event.Payload.EscalationStep, event.Payload.EscalationTotal = step.Number, step.Total
+	event.Payload.EscalationMinSeverity = step.MinSeverity
 	event.ChannelIDs = append([]int64{}, step.ChannelIDs...)
 	if err := s.enqueueEvent(ctx, tx, event); err != nil {
 		return false, err

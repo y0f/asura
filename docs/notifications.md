@@ -14,7 +14,7 @@ A channel receives every event unless you select some:
 
 | Event | When |
 | --- | --- |
-| `incident.created` | A monitor is down or degraded |
+| `incident.created` | A monitor is down or degraded, or an incident [gets worse](#severity) |
 | `incident.acknowledged` | Someone acknowledged the incident |
 | `incident.resolved` | The incident is over |
 | `incident.reminder` | Nobody has acknowledged the incident yet. Needs the monitor's `resend_interval` |
@@ -26,9 +26,31 @@ A channel receives every event unless you select some:
 
 During [maintenance](monitors.html#maintenance), nothing is sent about incidents, except that one announced earlier is resolved.
 
+## Minimum severity {#minimum-severity}
+
+Under **Notifications**, edit a channel and set **Minimum severity**. The levels from lowest to highest are `warning` (the default), `minor`, `major` and `critical`. The setting only changes delivery. All incidents stay in [history](monitors.html#incident-severity).
+
+For example, set team chat to `warning` and a pager to `critical`. When anomaly detection or a **Degrade only** condition opens a warning, only chat receives it. If the monitor goes down, both receive the critical alert. Both receive the resolution even if someone lowers the severity first.
+
+Opening alerts and reminders use the current severity. Acknowledgements and resolutions use the highest severity announced. Other events, such as certificate changes, have no severity. [Escalation steps](escalation-policies.html#minimum-severity) have their own severity thresholds and channels.
+
+To change only the threshold through the API, send `{"min_severity":"critical"}` to `PUT /api/v1/notifications/{id}`.
+
+## When an incident gets worse {#severity}
+
+If a degraded monitor goes down, Asura sends another `incident.created` alert with the same incident ID and the new severity. The same rule applies when you raise the severity by hand. Only a severity above the highest one already announced triggers another alert.
+
+Acknowledging a warning stops reminders and escalation. If the incident gets worse, Asura still sends the alert to eligible channels. Status page subscribers receive only one opening alert.
+
+Asura uses the same [PagerDuty](#pagerduty) deduplication key throughout an incident. If PagerDuty received the warning and the incident is acknowledged, [PagerDuty may not page you again](https://docs.pagerduty.com/incident-management/notifications/notification-troubleshooting/expected-notification-behavior) when it becomes critical. For a `critical`-only PagerDuty channel that skipped the warning, the upgrade is the first trigger.
+
+During maintenance, Asura holds the alert until the window ends. If the incident resolves or returns to a severity already announced, it drops the pending alert.
+
 ## Choose channels for a monitor {#per-monitor-routing}
 
-A monitor alerts every enabled channel, or only the ones you select on it (`notification_channel_ids` in the API). A channel's choice of events still applies. Escalation policies ignore both.
+A monitor alerts every enabled channel, or only the ones you select on it (`notification_channel_ids` in the API). Escalation steps use their own routing.
+
+If a channel received an alert for an incident, including an escalation, its minimum severity no longer blocks acknowledgements or the resolution for that incident. The monitor's channel selection and the channel's event filter still apply.
 
 ## Channel settings {#channels}
 

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,7 +20,9 @@ func SameEscalationSteps(a, b []*EscalationPolicyStep) bool {
 		return false
 	}
 	for i := range a {
-		if a[i] == nil || b[i] == nil || a[i].DelayMinutes != b[i].DelayMinutes || !slices.Equal(a[i].NotificationChannelIDs, b[i].NotificationChannelIDs) {
+		if a[i] == nil || b[i] == nil || a[i].DelayMinutes != b[i].DelayMinutes ||
+			cmp.Or(a[i].MinSeverity, defaultMinSeverity) != cmp.Or(b[i].MinSeverity, defaultMinSeverity) ||
+			!slices.Equal(a[i].NotificationChannelIDs, b[i].NotificationChannelIDs) {
 			return false
 		}
 	}

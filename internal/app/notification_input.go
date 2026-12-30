@@ -23,6 +23,7 @@ type NotificationInput struct {
 	Enabled      *bool           `json:"enabled"`
 	Settings     json.RawMessage `json:"settings"`
 	Events       json.RawMessage `json:"events"`
+	MinSeverity  *string         `json:"min_severity"`
 	ClearSecrets []string        `json:"clear_secrets"`
 	// Check, when set, adds a caller's own rule to the shared validation.
 	Check func(*storage.NotificationChannel) error `json:"-"`
@@ -45,6 +46,12 @@ func (in NotificationInput) apply(current *storage.NotificationChannel, canRetar
 	}
 	if in.Enabled != nil {
 		next.Enabled = *in.Enabled
+	}
+	if in.MinSeverity != nil {
+		if *in.MinSeverity == "" {
+			return nil, fmt.Errorf("%w: min_severity cannot be empty", ErrInvalidNotification)
+		}
+		next.MinSeverity = *in.MinSeverity
 	}
 	if len(in.Events) != 0 {
 		if err := json.Unmarshal(in.Events, &next.Events); err != nil {

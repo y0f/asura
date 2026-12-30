@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,12 +12,15 @@ import (
 
 type NotificationUpdate func(current *NotificationChannel) (*NotificationChannel, error)
 
-const notificationColumns = "id, name, type, enabled, settings, events, created_at, updated_at"
+const notificationColumns = "id, name, type, enabled, settings, events, min_severity, created_at, updated_at"
+
+// defaultMinSeverity is the lowest one, so a channel hears about every incident.
+const defaultMinSeverity = "warning"
 
 func (s *SQLStore) scanNotificationChannel(scan func(...any) error) (*NotificationChannel, error) {
 	var ch NotificationChannel
 	var settings, events, createdAt, updatedAt string
-	if err := scan(&ch.ID, &ch.Name, &ch.Type, &ch.Enabled, &settings, &events, &createdAt, &updatedAt); err != nil {
+	if err := scan(&ch.ID, &ch.Name, &ch.Type, &ch.Enabled, &settings, &events, &ch.MinSeverity, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
 	decrypted, err := s.decryptRequiredSecret(settings)
@@ -58,6 +62,7 @@ func (s *SQLStore) UpdateNotificationChannelWith(ctx context.Context, id int64, 
 	}
 	next := *candidate
 	next.Settings, next.Events = slices.Clone(candidate.Settings), slices.Clone(candidate.Events)
+	next.MinSeverity = cmp.Or(next.MinSeverity, defaultMinSeverity)
 	next.ID, next.CreatedAt = id, current.CreatedAt
 	next.UpdatedAt = parseTime(formatTime(time.Now()))
 	settings, err := s.encryptSettings(string(next.Settings))
@@ -68,7 +73,7 @@ func (s *SQLStore) UpdateNotificationChannelWith(ctx context.Context, id int64, 
 	if err != nil {
 		return nil, err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE notification_channels SET name=?,type=?,enabled=?,settings=?,events=?,updated_at=? WHERE id=?`, next.Name, next.Type, boolToInt(next.Enabled), settings, string(events), formatTime(next.UpdatedAt), id)
+	result, err := tx.ExecContext(ctx, `UPDATE notification_channels SET name=?,type=?,enabled=?,settings=?,events=?,min_severity=?,updated_at=? WHERE id=?`, next.Name, next.Type, boolToInt(next.Enabled), settings, string(events), next.MinSeverity, formatTime(next.UpdatedAt), id)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -134,7 +135,7 @@ func (ic *configurationImport) write(s *SQLStore) error {
 		if ic.catalogs["notification_channels"].ids[ch.ID] != 0 {
 			continue
 		}
-		if err := ic.insert("notification_channels", ch.ID, "INSERT INTO notification_channels (name,type,enabled,settings,events,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", ch.Name, ch.Type, boolToInt(ch.Enabled), ic.channelSettings[ch.ID], configurationJSON(ch.Events), now, now); err != nil {
+		if err := ic.insert("notification_channels", ch.ID, "INSERT INTO notification_channels (name,type,enabled,settings,events,min_severity,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)", ch.Name, ch.Type, boolToInt(ch.Enabled), ic.channelSettings[ch.ID], configurationJSON(ch.Events), cmp.Or(ch.MinSeverity, defaultMinSeverity), now, now); err != nil {
 			return err
 		}
 	}
@@ -146,7 +147,7 @@ func (ic *configurationImport) write(s *SQLStore) error {
 			return err
 		}
 		for _, step := range p.Steps {
-			if _, err := ic.tx.ExecContext(ic.ctx, "INSERT INTO escalation_policy_steps (policy_id,step_order,delay_minutes,notification_channel_ids) VALUES (?,?,?,?)", ic.catalogs["escalation_policies"].ids[p.ID], step.StepOrder, step.DelayMinutes, configurationJSON(ic.mapIDs("notification_channels", step.NotificationChannelIDs))); err != nil {
+			if _, err := ic.tx.ExecContext(ic.ctx, "INSERT INTO escalation_policy_steps (policy_id,step_order,delay_minutes,min_severity,notification_channel_ids) VALUES (?,?,?,?,?)", ic.catalogs["escalation_policies"].ids[p.ID], step.StepOrder, step.DelayMinutes, cmp.Or(step.MinSeverity, defaultMinSeverity), configurationJSON(ic.mapIDs("notification_channels", step.NotificationChannelIDs))); err != nil {
 				return fmt.Errorf("import escalation step: %w", err)
 			}
 		}

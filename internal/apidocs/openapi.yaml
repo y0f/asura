@@ -384,7 +384,7 @@ paths:
       operationId: setIncidentSeverity
       tags: [incidents]
       summary: Change an incident's severity
-      description: Overrides the severity Asura assigned.
+      description: Overrides the severity Asura assigned. Raising an unresolved incident above its highest announced severity sends another `incident.created` alert with the same incident ID.
       x-permissions: [incidents.severity]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SeverityChange"}}}}
       responses:
@@ -482,7 +482,7 @@ paths:
       summary: Create a policy
       x-permissions: [escalation_policies.create, notifications.read]
       x-notes: ["A new policy is off unless you send `enabled: true`."]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyInput"}, example: {name: Production, enabled: true, repeat: false, steps: [{delay_minutes: 0, notification_channel_ids: [1]}, {delay_minutes: 15, notification_channel_ids: [2, 3]}]}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/EscalationPolicyInput"}, example: {name: Production, enabled: true, repeat: false, steps: [{delay_minutes: 0, notification_channel_ids: [1]}, {delay_minutes: 15, min_severity: critical, notification_channel_ids: [2, 3]}]}}}}
       responses:
         <<: *query
         "413": {$ref: "#/components/responses/TooLarge"}
@@ -1501,11 +1501,12 @@ components:
         enabled: {type: boolean, description: Whether it receives alerts. Defaults to `true`., examples: [true]}
         settings: {type: object, description: "Options of the service. See [Notifications](notifications.html).", examples: [{webhook_url: "https://hooks.slack.com/services/T000/B000/XXXX"}]}
         events: {type: array, items: {$ref: "#/components/schemas/EventType"}, description: Events to send. Empty sends all.}
+        min_severity: {$ref: "#/components/schemas/Severity", description: Minimum severity for incident alerts. Defaults to `warning` on create. Omit to keep the current value on update., examples: [critical]}
         clear_secrets: {type: array, items: {type: string}, description: Saved credentials to remove., examples: [[]]}
     Channel:
       type: object
       description: A notification channel.
-      required: [id, name, type, enabled, settings, events, created_at, updated_at]
+      required: [id, name, type, enabled, settings, events, min_severity, created_at, updated_at]
       properties:
         id: {$ref: "#/components/schemas/ID", description: Channel id.}
         name: {type: string, description: Display name., examples: [Ops]}
@@ -1513,6 +1514,7 @@ components:
         enabled: {type: boolean, description: Whether it receives alerts., examples: [true]}
         settings: {type: object, description: Options without credentials., examples: [{channel: "#alerts"}]}
         events: {type: [array, "null"], items: {$ref: "#/components/schemas/EventType"}, description: Events it receives. Empty means all.}
+        min_severity: {$ref: "#/components/schemas/Severity", description: Minimum severity for incident alerts., examples: [major]}
         created_at: {$ref: "#/components/schemas/Timestamp", description: When it was created.}
         updated_at: {$ref: "#/components/schemas/Timestamp", description: When it last changed.}
     Delivery:
@@ -1539,11 +1541,12 @@ components:
       properties: &stepFields
         step_order: {type: integer, description: Position. Assigned from the list order., examples: [0]}
         delay_minutes: {type: integer, minimum: 0, description: Minutes to wait after the previous step., examples: [15]}
+        min_severity: {$ref: "#/components/schemas/Severity", description: Minimum severity when this step is due. Defaults to `warning`. Below it the policy advances without sending an alert., examples: [critical]}
         notification_channel_ids: {type: array, minItems: 1, items: {type: integer, format: int64}, description: Channels to alert., examples: [[2, 3]]}
     EscalationStep:
       type: object
       description: A step of a policy.
-      required: [step_order, delay_minutes, notification_channel_ids]
+      required: [step_order, delay_minutes, min_severity, notification_channel_ids]
       properties:
         id: {$ref: "#/components/schemas/ID", description: Step id.}
         policy_id: {$ref: "#/components/schemas/ID", description: Its policy.}

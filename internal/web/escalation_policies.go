@@ -102,12 +102,16 @@ func parseEscalationPolicyForm(r *http.Request) (app.EscalationPolicyInput, erro
 // escalationStepsForm returns nil when the form has no step editor. It also
 // returns the steps it rejects.
 func escalationStepsForm(r *http.Request) (*[]*storage.EscalationPolicyStep, error) {
-	if !r.Form.Has("steps_present") && !r.Form.Has("step_delay_minutes[]") && !r.Form.Has("step_channels[]") {
+	minimums := r.Form["step_min_severity[]"]
+	if len(minimums) == 0 && !r.Form.Has("steps_present") && !r.Form.Has("step_delay_minutes[]") && !r.Form.Has("step_channels[]") {
 		return nil, nil
 	}
 	delays, channels := r.Form["step_delay_minutes[]"], r.Form["step_channels[]"]
 	if len(delays) != len(channels) {
 		return nil, app.InvalidInput("each escalation step must include a delay and channel selection")
+	}
+	if len(minimums) != 0 && len(minimums) != len(delays) {
+		return nil, app.InvalidInput("each escalation step must include a minimum severity")
 	}
 	steps := make([]*storage.EscalationPolicyStep, len(delays))
 	var rejected error
@@ -120,7 +124,11 @@ func escalationStepsForm(r *http.Request) (*[]*storage.EscalationPolicyStep, err
 		if err := json.Unmarshal([]byte(channels[i]), &ids); err != nil {
 			rejected = cmp.Or(rejected, app.InvalidInput(fmt.Sprintf("step %d has invalid channel IDs", i+1)))
 		}
-		steps[i] = &storage.EscalationPolicyStep{DelayMinutes: delay, NotificationChannelIDs: ids}
+		minimum := "warning"
+		if len(minimums) != 0 {
+			minimum = minimums[i]
+		}
+		steps[i] = &storage.EscalationPolicyStep{DelayMinutes: delay, MinSeverity: minimum, NotificationChannelIDs: ids}
 	}
 	return &steps, rejected
 }

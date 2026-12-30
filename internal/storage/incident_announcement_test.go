@@ -44,7 +44,8 @@ func TestIncidentAnnouncementStateIsInternalAndPreservedByEdits(t *testing.T) {
 		t.Fatalf("edit erased pending announcement: %+v %v", stored, err)
 	}
 	b, err := json.Marshal(stored)
-	if err != nil || strings.Contains(string(b), `"announcement_pending"`) || strings.Contains(string(b), `"AnnouncementPending"`) || strings.Contains(string(b), `"EscalationPending"`) {
+	if err != nil || strings.Contains(string(b), `"announcement_pending"`) || strings.Contains(string(b), `"AnnouncementPending"`) || strings.Contains(string(b), `"EscalationPending"`) ||
+		strings.Contains(string(b), `"AlertedSeverity"`) || strings.Contains(string(b), `"SeverityPending"`) || strings.Contains(string(b), `"SeverityRaised"`) {
 		t.Fatalf("public JSON exposed internal delivery state: %s %v", b, err)
 	}
 	if announced, err := s.AnnounceIncident(ctx, inc.ID); err != nil || !announced {

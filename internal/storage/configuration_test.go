@@ -47,6 +47,8 @@ func TestConfigurationRoundTripRemapsEveryRelationship(t *testing.T) {
 	ctx := context.Background()
 	s := testStore(t)
 	data := configurationFixture()
+	data.Channels[0].MinSeverity = "major"
+	data.EscalationPolicies[0].Steps[0].MinSeverity = "critical"
 	original := cloneConfiguration(data)
 	result, err := s.ApplyConfiguration(ctx, data, configurationOptions("replace"))
 	if err != nil {
@@ -64,6 +66,12 @@ func TestConfigurationRoundTripRemapsEveryRelationship(t *testing.T) {
 	}
 	if len(got.Monitors) != 2 || got.Monitors[0].ID == data.Monitors[0].ID || got.Monitors[0].Name != got.Monitors[1].Name {
 		t.Fatal("file-local IDs or duplicate display names not preserved correctly")
+	}
+	if got.EscalationPolicies[0].Steps[0].MinSeverity != "critical" {
+		t.Fatal("step threshold lost during import or export")
+	}
+	if got.Channels[0].MinSeverity != "major" || got.Channels[1].MinSeverity != "warning" {
+		t.Fatal("channel thresholds lost during import or export")
 	}
 	m := got.Monitors[0]
 	if *m.GroupID != got.Groups[0].ID || *m.ProxyID != got.Proxies[0].ID || *m.EscalationPolicyID != got.EscalationPolicies[0].ID || m.MonitorTags[0].TagID != got.Tags[0].ID || m.MonitorTags[0].Value != "platform" || len(got.Tags) != 2 || !reflect.DeepEqual(m.NotificationChannelIDs, []int64{got.Channels[0].ID, got.Channels[1].ID}) {

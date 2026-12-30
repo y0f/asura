@@ -82,6 +82,31 @@ func reopenAtVersion(t *testing.T, v int, downgrade func(s *SQLStore)) *SQLStore
 			}
 		}
 	}
+	if v < 44 {
+		if _, err := s.writeDB.Exec("ALTER TABLE escalation_policy_steps DROP COLUMN min_severity"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v < 43 {
+		if _, err := s.writeDB.Exec("DROP TABLE incident_recipients"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.writeDB.Exec("ALTER TABLE notification_channels DROP COLUMN min_severity"); err != nil {
+			t.Fatal(err)
+		}
+		if v >= 37 {
+			if _, err := s.writeDB.Exec(`DROP INDEX idx_incidents_pending;
+CREATE INDEX idx_incidents_pending ON incidents(id)
+WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1);`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, column := range []string{"alerted_severity", "severity_pending"} {
+			if _, err := s.writeDB.Exec("ALTER TABLE incidents DROP COLUMN " + column); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if _, err := s.writeDB.Exec("UPDATE schema_version SET version = ?", v); err != nil {
 		t.Fatal(err)
 	}
@@ -317,5 +342,21 @@ func TestUpgradeFromV130KeepsStatusPageSettings(t *testing.T) {
 			t.Errorf("page %q after upgrade: enabled=%v api_enabled=%v, want enabled=%v api_enabled=%v",
 				got.Slug, got.Enabled, got.APIEnabled, want.Enabled, want.APIEnabled)
 		}
+	}
+}
+
+func TestUpgradeFromV43PreservesEscalationSteps(t *testing.T) {
+	var policyID, channelID int64
+	s := reopenAtVersion(t, 43, func(s *SQLStore) {
+		channelID = newTestChannel(t, s, "pager").ID
+		policyID = saveEscalationPolicy(t, s, escalationCandidate(channelID)).ID
+	})
+	policy, err := s.GetEscalationPolicy(t.Context(), policyID)
+	if err != nil || len(policy.Steps) != 1 {
+		t.Fatalf("upgraded policy: %+v %v", policy, err)
+	}
+	step := policy.Steps[0]
+	if step.MinSeverity != "warning" || step.DelayMinutes != 2 || len(step.NotificationChannelIDs) != 1 || step.NotificationChannelIDs[0] != channelID {
+		t.Fatalf("upgraded step: %+v", step)
 	}
 }

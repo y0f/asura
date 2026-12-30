@@ -287,3 +287,40 @@ func TestFullLiveUpdateChannelDoesNotBlockAlerts(t *testing.T) {
 		t.Fatalf("queued alerts: %+v %v", queued, err)
 	}
 }
+
+func TestSeverityIncreaseReplacesDueReminder(t *testing.T) {
+	s, p := newCountingPipeline(t)
+	mon := createTestMonitor(t, s, &storage.Monitor{ResendInterval: 60})
+	p.processFailure(t.Context(), mon, "degraded", "slow")
+	drainEvents(p)
+	p.lastNotified.Store(mon.ID, time.Now().Add(-time.Hour))
+	p.processFailure(t.Context(), mon, "down", "offline")
+	p.processFailure(t.Context(), mon, "down", "still offline")
+	if events := drainEvents(p); len(events) != 1 || events[0] != storage.EventIncidentCreated {
+		t.Fatalf("severity increase and another failure: %v", events)
+	}
+}
+
+func TestManualSeverityIncreaseSurvivesMaintenance(t *testing.T) {
+	s, p := newCountingPipeline(t)
+	mon := createTestMonitor(t, s, &storage.Monitor{Type: "manual"})
+	ctx := t.Context()
+	if err := p.ProcessManualStatus(ctx, mon, "degraded", "slow"); err != nil {
+		t.Fatal(err)
+	}
+	drainEvents(p)
+	setMaintenance(t, s, true)
+	if err := p.ProcessManualStatus(ctx, mon, "down", "offline"); err != nil {
+		t.Fatal(err)
+	}
+	p.reconcilePendingBatch(ctx, 0)
+	if events := drainEvents(p); len(events) != 0 {
+		t.Fatalf("during maintenance: %v", events)
+	}
+	setMaintenance(t, s, false)
+	p.reconcilePendingBatch(ctx, 0)
+	p.reconcilePendingBatch(ctx, 0)
+	if events := drainEvents(p); len(events) != 1 || events[0] != storage.EventIncidentCreated {
+		t.Fatalf("after maintenance without another check: %v", events)
+	}
+}
