@@ -148,7 +148,7 @@ func AgentListPage(p AgentListParams) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</h2><p class=\"card-intro\">Copy the command for your machine now: the token is not shown again. Run it where you put the agent from the <a href=\"https://y0f.github.io/asura/api-guide.html#running-an-agent\" class=\"text-link\">release</a>, or use the token to install a <a href=\"https://y0f.github.io/asura/api-guide.html#agent-service\" class=\"text-link\">service</a>. Then select the agent on the monitors that it should check.</p>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</h2><p class=\"card-intro\">Copy the command for your machine now: the token is not shown again. Run it where you put the agent from the <a href=\"https://y0f.github.io/asura/api-guide.html#running-an-agent\" class=\"text-link underline\">release</a>, or use the token to install a <a href=\"https://y0f.github.io/asura/api-guide.html#agent-service\" class=\"text-link underline\">service</a>. Then select the agent on the monitors that it should check.</p>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
