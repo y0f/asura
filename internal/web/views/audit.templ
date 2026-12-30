@@ -124,7 +124,9 @@ templ AuditLogPage(p AuditLogParams) {
 								</td>
 								<td class="text-muted">
 									if e.Detail != "" {
-										<span class="block truncate max-w-80" title={ e.Detail }>{ e.Detail }</span>
+										<div class="max-w-80">
+											@LongText(fmt.Sprintf("audit-%d", e.ID), e.Detail, e.Detail)
+										</div>
 									}
 								</td>
 							</tr>

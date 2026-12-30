@@ -171,6 +171,10 @@ html[data-width="full"] .page { max-width: none; }
   .table-stacked > tbody > tr > td:empty { display: none; }
   .table-stacked td[data-label]::before { content: attr(data-label) " "; color: var(--color-muted); font-size: var(--text-xs); font-weight: 400; }
 }
+.data-table tr:has(.long-text[open]) > * { vertical-align: baseline; }
+.long-text summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.long-text summary:hover { color: var(--color-white); }
+.long-text pre { padding-block: var(--space-2); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .row-title { color: var(--color-white); font-weight: 500; overflow-wrap: anywhere; }
 a.row-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .row-detail { overflow: hidden; color: var(--color-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
@@ -464,6 +468,7 @@ textarea.form-input { padding-block: var(--space-2); }
   .btn-primary, .btn-secondary, .btn-danger, .icon-btn, .row-action, .segmented > *, .nav-link, .chip, .sidebar-search-btn { min-width: 2.75rem; min-height: 2.75rem; }
   .form-input, .form-select { min-height: 2.75rem; }
   .status-footer a, .daily-uptime summary { min-height: 2.75rem; }
+  .long-text summary { padding-block: 0.75rem; }
 }
 
 @media print {

@@ -2,7 +2,9 @@ package views
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/y0f/asura/v4/internal/storage"
 )
@@ -274,4 +276,17 @@ templ StepLink(href, label, icon string) {
 // LiveUpdates subscribes the page to server events that refresh targetID.
 templ LiveUpdates(basePath, targetID string) {
 	<div hidden data-sse-url={ basePath + "/events" } data-sse-target={ targetID }></div>
+}
+
+// LongText shows a short text as it is, and a longer one as a line that opens.
+// A live refresh finds the opened and focused text again by its id.
+templ LongText(id, line, text string) {
+	if utf8.RuneCountInString(text) <= 60 && !strings.Contains(strings.TrimSpace(text), "\n") {
+		<span class="wrap-anywhere">{ text }</span>
+	} else {
+		<details id={ id } class="long-text">
+			<summary id={ id + "-line" }>{ fmt.Sprintf("%.300s", line) }</summary>
+			<pre>{ text }</pre>
+		</details>
+	}
 }

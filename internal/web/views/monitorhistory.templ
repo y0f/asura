@@ -126,9 +126,9 @@ templ monitorCheckTable(p MonitorDetailParams, checks []*storage.CheckResult) {
 						}
 					}
 					if p.showsDiagnostics() {
-						<td class="w-full max-w-65 truncate" title={ ck.Message }>
+						<td class="w-full min-w-65 max-w-65">
 							if ck.Message != "" {
-								{ ck.Message }
+								@LongText(fmt.Sprintf("check-%d", ck.ID), ck.Message, ck.Message)
 							} else {
 								<span class="text-muted">—</span>
 							}
@@ -222,7 +222,9 @@ templ monitorChanges(p MonitorDetailParams, changes []*storage.ContentChange) {
 							if !p.showsDiagnostics() {
 								<td class="w-full text-muted">Change recorded; details require diagnostic access.</td>
 							} else if change.Diff != "" {
-								<td class="w-full max-w-0 truncate font-mono" title={ change.Diff }>{ change.Diff }</td>
+								<td class="w-full max-w-0 font-mono">
+									@LongText(fmt.Sprintf("change-%d", change.ID), changedLines(change.Diff), change.Diff)
+								</td>
 							} else {
 								<td class="w-full text-muted">—</td>
 							}
