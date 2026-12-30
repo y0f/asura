@@ -2,6 +2,7 @@ package notifier
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"mime"
 	"mime/quotedprintable"
@@ -235,5 +236,35 @@ func TestMailerSendsToAcceptedRecipients(t *testing.T) {
 				t.Fatalf("message received: %v, want %v", got, tc.sent)
 			}
 		})
+	}
+}
+
+func TestMailMessageKeepsLongHeadersWithinTheLineLimit(t *testing.T) {
+	to := make([]string, 1000)
+	for i := range to {
+		to[i] = fmt.Sprintf("on-call-engineer-%d@example.test", i)
+	}
+	subject := strings.Repeat("監視", 127)
+	raw := mailMessage{From: subject + " <a@example.test>", To: to, Cc: to, Subject: subject}.encode(time.Now())
+	for line := range strings.SplitSeq(string(raw), "\r\n") {
+		if len(line) > 998 {
+			t.Errorf("a line of %d bytes: %.30s", len(line), line)
+		}
+	}
+	message, err := mail.ReadMessage(strings.NewReader(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"To", "Cc"} {
+		list, err := message.Header.AddressList(name)
+		if err != nil || len(list) != len(to) || list[999].Address != to[999] {
+			t.Errorf("%s: %d addresses, %v", name, len(list), err)
+		}
+	}
+	if got, err := new(mime.WordDecoder).DecodeHeader(message.Header.Get("Subject")); err != nil || got != subject {
+		t.Errorf("Subject: %q %v", got, err)
+	}
+	if from, err := message.Header.AddressList("From"); err != nil || from[0].Name != subject {
+		t.Errorf("From: %v %v", from, err)
 	}
 }
