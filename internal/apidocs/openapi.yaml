@@ -281,7 +281,7 @@ paths:
       operationId: getMonitorMetrics
       tags: [monitors]
       summary: Get uptime and latency
-      description: Uptime, check counts and response-time percentiles over a period. Uptime and check counts leave out checks during maintenance, but the percentiles include them. Manual and heartbeat monitors have no samples, so their values are `null`.
+      description: Uptime, check counts and response-time percentiles over a period. The percentiles are of checks that were up. Uptime and check counts leave out checks during maintenance, but the percentiles do not. Manual and heartbeat monitors have no samples, so their values are `null`.
       x-permissions: [monitors.read]
       parameters:
         - {name: from, in: query, description: Start of the period. Defaults to 24 hours ago., schema: {type: string, format: date-time}}
@@ -628,7 +628,7 @@ paths:
       summary: Create a window
       description: An empty `monitor_ids` covers every monitor, which needs a key with global scope.
       x-permissions: [maintenance.create]
-      x-notes: ["Without `maintenance.read` on every monitor of the window, the answer holds only the `id`."]
+      x-notes: ["Without `maintenance.read` on every monitor of the window, the answer holds only the `id`. A window for every monitor needs it with global scope."]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceInput"}}}}
       responses:
         <<: *object
@@ -644,7 +644,7 @@ paths:
       x-permissions: [maintenance.update]
       x-notes:
         - "Changing `active`, or making a window that is on `manual` or no longer `manual`, also needs `maintenance.toggle`."
-        - "Without `maintenance.read` on every monitor of the window, the answer holds only the `id`."
+        - "Without `maintenance.read` on every monitor of the window, the answer holds only the `id`. A window for every monitor needs it with global scope."
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/MaintenanceInput"}}}}
       responses:
         <<: *object
