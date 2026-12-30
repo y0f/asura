@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -214,6 +215,50 @@ func TestHeartbeatRetriesIncidentAfterCommittedExpiry(t *testing.T) {
 	}
 }
 
+func TestReportedHeartbeatFailureIsFollowedUp(t *testing.T) {
+	base, _ := newCountingPipeline(t)
+	s := &failingIncidentStore{countingStore: base, failures: 1}
+	ctx := t.Context()
+	mon := createTestHeartbeat(t, s, &storage.Monitor{Interval: 86400, ResendInterval: 60}, &storage.Heartbeat{Token: "job"})
+	logger := discardLogger()
+	p := NewPipeline(s, checker.NewRegistry(), incident.NewManager(s, logger), 1, false, logger)
+	w := NewHeartbeatWatcher(s, p, time.Second, logger)
+	if err := p.ProcessHeartbeatPing(ctx, mon.ID, "job", "down"); err != nil {
+		t.Fatal(err)
+	}
+	w.check(ctx)
+	inc, err := s.GetOpenIncident(ctx, mon.ID)
+	if err != nil || inc.Cause != heartbeatFailed {
+		t.Fatalf("lost incident was not opened again: %+v %v", inc, err)
+	}
+	p.lastNotified.Store(mon.ID, time.Now().Add(-time.Hour))
+	w.check(ctx)
+	if events := drainEvents(p); !slices.Equal(events, []string{storage.EventIncidentCreated, storage.EventIncidentReminder}) {
+		t.Fatalf("reported failure sent %v", events)
+	}
+}
+
+func TestPausedHeartbeatFailureOpensNoIncident(t *testing.T) {
+	s, p := newCountingPipeline(t)
+	ctx := t.Context()
+	mon := createTestHeartbeat(t, s, &storage.Monitor{}, &storage.Heartbeat{Token: "job"})
+	if err := s.SetMonitorEnabled(ctx, mon.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ProcessHeartbeatPing(ctx, mon.ID, "job", "down"); err != nil {
+		t.Fatal(err)
+	}
+	w := NewHeartbeatWatcher(s, p, time.Second, discardLogger())
+	w.check(ctx)
+	if err := s.SetMonitorEnabled(ctx, mon.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	w.check(ctx)
+	if inc, err := s.GetOpenIncident(ctx, mon.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("paused heartbeat opened an incident: %+v %v", inc, err)
+	}
+}
+
 type heldHeartbeatExpiryStore struct {
 	*storage.SQLStore
 	expired chan struct{}
@@ -266,7 +311,7 @@ func TestHeartbeatPingDuringExpiryRecoversIncident(t *testing.T) {
 		t.Fatal("watcher never committed expiry")
 	}
 	pingDone := make(chan error, 1)
-	go func() { pingDone <- p.ProcessHeartbeatPing(ctx, mon.ID, "heartbeat-race") }()
+	go func() { pingDone <- p.ProcessHeartbeatPing(ctx, mon.ID, "heartbeat-race", "up") }()
 	select {
 	case err := <-pingDone:
 		close(s.release)

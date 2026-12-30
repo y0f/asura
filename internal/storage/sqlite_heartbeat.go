@@ -160,10 +160,10 @@ func (s *SQLStore) GetHeartbeatByMonitorID(ctx context.Context, monitorID int64,
 	return &h, nil
 }
 
-// UpdateHeartbeatPing records the ping and its visible status in one transaction.
+// UpdateHeartbeatPing records the ping and its status, up or down, in one transaction.
 // Binding the token to the expected monitor also protects a lookup racing deletion
 // and recreation of a heartbeat.
-func (s *SQLStore) UpdateHeartbeatPing(ctx context.Context, monitorID int64, token string) error {
+func (s *SQLStore) UpdateHeartbeatPing(ctx context.Context, monitorID int64, token, status string) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -172,14 +172,14 @@ func (s *SQLStore) UpdateHeartbeatPing(ctx context.Context, monitorID int64, tok
 	now := formatTime(time.Now())
 	var id int64
 	err = tx.QueryRowContext(ctx,
-		`UPDATE heartbeats SET last_ping_at=?, status='up' WHERE monitor_id=? AND token=?
+		`UPDATE heartbeats SET last_ping_at=?, status=? WHERE monitor_id=? AND token=?
 		AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=heartbeats.monitor_id AND m.type='heartbeat')
 		RETURNING monitor_id`,
-		now, monitorID, sha256Hex(token)).Scan(&id)
+		now, status, monitorID, sha256Hex(token)).Scan(&id)
 	if err != nil {
 		return err
 	}
-	if err := setExplicitMonitorStatus(ctx, tx, id, "up", now, ObservationHeartbeat); err != nil {
+	if err := setExplicitMonitorStatus(ctx, tx, id, status, now, ObservationHeartbeat); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -236,6 +236,8 @@ func (s *SQLStore) ExpireHeartbeat(ctx context.Context, monitorID int64) (bool, 
 	return true, nil
 }
 
+// ListExpiredHeartbeats returns the heartbeats that are overdue or whose job
+// reported a failure: a report goes down at the time of the ping, a missed one later.
 func (s *SQLStore) ListExpiredHeartbeats(ctx context.Context) ([]*Heartbeat, error) {
 	now := formatTime(time.Now())
 	rows, err := s.readDB.QueryContext(ctx,
@@ -245,7 +247,7 @@ func (s *SQLStore) ListExpiredHeartbeats(ctx context.Context) ([]*Heartbeat, err
 		 LEFT JOIN monitor_status st ON st.monitor_id = h.monitor_id
 		 WHERE m.enabled = 1 AND m.type = 'heartbeat'
 		   AND h.last_ping_at IS NOT NULL
-		   AND `+heartbeatOverdue(s.readDB.dialect, "h"), now, now)
+		   AND ((h.status='down' AND st.last_check_at=h.last_ping_at) OR (`+heartbeatOverdue(s.readDB.dialect, "h")+`))`, now, now)
 	if err != nil {
 		return nil, err
 	}

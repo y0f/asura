@@ -130,6 +130,8 @@ func (s *Server) apiRoutes() []apiRoute {
 
 		{"POST /api/v1/heartbeat/{token}", public(), h.HeartbeatPing},
 		{"GET /api/v1/heartbeat/{token}", public(), h.HeartbeatPing},
+		{"POST /api/v1/heartbeat/{token}/fail", public(), h.HeartbeatFail},
+		{"GET /api/v1/heartbeat/{token}/fail", public(), h.HeartbeatFail},
 
 		{"GET /api/v1/badge/{id}/status", public(), h.BadgeStatus},
 		{"GET /api/v1/badge/{id}/uptime", public(), h.BadgeUptime},

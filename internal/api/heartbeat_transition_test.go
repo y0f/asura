@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -57,6 +58,47 @@ func TestHeartbeatPingKeepsDashboardCurrent(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHeartbeatReportsFailure(t *testing.T) {
+	for _, withPipeline := range []bool{false, true} {
+		env := newTestEnv(t, nil, withPipeline, nil)
+		ctx := t.Context()
+		mon := &storage.Monitor{Name: "backup", Type: "heartbeat", Target: "heartbeat", Interval: 86400, Timeout: 10, Enabled: true, FailureThreshold: 3, SuccessThreshold: 1}
+		if err := env.store.CreateMonitorWithRelations(ctx, mon, storage.MonitorCreateOptions{Heartbeat: &storage.Heartbeat{Token: "job"}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, ping := range []struct{ method, path, want string }{
+			{"POST", "job/fail", "down"},
+			{"POST", "job", "up"},
+			{"GET", "job/fail", "down"},
+			{"GET", "job?status=up&msg=OK", "up"},
+			{"GET", "job?status=down&msg=disk+full", "down"},
+			{"POST", "job?status=up", "up"},
+			{"POST", "job?status=down", "down"},
+		} {
+			if w := env.do(ping.method, "/api/v1/heartbeat/"+ping.path, "", nil); w.Code != http.StatusOK {
+				t.Fatalf("%s %s: %d %s", ping.method, ping.path, w.Code, w.Body.String())
+			}
+			status, err := env.store.GetMonitorStatus(ctx, mon.ID)
+			if err != nil || status.Status != ping.want {
+				t.Fatalf("%s %s: %+v %v, want %s", ping.method, ping.path, status, err, ping.want)
+			}
+			if !withPipeline {
+				continue
+			}
+			inc, err := env.store.GetOpenIncident(ctx, mon.ID)
+			if ping.want == "up" && !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("%s %s left an incident open: %+v %v", ping.method, ping.path, inc, err)
+			}
+			if ping.want == "down" && (err != nil || inc.Cause != "job reported a failure") {
+				t.Fatalf("%s %s: incident %+v %v", ping.method, ping.path, inc, err)
+			}
+		}
+		if w := env.do("POST", "/api/v1/heartbeat/unknown/fail", "", nil); w.Code != http.StatusNotFound {
+			t.Fatalf("unknown token: %d %s", w.Code, w.Body.String())
+		}
 	}
 }
 

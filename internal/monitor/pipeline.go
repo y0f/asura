@@ -578,15 +578,22 @@ func (p *Pipeline) publish(event NotificationEvent) {
 
 // ProcessHeartbeatPing serializes ping/recovery with expiry and incident creation.
 // Every accepted ping updates the dashboard, including the first pending ping.
-func (p *Pipeline) ProcessHeartbeatPing(ctx context.Context, monitorID int64, token string) error {
+// A ping with status "down" reports that the job failed.
+func (p *Pipeline) ProcessHeartbeatPing(ctx context.Context, monitorID int64, token, status string) error {
 	unlock := p.lockMonitorStatus(monitorID)
 	defer unlock()
 	mon, err := p.store.GetMonitor(ctx, monitorID)
 	if err != nil {
 		return err
 	}
-	if err := p.store.UpdateHeartbeatPing(ctx, monitorID, token); err != nil {
+	if err := p.store.UpdateHeartbeatPing(ctx, monitorID, token, status); err != nil {
 		return err
+	}
+	if status == "down" {
+		if mon.Enabled {
+			p.processFailure(ctx, mon, status, heartbeatFailed)
+		}
+		return nil
 	}
 	if p.mayHaveOpenIncident(mon.ID) {
 		return p.processRecovery(ctx, mon)

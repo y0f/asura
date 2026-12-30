@@ -31,7 +31,7 @@ To watch something on your own network, first set [`allow_private_targets`](conf
 | [`postgresql`](#postgresql) | `host` or `host:port` | The server accepts clients |
 | [`docker`](#docker) | Container | The container runs |
 | [`command`](#command) | Any text | The program exits with 0 |
-| [`heartbeat`](#heartbeat-monitoring) | None | Your job calls Asura in time |
+| [`heartbeat`](#heartbeat-monitoring) | None | Your job reports success in time |
 | [`manual`](#manual-monitoring) | None | You say so |
 
 ## Status and incidents {#incident-severity}
@@ -309,13 +309,20 @@ curl -X POST https://monitor.example.com/api/v1/monitors \
   -d '{"name":"Nightly backup","type":"heartbeat","interval":86400,"settings":{"grace":900}}'
 ```
 
-The ping URL is shown **once**, when you create the monitor; the API returns its token. Call it at the end of the job:
+The ping URL is shown **once**, when you create the monitor; the API returns its token. Call it when the job succeeds, and add `/fail` when it fails:
 
 ```sh
-curl --fail --silent https://monitor.example.com/api/v1/heartbeat/YOUR_TOKEN
+url=https://monitor.example.com/api/v1/heartbeat/YOUR_TOKEN
+if /usr/local/bin/backup; then
+  curl --fail --silent "$url"
+else
+  curl --fail --silent "$url/fail"
+fi
 ```
 
-A ping that is later than interval plus grace opens an incident at once, and the next ping resolves it. Nothing happens before the first ping.
+A reported failure opens an incident at once, and so does a ping that is later than interval plus grace. The next successful ping resolves it. Asura does not look for late pings before the first one.
+
+A ping with `?status=down`, as scripts for Uptime Kuma send, is a failure too.
 
 ## Manual monitors {#manual-monitoring}
 

@@ -295,6 +295,8 @@ func TestResponsesMatchSpecification(t *testing.T) {
 	c.call("postAgentResults", "/api/v1/agent/results", `[{"monitor_id":1,"config_revision":1,"status":"up","response_time":80}]`, token, 200)
 	c.call("sendHeartbeat", "/api/v1/heartbeat/"+ping, "", "", 200)
 	c.call("sendHeartbeatGet", "/api/v1/heartbeat/"+ping, "", "", 200)
+	c.call("sendHeartbeatFailure", "/api/v1/heartbeat/"+ping+"/fail", "", "", 200)
+	c.call("sendHeartbeatFailureGet", "/api/v1/heartbeat/"+ping+"/fail", "", "", 200)
 	c.call("getMetrics", "/metrics", "", contractKey, 200)
 	for _, full := range []struct{ operation, path string }{
 		{"listIncidents", "incidents"}, {"listNotificationChannels", "notifications"}, {"listEscalationPolicies", "escalation-policies"},

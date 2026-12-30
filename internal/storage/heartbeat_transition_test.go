@@ -11,7 +11,7 @@ import (
 
 func TestHeartbeatPingUpdatesVisibleStatusAtomically(t *testing.T) {
 	s, ctx, mon := createTestHeartbeat(t)
-	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456"); err != nil {
+	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); err != nil {
 		t.Fatal(err)
 	}
 	hb, err := s.GetHeartbeatByMonitorID(ctx, mon.ID)
@@ -31,11 +31,11 @@ func TestHeartbeatPingUpdatesVisibleStatusAtomically(t *testing.T) {
 		t.Fatalf("heartbeat ping fabricated probe history: %+v %v", checks, err)
 	}
 	for _, token := range []string{"unknown", hb.Token} {
-		if err := s.UpdateHeartbeatPing(ctx, mon.ID, token); !errors.Is(err, sql.ErrNoRows) {
+		if err := s.UpdateHeartbeatPing(ctx, mon.ID, token, "up"); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("invalid token accepted: %v", err)
 		}
 	}
-	if err := s.UpdateHeartbeatPing(ctx, mon.ID+1, "abc123def456"); !errors.Is(err, sql.ErrNoRows) {
+	if err := s.UpdateHeartbeatPing(ctx, mon.ID+1, "abc123def456", "up"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("token accepted for another monitor: %v", err)
 	}
 }
@@ -50,14 +50,14 @@ func TestHeartbeatExpiryRechecksDeadline(t *testing.T) {
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("expected expired candidate: %v %v", candidates, err)
 	}
-	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456"); err != nil {
+	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); err != nil {
 		t.Fatal(err)
 	}
 	if won, err := s.ExpireHeartbeat(ctx, mon.ID); err != nil || won {
 		t.Fatalf("expiry overwrote newer ping: won=%v err=%v", won, err)
 	}
 	// Repeated pings within the same timestamp second must also remain healthy.
-	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456"); err != nil {
+	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); err != nil {
 		t.Fatal(err)
 	}
 	if won, err := s.ExpireHeartbeat(ctx, mon.ID); err != nil || won {
@@ -91,7 +91,7 @@ func TestHeartbeatTransitionsRollbackOnStatusFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	rejectWrites(t, s, "BEFORE INSERT", "monitor_status", "")
-	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456"); err == nil {
+	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); err == nil {
 		t.Fatal("ping ignored status write failure")
 	}
 	if won, err := s.ExpireHeartbeat(ctx, mon.ID); err == nil || won {
@@ -152,7 +152,7 @@ func TestResumedHeartbeatGetsAFullDeadline(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456"); err != nil {
+				if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); err != nil {
 					t.Fatal(err)
 				}
 				backdate(status)
@@ -187,7 +187,7 @@ func TestHeartbeatTransitionsRejectChangedMonitorType(t *testing.T) {
 	for _, heartbeatStatus := range []string{"up", "down"} {
 		t.Run(heartbeatStatus, func(t *testing.T) {
 			s, ctx, mon := createTestHeartbeat(t)
-			if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456"); err != nil {
+			if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.writeDB.ExecContext(ctx, `UPDATE heartbeats SET status=?, last_ping_at=? WHERE monitor_id=?`,
@@ -208,7 +208,7 @@ func TestHeartbeatTransitionsRejectChangedMonitorType(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456"); !errors.Is(err, sql.ErrNoRows) {
+			if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); !errors.Is(err, sql.ErrNoRows) {
 				t.Fatalf("ping accepted for changed monitor type: %v", err)
 			}
 			if won, err := s.ExpireHeartbeat(ctx, mon.ID); err != nil || won {
@@ -235,7 +235,7 @@ func TestHeartbeatTransitionsRejectChangedMonitorType(t *testing.T) {
 
 func TestEditedGraceMovesTheDeadline(t *testing.T) {
 	s, ctx, mon := createTestHeartbeat(t)
-	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456"); err != nil {
+	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); err != nil {
 		t.Fatal(err)
 	}
 	old := formatTime(time.Now().Add(-time.Duration(mon.Interval+60) * time.Second))
@@ -272,6 +272,41 @@ func TestEditedGraceMovesTheDeadline(t *testing.T) {
 	if hb, err := s.GetHeartbeatByMonitorID(ctx, mon.ID); err != nil || hb.Grace == 7 {
 		t.Fatalf("rejected edit changed the deadline: %+v %v", hb, err)
 	}
+}
+
+func TestReportedFailureIsFollowedUpBeforeTheDeadline(t *testing.T) {
+	s, ctx, mon := createTestHeartbeat(t)
+	followedUp := func(want int) {
+		t.Helper()
+		if listed, err := s.ListExpiredHeartbeats(ctx); err != nil || len(listed) != want {
+			t.Fatalf("%d followed up, want %d (%v)", len(listed), want, err)
+		}
+	}
+	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "down"); err != nil {
+		t.Fatal(err)
+	}
+	followedUp(1)
+	if err := s.UpdateHeartbeatPing(ctx, mon.ID, "abc123def456", "up"); err != nil {
+		t.Fatal(err)
+	}
+	followedUp(0)
+
+	old := formatTime(time.Now().Add(-time.Hour))
+	for _, statement := range []string{"UPDATE heartbeats SET last_ping_at=?", "UPDATE monitor_status SET last_check_at=?"} {
+		if _, err := s.writeDB.ExecContext(ctx, statement, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if missed, err := s.ExpireHeartbeat(ctx, mon.ID); err != nil || !missed {
+		t.Fatalf("overdue heartbeat did not expire: %v %v", missed, err)
+	}
+	followedUp(1)
+	// Nobody reported a failure, so a longer grace period ends the follow-up.
+	mon.Settings = []byte(`{"grace":7200}`)
+	if err := s.UpdateMonitor(ctx, mon); err != nil {
+		t.Fatal(err)
+	}
+	followedUp(0)
 }
 
 func TestOpenRepairsDriftedGrace(t *testing.T) {

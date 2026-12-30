@@ -84,7 +84,7 @@ tags:
     description: SVG badges for READMEs and dashboards. Available for monitors on an enabled status page without a password.
   - name: heartbeat
     x-displayName: Heartbeat pings
-    description: The URL your cron job or worker calls to say it is alive.
+    description: The URLs your cron job or worker calls to report success or failure.
   - name: overview
     x-displayName: Overview and events
     description: Server health, totals and the live event stream.
@@ -961,12 +961,14 @@ paths:
     get: {operationId: getCertificateBadge, tags: [status-badges], summary: Certificate badge, description: Days until the TLS certificate expires., security: [], responses: *badge}
 
   /api/v1/heartbeat/{token}:
-    parameters: [{name: token, in: path, required: true, description: The ping token shown when the monitor was created. Keep the URL private., schema: {type: string}, example: a1b2c3d4e5f6}]
+    parameters:
+      - &pingToken {name: token, in: path, required: true, description: The ping token shown when the monitor was created. Keep the URL private., schema: {type: string}, example: a1b2c3d4e5f6}
+      - {name: status, in: query, description: "`down` reports a failure, like `/fail`. Any other value counts as success.", schema: {type: string}, example: up}
     post:
       operationId: sendHeartbeat
       tags: [heartbeat]
       summary: Send a ping
-      description: Call this when the job runs. After the first ping, missing one for longer than `interval + grace` opens an incident.
+      description: Call this when the job succeeds. After the first ping, missing one for longer than `interval + grace` opens an incident.
       security: []
       responses: &heartbeat
         <<: *public
@@ -976,6 +978,22 @@ paths:
       operationId: sendHeartbeatGet
       tags: [heartbeat]
       summary: Send a ping with GET
+      description: The same, for tools that can only open a URL.
+      security: []
+      responses: *heartbeat
+  /api/v1/heartbeat/{token}/fail:
+    parameters: [*pingToken]
+    post:
+      operationId: sendHeartbeatFailure
+      tags: [heartbeat]
+      summary: Report a failure
+      description: Call this when the job fails. It opens an incident at once, unless the monitor is paused, and the next successful ping resolves it.
+      security: []
+      responses: *heartbeat
+    get:
+      operationId: sendHeartbeatFailureGet
+      tags: [heartbeat]
+      summary: Report a failure with GET
       description: The same, for tools that can only open a URL.
       security: []
       responses: *heartbeat
@@ -1264,7 +1282,7 @@ components:
         monitor_id: {$ref: "#/components/schemas/ID", description: Its monitor.}
         token: {type: string, description: The ping token. Empty except right after creation., examples: [a1b2c3d4e5f6]}
         grace: {type: integer, description: Extra seconds allowed after the interval., examples: [900]}
-        last_ping_at: {$ref: "#/components/schemas/Timestamp", description: Last ping.}
+        last_ping_at: {$ref: "#/components/schemas/Timestamp", description: "Last ping, whether it reported success or failure."}
         status: {type: string, enum: [up, down, pending], description: Ping state., examples: [pending]}
     MonitorTag:
       type: object
