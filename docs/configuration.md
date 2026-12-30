@@ -6,7 +6,7 @@ permalink: "/configuration.html"
 
 # Configuration {#configuration}
 
-Asura reads `config.yaml` when it starts, so restart it after a change. Monitors, channels and status pages are not in this file: you manage them in the web interface or through the API. The smallest working file is in [getting started](getting-started.html#build-and-run-locally), and a commented one is [config.example.yaml](https://github.com/y0f/asura/blob/main/config.example.yaml).
+Asura reads `config.yaml` when it starts, so restart it after a change. It ignores a key it does not know, such as a misspelled one, and logs a warning with its name and line. Monitors, channels and status pages are not in this file: you manage them in the web interface or through the API. The smallest working file is in [getting started](getting-started.html#build-and-run-locally), and a commented one is [config.example.yaml](https://github.com/y0f/asura/blob/main/config.example.yaml).
 
 ## Environment variables {#environment-variables}
 
