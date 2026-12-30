@@ -218,6 +218,9 @@ func (message mailMessage) encode(now time.Time) []byte {
 	var b strings.Builder
 	header := func(name, value string) {
 		if value != "" {
+			// Go puts all encoded words on one line, which servers may refuse
+			// over 998 bytes.
+			value = strings.ReplaceAll(value, "?= =?", "?=\r\n =?")
 			b.WriteString(name + ": " + value + "\r\n")
 		}
 	}
@@ -252,7 +255,8 @@ func messageID(id, from string) string {
 }
 
 // addressList encodes display names. A value that is not a valid address is
-// passed on without line breaks, leaving the rejection to the mail server.
+// passed on without line breaks, leaving the rejection to the mail server. Each
+// address has a line of its own, as a long list would not fit on one.
 func addressList(values ...string) string {
 	var formatted []string
 	for _, value := range values {
@@ -266,7 +270,7 @@ func addressList(values ...string) string {
 			formatted = append(formatted, address.String())
 		}
 	}
-	return strings.Join(formatted, ", ")
+	return strings.Join(formatted, ",\r\n ")
 }
 
 // mailbox returns the bare address for the SMTP envelope, which unlike a
