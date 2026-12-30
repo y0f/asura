@@ -274,7 +274,7 @@ func TestAgentResultAppliesUpsideDownAndAssertions(t *testing.T) {
 		agentID := assignTestAgents(t, ps, mon, 1)[0]
 
 		// Local path: target unreachable -> upside-down monitor is up.
-		p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "down", Message: "refused"}})
+		handleChecked(p, mon, &checker.Result{Status: "down", Message: "refused"})
 		st, _ := ps.SQLStore.GetMonitorStatus(ctx, mon.ID)
 		if st.Status != "up" {
 			t.Fatalf("precondition: local path should be up, got %s", st.Status)
@@ -296,7 +296,7 @@ func TestAgentResultAppliesUpsideDownAndAssertions(t *testing.T) {
 		mon := createTestMonitor(t, ps, &storage.Monitor{Assertions: json.RawMessage(asr), AgentEnabled: true})
 		agentID := assignTestAgents(t, ps, mon, 1)[0]
 
-		p.handleResult(ctx, WorkerResult{Monitor: mon, Result: &checker.Result{Status: "up", StatusCode: 500}})
+		handleChecked(p, mon, &checker.Result{Status: "up", StatusCode: 500})
 		if inc, _ := ps.SQLStore.GetOpenIncident(ctx, mon.ID); inc == nil {
 			t.Fatal("precondition: local assertion failure should open incident")
 		}

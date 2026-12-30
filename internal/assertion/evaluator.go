@@ -12,6 +12,10 @@ import (
 	"unicode/utf8"
 )
 
+// maxEvaluationTime keeps the conditions of one check from using a processor
+// for longer than the shortest interval.
+const maxEvaluationTime = 5 * time.Second
+
 func Evaluate(assertionsJSON json.RawMessage, statusCode int, body string,
 	headers map[string][]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionResult {
 
@@ -20,13 +24,14 @@ func Evaluate(assertionsJSON json.RawMessage, statusCode int, body string,
 		return AssertionResult{Message: err.Error()}
 	}
 
+	deadline := time.Now().Add(maxEvaluationTime)
 	var allDetails []AssertionDetail
 	var groupPasses []bool
 	var messages []string
 	hardFailure := false
 
 	for _, g := range cs.Groups {
-		gr := evalGroup(g, statusCode, body, headers, responseTimeMs, certExpiry, dnsRecords)
+		gr := evalGroup(g, deadline, statusCode, body, headers, responseTimeMs, certExpiry, dnsRecords)
 		allDetails = append(allDetails, gr.Details...)
 		groupPasses = append(groupPasses, gr.Pass)
 		if !gr.Pass && gr.Message != "" {
@@ -37,6 +42,9 @@ func Evaluate(assertionsJSON json.RawMessage, statusCode int, body string,
 		}
 	}
 
+	if time.Now().After(deadline) {
+		return AssertionResult{Message: "the conditions took too long to check"}
+	}
 	pass := combinePasses(groupPasses, cs.Operator)
 	return AssertionResult{
 		Pass:     pass,
@@ -46,7 +54,7 @@ func Evaluate(assertionsJSON json.RawMessage, statusCode int, body string,
 	}
 }
 
-func evalGroup(g ConditionGroup, statusCode int, body string,
+func evalGroup(g ConditionGroup, deadline time.Time, statusCode int, body string,
 	headers map[string][]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionResult {
 
 	if !validLogic(g.Operator) {
@@ -62,7 +70,10 @@ func evalGroup(g ConditionGroup, statusCode int, body string,
 	hardFailure := false
 
 	for _, a := range g.Conditions {
-		detail := evaluateSingle(a, statusCode, body, headers, responseTimeMs, certExpiry, dnsRecords)
+		if time.Now().After(deadline) {
+			break
+		}
+		detail := evaluateSingle(a, deadline, statusCode, body, headers, responseTimeMs, certExpiry, dnsRecords)
 		details = append(details, detail)
 		condPasses = append(condPasses, detail.Pass)
 		if !detail.Pass {
@@ -108,7 +119,7 @@ func combinePasses(passes []bool, operator string) bool {
 	return true
 }
 
-func evaluateSingle(a Assertion, statusCode int, body string,
+func evaluateSingle(a Assertion, deadline time.Time, statusCode int, body string,
 	headers map[string][]string, responseTimeMs int64, certExpiry *int64, dnsRecords []string) AssertionDetail {
 
 	switch a.Type {
@@ -117,7 +128,7 @@ func evaluateSingle(a Assertion, statusCode int, body string,
 	case "body_contains":
 		return evalBodyContains(a, body)
 	case "body_regex":
-		return evalBodyRegex(a, body)
+		return evalBodyRegex(a, body, deadline)
 	case "json_path":
 		return evalJSONPath(a, body)
 	case "header":
@@ -163,7 +174,7 @@ func evalBodyContains(a Assertion, body string) AssertionDetail {
 	return AssertionDetail{Assertion: a, Pass: pass, Message: msg}
 }
 
-func evalBodyRegex(a Assertion, body string) AssertionDetail {
+func evalBodyRegex(a Assertion, body string, deadline time.Time) AssertionDetail {
 	re, err := compileRegex(a.Value)
 	if err != nil {
 		return AssertionDetail{
@@ -174,9 +185,9 @@ func evalBodyRegex(a Assertion, body string) AssertionDetail {
 	pass := false
 	switch a.Operator {
 	case "matches", "":
-		pass = re.MatchString(body)
+		pass = re.match(body, deadline)
 	case "not_matches":
-		pass = !re.MatchString(body)
+		pass = !re.match(body, deadline)
 	}
 	msg := ""
 	if !pass {

@@ -22,6 +22,28 @@ func (panickingChecker) Check(_ context.Context, m *storage.Monitor) (*checker.R
 	return &checker.Result{Status: "up"}, nil
 }
 
+// handleChecked does what a worker and the result processor do after a check.
+func handleChecked(p *Pipeline, mon *storage.Monitor, result *checker.Result) {
+	evaluate(mon, result)
+	p.handleResult(context.Background(), WorkerResult{Monitor: mon, Result: result})
+}
+
+// One goroutine handles the results of every monitor, so slow conditions must
+// not reach it.
+func TestWorkersEvaluateConditions(t *testing.T) {
+	results := make(chan WorkerResult, 1)
+	registry := checker.NewRegistry()
+	registry.Register(panickingChecker{})
+	pool := NewPool(1, registry, nil, results, discardLogger())
+	pool.executeJob(t.Context(), Job{Monitor: &storage.Monitor{
+		Type: "http", Target: "fine", Timeout: 5,
+		Assertions: []byte(`{"groups":[{"conditions":[{"type":"body_contains","value":"missing"}]}]}`),
+	}})
+	if got := <-results; got.Err != nil || got.Result.Status != "down" {
+		t.Fatalf("the worker sent %+v, want the conditions applied", got)
+	}
+}
+
 func TestPoolSurvivesCheckerPanic(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

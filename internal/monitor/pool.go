@@ -15,7 +15,7 @@ type Job struct {
 	Monitor *storage.Monitor
 }
 
-// WorkerResult holds the outcome of a check job.
+// WorkerResult holds the outcome of a check job, after its conditions.
 type WorkerResult struct {
 	Monitor *storage.Monitor
 	Result  *checker.Result
@@ -79,6 +79,10 @@ func (p *Pool) executeJob(ctx context.Context, job Job) {
 	defer cancel()
 
 	result, err := checker.Run(checkCtx, c, job.Monitor, p.logger)
+	if err == nil {
+		// Here, because slow conditions may hold up only their own monitor.
+		evaluate(job.Monitor, result)
+	}
 	p.sendResult(ctx, WorkerResult{
 		Monitor: job.Monitor,
 		Result:  result,

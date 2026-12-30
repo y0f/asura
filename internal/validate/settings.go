@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -101,8 +100,8 @@ func validateMonitorConfiguration(m *storage.Monitor) error {
 				return fmt.Errorf("invalid step expected_status")
 			}
 			if step.ExtractRegex != "" {
-				if _, err := regexp.Compile(step.ExtractRegex); err != nil {
-					return fmt.Errorf("invalid step extraction expression")
+				if _, err := assertion.CompilePattern(step.ExtractRegex); err != nil {
+					return fmt.Errorf("invalid or too large step extraction expression")
 				}
 			}
 			if step.ExtractVar != "" {

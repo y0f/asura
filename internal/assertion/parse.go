@@ -3,6 +3,7 @@ package assertion
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -56,6 +57,7 @@ func validateConditions(set ConditionSet) error {
 	if !validLogic(set.Operator) || len(set.Groups) > MaxGroups {
 		return fmt.Errorf("assertion groups/operator exceed supported limits")
 	}
+	patterns := 0
 	for _, group := range set.Groups {
 		if !validLogic(group.Operator) || len(group.Conditions) > MaxConditions {
 			return fmt.Errorf("assertion conditions/operator exceed supported limits")
@@ -71,7 +73,14 @@ func validateConditions(set ConditionSet) error {
 					return fmt.Errorf("numeric assertion requires an integer value")
 				}
 			case "body_regex":
-				if _, err := compileRegex(condition.Value); err != nil {
+				pattern, err := compileRegex(condition.Value)
+				if err == nil {
+					patterns += pattern.size
+				}
+				if errors.Is(err, errPatternSize) || patterns > maxPatternSize {
+					return fmt.Errorf("assertion regular expressions are too large")
+				}
+				if err != nil {
 					return fmt.Errorf("invalid assertion regular expression")
 				}
 			case "header", "json_path":

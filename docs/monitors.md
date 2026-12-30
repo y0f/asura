@@ -351,6 +351,7 @@ Conditions can turn a passing check into down or degraded, but never a failing o
 - A header that is sent more than once, such as `Set-Cookie`, matches when one of its values does. `neq` and `not_contains` need all of them to differ.
 - A JSON `null` compares as `null`.
 - `cert_expiry` counts whole days: 0 on the last day, and negative once the certificate has expired.
+- All conditions of a check together get 5 seconds, after which the check fails. Patterns with many large repetitions, such as `(.?){1000}` 40 times, are refused.
 
 ### Structure {#structure}
 

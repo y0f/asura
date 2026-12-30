@@ -86,7 +86,7 @@ func TestUpsideDownMonitorReportsAsuraErrors(t *testing.T) {
 	if got := monitorStatus(t, s, mon); got != "down" {
 		t.Errorf("a check that never ran reported %q", got)
 	}
-	p.handleResult(t.Context(), WorkerResult{Monitor: mon, Result: &checker.Result{Status: "down", Message: "connection refused"}})
+	handleChecked(p, mon, &checker.Result{Status: "down", Message: "connection refused"})
 	if got := monitorStatus(t, s, mon); got != "up" {
 		t.Errorf("failed check of an upside-down monitor reported %q", got)
 	}

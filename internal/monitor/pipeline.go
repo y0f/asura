@@ -138,11 +138,6 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 
 	result := wr.Result
 	finalStatus := result.Status
-	// Asura could not check at all after an error, which says nothing about a
-	// target that should be down.
-	if wr.Err == nil {
-		finalStatus = applyUpsideDown(mon, evaluateAssertions(mon, result), result)
-	}
 
 	now := time.Now()
 	unlock := p.lockMonitorStatus(mon.ID)
@@ -338,6 +333,13 @@ func anomalyMessage(mon *storage.Monitor, status *storage.MonitorStatus, respons
 	}
 	return fmt.Sprintf("response time %dms exceeds baseline %.0fms (%.1fσ)",
 		responseTime, status.BaselineAvg, (float64(responseTime)-status.BaselineAvg)/status.BaselineStddev), true
+}
+
+// evaluate applies the monitor's conditions to a finished check. Asura could not
+// check at all after an error, which says nothing about a target that should be
+// down, so that result does not come here.
+func evaluate(mon *storage.Monitor, result *checker.Result) {
+	result.Status = applyUpsideDown(mon, evaluateAssertions(mon, result), result)
 }
 
 func evaluateAssertions(mon *storage.Monitor, result *checker.Result) string {

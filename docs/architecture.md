@@ -25,7 +25,7 @@ A monitor has at most one check in progress on the server. After a start, the fi
 
 ### Workers {#worker-pool}
 
-A fixed number of goroutines, 50 by default. Each runs one check within the monitor's timeout.
+A fixed number of goroutines, 50 by default. Each runs one check within the monitor's timeout and evaluates its assertions, so slow conditions hold up only their own monitor.
 
 <span id="checker-registry"></span>
 
@@ -33,7 +33,7 @@ A fixed number of goroutines, 50 by default. Each runs one check within the moni
 
 ### Result processor {#result-processor}
 
-It evaluates assertions, then records the check and the monitor's new status in one transaction. The transaction first confirms that the monitor has not been edited since the check began; if it has, the result is discarded. Each [location](monitors.html#agents) has a status of its own, and the worst one counts.
+It records the check and the monitor's new status in one transaction. The transaction first confirms that the monitor has not been edited since the check began; if it has, the result is discarded. Each [location](monitors.html#agents) has a status of its own, and the worst one counts.
 
 Then it opens, updates or resolves the incident, and tells open pages through server-sent events.
 

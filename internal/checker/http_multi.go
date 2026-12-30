@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -127,7 +126,7 @@ func (r *multiStepRun) step(ctx context.Context, step model.HTTPStep) string {
 		return fmt.Sprintf("response body read failed: %v", err)
 	}
 	if step.ExtractVar != "" {
-		if val := extractVariable(string(body), step.ExtractRegex, step.ExtractJSON); val != "" {
+		if val := extractVariable(ctx, string(body), step.ExtractRegex, step.ExtractJSON); val != "" {
 			r.vars[step.ExtractVar] = val
 		}
 	}
@@ -221,13 +220,14 @@ func interpolateVars(s string, vars map[string]string, limit int) (string, error
 	return out.String(), nil
 }
 
-func extractVariable(body, regexPattern, jsonPath string) string {
+func extractVariable(ctx context.Context, body, regexPattern, jsonPath string) string {
 	if regexPattern != "" {
-		re, err := regexp.Compile(regexPattern)
+		pattern, err := assertion.CompilePattern(regexPattern)
 		if err != nil {
 			return ""
 		}
-		matches := re.FindStringSubmatch(body)
+		deadline, _ := ctx.Deadline() // Every check has one.
+		matches := pattern.Submatch(body, deadline)
 		if len(matches) > 1 {
 			return matches[1]
 		}
