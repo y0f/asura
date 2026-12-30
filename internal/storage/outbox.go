@@ -62,6 +62,8 @@ type OutboxEvent struct {
 	// ChannelIDs names explicit recipients, bypassing event filters and
 	// monitor routing. Nil selects channels by those rules instead.
 	ChannelIDs []int64
+	// A severity increase repeats an opening alert only for channels.
+	channelsOnly bool
 	// supersedes is the key prefix of the earlier events this one repeats.
 	supersedes string
 }
@@ -155,7 +157,7 @@ func (s *SQLStore) enqueueEvent(ctx context.Context, tx *sqlTransaction, event O
 			return fmt.Errorf("enqueue %s: %w", event.Type, err)
 		}
 	}
-	if !s.notifySubscribers || !subscriberEvent(event.Type) {
+	if !s.notifySubscribers || event.channelsOnly || !subscriberEvent(event.Type) {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO notification_outbox

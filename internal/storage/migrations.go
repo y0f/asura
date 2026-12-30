@@ -1,6 +1,6 @@
 package storage
 
-const schemaVersion = 42
+const schemaVersion = 43
 
 // Database triggers also invalidate queued checks after trusted setters,
 // assignment cascades and proxy edits. Advancing a revision itself cannot
@@ -166,12 +166,14 @@ CREATE TABLE IF NOT EXISTS incidents (
 	resolved_at     TEXT,
 	resolved_by     TEXT    NOT NULL DEFAULT '',
 	announcement_pending INTEGER NOT NULL DEFAULT 0,
-	escalation_pending INTEGER NOT NULL DEFAULT 0
+	escalation_pending INTEGER NOT NULL DEFAULT 0,
+	alerted_severity TEXT NOT NULL DEFAULT '',
+	severity_pending INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_incidents_monitor_id ON incidents(monitor_id, status);
 CREATE INDEX IF NOT EXISTS idx_incidents_pending ON incidents(id)
-WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1);
+WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1);
 
 CREATE TABLE IF NOT EXISTS incident_events (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -809,5 +811,15 @@ ALTER TABLE check_result_daily_v41 RENAME TO check_result_daily;`,
 	{
 		version: 42,
 		sql:     notificationOutboxSchema,
+	},
+	{
+		version: 43,
+		sql: `ALTER TABLE incidents ADD COLUMN alerted_severity TEXT NOT NULL DEFAULT '';
+ALTER TABLE incidents ADD COLUMN severity_pending INTEGER NOT NULL DEFAULT 0;
+UPDATE incidents SET alerted_severity=severity
+WHERE status='acknowledged' OR (status='open' AND announcement_pending=0);
+DROP INDEX idx_incidents_pending;
+CREATE INDEX idx_incidents_pending ON incidents(id)
+WHERE status IN ('open','acknowledged') AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1);`,
 	},
 }

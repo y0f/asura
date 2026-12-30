@@ -14,7 +14,7 @@ A channel receives every event unless you select some:
 
 | Event | When |
 | --- | --- |
-| `incident.created` | A monitor is down or degraded |
+| `incident.created` | A monitor is down or degraded, or an incident [gets worse](#severity) |
 | `incident.acknowledged` | Someone acknowledged the incident |
 | `incident.resolved` | The incident is over |
 | `incident.reminder` | Nobody has acknowledged the incident yet. Needs the monitor's `resend_interval` |
@@ -25,6 +25,14 @@ A channel receives every event unless you select some:
 | `maintenance.started`, `maintenance.ended` | Someone switched a maintenance window on or off, or deleted one that was on |
 
 During [maintenance](monitors.html#maintenance), nothing is sent about incidents, except that one announced earlier is resolved.
+
+## When an incident gets worse {#severity}
+
+If a degraded monitor goes down, Asura sends another `incident.created` alert with the same incident ID and the new severity. The same rule applies when you raise the severity by hand. Only a severity above the highest one already announced triggers another alert.
+
+Acknowledging a warning stops reminders and escalation. Channels still receive an alert if the incident gets worse. Status page subscribers receive only one opening alert.
+
+During maintenance, Asura holds the alert until the window ends. If the incident resolves or returns to a severity already announced, it drops the pending alert.
 
 ## Choose channels for a monitor {#per-monitor-routing}
 

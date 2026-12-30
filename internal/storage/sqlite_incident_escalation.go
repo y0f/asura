@@ -15,10 +15,11 @@ type EscalationStepAlert struct {
 }
 
 func (s *SQLStore) ListPendingIncidentIDs(ctx context.Context, afterID int64, limit int) ([]int64, error) {
-	// The second condition makes the partial index usable.
+	// Match the partial index, then exclude acknowledged incidents unless they got worse.
 	rows, err := s.readDB.QueryContext(ctx, `SELECT id FROM incidents
-		WHERE status='open' AND status IN ('open','acknowledged')
-		AND (announcement_pending=1 OR escalation_pending=1)
+		WHERE status IN ('open','acknowledged')
+		AND (announcement_pending=1 OR escalation_pending=1 OR severity_pending=1)
+		AND (status='open' OR severity_pending=1)
 		AND id>? ORDER BY id LIMIT ?`, afterID, limit)
 	if err != nil {
 		return nil, err

@@ -384,7 +384,7 @@ paths:
       operationId: setIncidentSeverity
       tags: [incidents]
       summary: Change an incident's severity
-      description: Overrides the severity Asura assigned.
+      description: Overrides the severity Asura assigned. Raising an unresolved incident above its highest announced severity sends another `incident.created` alert with the same incident ID.
       x-permissions: [incidents.severity]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SeverityChange"}}}}
       responses:

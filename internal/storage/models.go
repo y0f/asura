@@ -108,21 +108,28 @@ type AgentJob struct {
 type Incident struct {
 	// AnnouncementPending survives restarts until the initial notification has
 	// been queued. It is internal delivery state, not API-editable incident data.
-	AnnouncementPending bool       `json:"-"`
-	EscalationPending   bool       `json:"-"`
-	ID                  int64      `json:"id"`
-	MonitorID           int64      `json:"monitor_id"`
-	MonitorName         string     `json:"monitor_name,omitempty"`
-	MonitorGroupID      *int64     `json:"-"`
-	MonitorStatus       string     `json:"-"`        // only in lists, for who may read the monitor
-	Status              string     `json:"status"`   // open, acknowledged, resolved
-	Severity            string     `json:"severity"` // critical, major, minor, warning
-	Cause               string     `json:"cause"`
-	StartedAt           time.Time  `json:"started_at"`
-	AcknowledgedAt      *time.Time `json:"acknowledged_at,omitempty"`
-	AcknowledgedBy      string     `json:"acknowledged_by,omitempty"`
-	ResolvedAt          *time.Time `json:"resolved_at,omitempty"`
-	ResolvedBy          string     `json:"resolved_by,omitempty"`
+	AnnouncementPending bool `json:"-"`
+	EscalationPending   bool `json:"-"`
+	SeverityPending     bool `json:"-"`
+	// AlertedSeverity is the highest severity announced, or acknowledged
+	// before the first announcement. A lower edit does not reset it.
+	AlertedSeverity string `json:"-"`
+	// SeverityRaised is true only on the failure that queued a new alert.
+	SeverityRaised bool `json:"-"`
+
+	ID             int64      `json:"id"`
+	MonitorID      int64      `json:"monitor_id"`
+	MonitorName    string     `json:"monitor_name,omitempty"`
+	MonitorGroupID *int64     `json:"-"`
+	MonitorStatus  string     `json:"-"`        // only in lists, for who may read the monitor
+	Status         string     `json:"status"`   // open, acknowledged, resolved
+	Severity       string     `json:"severity"` // critical, major, minor, warning
+	Cause          string     `json:"cause"`
+	StartedAt      time.Time  `json:"started_at"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+	AcknowledgedBy string     `json:"acknowledged_by,omitempty"`
+	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
+	ResolvedBy     string     `json:"resolved_by,omitempty"`
 }
 
 // IncidentEvent is a timeline entry within an incident.
