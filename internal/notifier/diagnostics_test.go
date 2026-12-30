@@ -12,7 +12,7 @@ func TestRedactPayloadDoesNotExportDiagnostics(t *testing.T) {
 	payload := &Payload{EventType: "content.changed",
 		Incident: &storage.Incident{ID: 1, Cause: "private-check-error"},
 		Monitor:  &storage.Monitor{ID: 2, Type: "http", Assertions: json.RawMessage(`{"private":"assertion"}`)},
-		Change:   &storage.ContentChange{ID: 3, MonitorID: 2, Diff: "private-diff", OldHash: "private-hash", NewHash: "private-hash", OldBody: "private-body", NewBody: "private-body"},
+		Change:   &storage.ContentChange{ID: 3, MonitorID: 2, Diff: "private-diff", OldHash: "private-hash", NewHash: "private-hash"},
 	}
 	projected := redactPayload(payload)
 	encoded, err := json.Marshal(projected)

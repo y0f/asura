@@ -60,8 +60,8 @@ func (locks *monitorLocks) tryLock(id int64) (func(), bool) {
 	return func() { entry.mu.Unlock(); locks.release(id, entry) }, true
 }
 
-func (p *Pipeline) runtimeCaches() [7]*sync.Map {
-	return [7]*sync.Map{&p.lastNotified, &p.slaStates, &p.sources, &p.sourceCheckedAt, &p.sourceRevision, &p.sourceInherited, &p.incidentOpen}
+func (p *Pipeline) runtimeCaches() [8]*sync.Map {
+	return [8]*sync.Map{&p.lastNotified, &p.slaStates, &p.sources, &p.sourceCheckedAt, &p.sourceRevision, &p.sourceInherited, &p.incidentOpen, &p.storedBodies}
 }
 
 // pruneDeletedMonitorCaches runs after a scheduler snapshot, outside its mutex.

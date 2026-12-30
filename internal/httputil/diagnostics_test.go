@@ -13,7 +13,7 @@ import (
 func TestDiagnosticProjectionsRequireSeparateGrantAndKeepStoredData(t *testing.T) {
 	check := &storage.CheckResult{ID: 3, MonitorID: 1, Status: "down", ResponseTime: 42, StatusCode: 503,
 		Message: "private-error", Headers: "private-cookie", Body: "private-body", BodyHash: "private-hash", DNSRecords: "private-record", CertFingerprint: "private-fingerprint", AgentName: "private-agent"}
-	change := &storage.ContentChange{ID: 4, MonitorID: 1, OldHash: "private-old", NewHash: "private-new", Diff: "private-diff", OldBody: "private-old-body", NewBody: "private-new-body"}
+	change := &storage.ContentChange{ID: 4, MonitorID: 1, OldHash: "private-old", NewHash: "private-new", Diff: "private-diff"}
 	inc := &storage.Incident{ID: 5, MonitorID: 1, Cause: "private-cause"}
 	events := []*storage.IncidentEvent{{ID: 6, IncidentID: 5, Type: "check_failed", Message: "private-event"}}
 	mon := &storage.Monitor{ID: 1, Type: "http", Assertions: json.RawMessage(`{"groups":[{"conditions":[{"type":"body_contains","value":"private-assertion"}]}]}`)}

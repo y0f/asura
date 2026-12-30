@@ -26,7 +26,6 @@ func ContentChange(change *storage.ContentChange, diagnostics bool) *storage.Con
 	copy := *change
 	if !diagnostics {
 		copy.OldHash, copy.NewHash, copy.Diff = "", "", ""
-		copy.OldBody, copy.NewBody = "", ""
 	}
 	return &copy
 }

@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,20 @@ type Pipeline struct {
 	sourceRevision    sync.Map     // map[int64]int64 — configuration shared by source caches (guarded by statusLocks)
 	sourceInherited   sync.Map     // map[int64]time.Time — when sourceRevision began, if during an outage (guarded by statusLocks)
 	incidentOpen      sync.Map     // map[int64]bool — false once a recovery pass found no open incident; absent = unknown
+	storedBodies      sync.Map     // map[int64]storedBody — newest body kept for change tracking (guarded by statusLocks)
 }
+
+type storedBody struct {
+	hash string
+	at   time.Time
+}
+
+// bodyRefresh is how long later checks rely on a stored body. It is shorter than
+// the shortest retention, one day, which would otherwise delete the only copy.
+const bodyRefresh = 12 * time.Hour
+
+// emptyBodyHash belongs to a response without a body, which is never stored.
+var emptyBodyHash = fmt.Sprintf("%x", sha256.Sum256(nil))
 
 // lockMonitorStatus serializes the monitor_status read-modify-write for a
 // single monitor so concurrent writers (the local worker and remote agent
@@ -159,6 +173,10 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 	}
 
 	cr := buildCheckResult(mon, result, finalStatus)
+	if stored, ok := p.storedBodies.Load(mon.ID); ok && stored.(storedBody).hash == result.BodyHash &&
+		now.Sub(stored.(storedBody).at) < bodyRefresh {
+		cr.Body = ""
+	}
 
 	// Checks that failed without a body may lie between the two versions. The
 	// (up to 1MB) body is only loaded when the hash actually changed.
@@ -166,9 +184,12 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 	bodyChanged := mon.TrackChanges && result.BodyHash != "" &&
 		status.LastBodyHash != "" && status.LastBodyHash != result.BodyHash
 	if bodyChanged {
-		prevBody, err := p.store.GetCheckBody(ctx, mon.ID, status.LastBodyHash)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			p.logger.Error("read previous body", "monitor_id", mon.ID, "error", err)
+		var prevBody string
+		if status.LastBodyHash != emptyBodyHash {
+			prevBody, err = p.store.GetCheckBody(ctx, mon.ID, status.LastBodyHash)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				p.logger.Error("read previous body", "monitor_id", mon.ID, "error", err)
+			}
 		}
 		effects.ContentChange = contentChange(status.LastBodyHash, result.BodyHash, prevBody, storage.CleanText(result.Body))
 	}
@@ -191,6 +212,9 @@ func (p *Pipeline) handleResult(ctx context.Context, wr WorkerResult) {
 			p.logger.Error("record monitor check", "monitor_id", mon.ID, "error", err)
 		}
 		return
+	}
+	if cr.Body != "" && cr.BodyHash != "" {
+		p.storedBodies.Store(mon.ID, storedBody{hash: cr.BodyHash, at: now})
 	}
 	p.commitSourceResult(mon, prepared)
 	p.publishEffects(mon, &effects)
@@ -562,8 +586,6 @@ func contentChange(oldHash, newHash, oldBody, newBody string) *storage.ContentCh
 		OldHash: oldHash,
 		NewHash: newHash,
 		Diff:    diff.Compute(oldBody, newBody),
-		OldBody: oldBody,
-		NewBody: newBody,
 	}
 }
 
