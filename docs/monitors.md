@@ -399,6 +399,8 @@ The status must be 200 or 204. From 2 seconds the monitor is degraded, and from 
 
 Checks continue during maintenance. Asura waits until the window ends to announce a new incident or a [severity increase](notifications.html#severity) that still applies. Acknowledging a new incident suppresses its opening alert. If an incident was already announced, Asura still sends its resolution during maintenance.
 
+These checks do not count towards uptime and [SLA](sla.html#error-budget), whether they are up or down. That is decided when a check is saved, so adding, changing or deleting a window later does not change the uptime of the past. A result that an [agent](#agents) sends late is judged by when its check started, but for manual maintenance by whether that is on when the result arrives. The checks stay in the list of checks, but the response times on the dashboard and in the 30-day chart leave them out.
+
 | Mode | Active |
 | --- | --- |
 | One time | From start to end |

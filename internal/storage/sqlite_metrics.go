@@ -214,8 +214,9 @@ func (s *SQLStore) GetLatestResponseTimes(ctx context.Context, access ...Monitor
 	return result, nil
 }
 
-// GetMonitorHours returns the hours with checks of each monitor, oldest first.
-// The first and last hour hold only what lies between from and to.
+// GetMonitorHours returns the hours with checks of each monitor, oldest first,
+// without the checks during maintenance. The first and last hour hold only what
+// lies between from and to.
 //
 // Closed hours come from their summaries, which saves reading every check. The
 // checks themselves are read where a summary is missing or partly outside the
@@ -253,14 +254,14 @@ func (s *SQLStore) GetMonitorHours(ctx context.Context, monitorIDs []int64, from
 		   SELECT m.id FROM monitors m WHERE m.id IN (`+placeholders+`) AND m.type NOT IN ('manual','heartbeat')`+clause+`
 		 ), ends AS (
 		   SELECT c.monitor_id, c.created_at, c.status, c.response_time FROM picked CROSS JOIN check_results c
-		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe'
+		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe' AND c.maintenance=0
 		   UNION ALL
 		   SELECT c.monitor_id, c.created_at, c.status, c.response_time FROM picked CROSS JOIN check_results c
-		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe'
+		   WHERE c.monitor_id=picked.id AND c.created_at>=? AND c.created_at<? AND c.observation_kind='probe' AND c.maintenance=0
 		 )
 		 SELECT h.monitor_id, h.hour, h.total, h.up_count, CASE WHEN h.down_count=0 THEN h.avg_rt ELSE (
 		   SELECT `+response+` FROM check_results c
-		   WHERE c.monitor_id=h.monitor_id AND c.created_at>=h.hour || ':00' AND c.created_at<h.hour || ':99' AND c.observation_kind='probe') END
+		   WHERE c.monitor_id=h.monitor_id AND c.created_at>=h.hour || ':00' AND c.created_at<h.hour || ':99' AND c.observation_kind='probe' AND c.maintenance=0) END
 		 FROM picked CROSS JOIN check_result_hourly h
 		 WHERE h.monitor_id=picked.id AND h.hour>=? AND h.hour<? AND h.observation_kind='probe'
 		 UNION ALL

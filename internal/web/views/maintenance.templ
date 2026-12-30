@@ -107,7 +107,7 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 				data-draft={ maintenanceRecord(p.Draft.MaintenanceWindow, p.Draft.AllMonitors) }
 			}
 		>
-			@PageHeader(PageHeaderParams{Title: "Maintenance", Subtitle: "Checks continue while incident notifications are paused."}) {
+			@PageHeader(PageHeaderParams{Title: "Maintenance", Subtitle: "Checks continue, but do not count towards uptime. Incident notifications are paused."}) {
 				if p.HasCapability("maintenance.create") {
 					@ToolbarNewButtonClick("create()", "New window")
 				}

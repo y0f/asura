@@ -45,7 +45,7 @@ An alert is saved in the same transaction as the change it reports, with a row f
 
 SQLite runs in WAL mode, with one connection that writes and a pool that reads.
 
-Checks are summed up by hour and by day, and the source of every check is kept with it: only real checks count towards uptime, not statuses set by hand.
+Checks are summed up by hour and by day, and the source of every check is kept with it: only real checks count towards uptime, not statuses set by hand. Checks during maintenance are marked when they are saved, and left out of the sums.
 
 The [PostgreSQL build](deployment.html#optional-postgresql-build) has the same shape: one writer, and a lock that keeps a second server out. Most queries are shared, but each database has its own hand-written schema. Standard binaries do not contain the PostgreSQL driver, and agents contain no database at all.
 

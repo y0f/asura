@@ -108,7 +108,7 @@ func dailyUptimeQuery(ctx context.Context, reader monitorReadQuery, monitorID in
 	// Checks can be kept longer than the hourly sums.
 	firstSum, _ := time.Parse(hourFormat, purged)
 	const checks = `SELECT SUBSTR(created_at,1,10), 1, CASE WHEN status='up' THEN 1 ELSE 0 END, CASE WHEN status='down' THEN 1 ELSE 0 END
-		FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND created_at>=? AND created_at<?`
+		FROM check_results WHERE monitor_id=? AND observation_kind='probe' AND maintenance=0 AND created_at>=? AND created_at<?`
 	for _, gap := range gaps {
 		// Whole hours from first until closed come from their sums.
 		first, closed := gap[0].Add(time.Hour-1).Truncate(time.Hour), gap[1].Truncate(time.Hour)

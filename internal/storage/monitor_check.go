@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // ErrStaleMonitorCheck means a job no longer describes an enabled, authorized
@@ -65,8 +66,17 @@ func (s *SQLStore) RecordMonitorCheck(ctx context.Context, expected *Monitor, re
 			return ErrStaleMonitorCheck
 		}
 	}
+	// Marked here, so a later edit of the window does not change past uptime.
+	checkedAt := time.Now()
+	if !result.CreatedAt.IsZero() && result.CreatedAt.Before(checkedAt) {
+		checkedAt = result.CreatedAt // An agent can report it after the window.
+	}
+	maintenance, err := monitorInMaintenance(ctx, tx, expected.ID, checkedAt)
+	if err != nil {
+		return fmt.Errorf("check maintenance: %w", err)
+	}
 	saved := *result
-	if err := insertCheckResult(ctx, tx, &saved); err != nil {
+	if err := insertCheckResult(ctx, tx, &saved, maintenance); err != nil {
 		return err
 	}
 	var savedStatus MonitorStatus

@@ -1,0 +1,1 @@
+ALTER TABLE check_results ADD COLUMN maintenance BIGINT NOT NULL DEFAULT 0;
