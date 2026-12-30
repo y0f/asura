@@ -86,6 +86,7 @@ func (c *WebSocketChecker) Check(ctx context.Context, monitor *model.Monitor) (*
 		}, nil
 	}
 	defer func() { _ = conn.CloseNow() }()
+	conn.SetReadLimit(maxBodyRead)
 
 	if settings.SendMessage != "" {
 		err := conn.Write(ctx, websocket.MessageText, []byte(settings.SendMessage))

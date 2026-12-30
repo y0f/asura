@@ -113,3 +113,28 @@ func TestWebSocketRedirectsAreBoundedAndStillSupportShortChains(t *testing.T) {
 		})
 	}
 }
+
+func TestWebSocketReadsALongReply(t *testing.T) {
+	for _, tc := range []struct {
+		size int
+		want string
+	}{{40 << 10, "up"}, {maxBodyRead + 1, "down"}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer conn.CloseNow()
+			// The checker may hang up on a reply that is too long.
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte("pong"+strings.Repeat("x", tc.size-len("pong"))))
+			_, _, _ = conn.Read(r.Context())
+		}))
+		monitor := &model.Monitor{Target: srv.URL, Timeout: 5, Settings: mustJSON(t, model.WebSocketSettings{ExpectReply: "pong"})}
+		result, err := (&WebSocketChecker{AllowPrivate: true}).Check(t.Context(), monitor)
+		srv.Close()
+		if err != nil || result.Status != tc.want {
+			t.Errorf("reply of %d bytes: %+v %v, want %s", tc.size, result, err, tc.want)
+		}
+	}
+}
