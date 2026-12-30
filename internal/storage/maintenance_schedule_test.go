@@ -44,7 +44,12 @@ func TestMonthlyMaintenanceUsesTheLastDayOfAShortMonth(t *testing.T) {
 func TestRecurringMaintenanceWaitsForItsFirstWindow(t *testing.T) {
 	start := time.Date(2027, 3, 31, 23, 0, 0, 500, time.UTC)
 	for _, recurring := range []string{"daily", "weekly", "monthly"} {
-		mw := &MaintenanceWindow{Recurring: recurring, StartTime: start, EndTime: start.Add(2 * time.Hour)}
+		s := testStore(t)
+		mon := createTestMonitor(t, s, t.Context(), recurring)
+		mw := &MaintenanceWindow{Name: recurring, Recurring: recurring, StartTime: start, EndTime: start.Add(2 * time.Hour)}
+		if err := s.CreateMaintenanceWindow(t.Context(), mw); err != nil {
+			t.Fatal(err)
+		}
 		previous := map[string]time.Time{
 			"daily":   start.AddDate(0, 0, -1),
 			"weekly":  start.AddDate(0, 0, -7),
@@ -60,8 +65,9 @@ func TestRecurringMaintenanceWaitsForItsFirstWindow(t *testing.T) {
 			{"the first window", start.Add(time.Minute), true},
 			{"the first window, past midnight", start.Add(90 * time.Minute), true},
 		} {
-			if got := isInWindow(mw, tc.at); got != tc.want {
-				t.Errorf("%s, %s: %v, want %v", recurring, tc.name, got, tc.want)
+			got, err := s.IsMonitorInMaintenance(t.Context(), mon.ID, tc.at)
+			if err != nil || got != tc.want {
+				t.Errorf("%s, %s: %v %v, want %v", recurring, tc.name, got, err, tc.want)
 			}
 		}
 	}

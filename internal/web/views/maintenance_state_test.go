@@ -1,6 +1,7 @@
 package views
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,13 @@ func TestRecurringMaintenanceIsScheduledUntilItsFirstWindow(t *testing.T) {
 		window := &storage.MaintenanceWindow{Recurring: tc.recurring, StartTime: start, EndTime: start.Add(time.Minute)}
 		if got, _ := maintenanceState(window); got != tc.want {
 			t.Errorf("%s from %s: %q, want %q", tc.recurring, tc.start, got, tc.want)
+		}
+		var page strings.Builder
+		if err := MaintenanceListPage(MaintenanceListParams{Windows: []*storage.MaintenanceWindow{window}}).Render(t.Context(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := strings.Contains(page.String(), ", from "), tc.want == "Scheduled"; got != want {
+			t.Errorf("%s from %s: shows the first date = %v, want %v", tc.recurring, tc.start, got, want)
 		}
 	}
 }
