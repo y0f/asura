@@ -10,6 +10,7 @@
 ### Fixed
 
 - A worsening incident alerts channels again, even if someone acknowledged the earlier warning.
+- A mistyped `subscriptions.smtp.tls_mode` stops the server at startup. Before, it allowed mail to subscribers without encryption
 
 ### Security
 

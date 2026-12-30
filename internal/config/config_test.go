@@ -43,6 +43,16 @@ func TestValidate(t *testing.T) {
 		}
 	})
 
+	for _, mode := range []string{"", "none", "starttls", "starttls_required", "smtps"} {
+		t.Run("subscription tls_mode "+mode, func(t *testing.T) {
+			c := valid()
+			c.Subscriptions = SubscriptionsConfig{Enabled: true, SMTP: SMTPConfig{TLSMode: mode}}
+			if err := c.Validate(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
 	tests := []struct {
 		name   string
 		modify func(*Config)
@@ -127,6 +137,13 @@ func TestValidate(t *testing.T) {
 			name:   "invalid log level",
 			modify: func(c *Config) { c.Logging.Level = "trace" },
 			errSub: "logging.level",
+		},
+		{
+			name: "mistyped subscription tls_mode",
+			modify: func(c *Config) {
+				c.Subscriptions = SubscriptionsConfig{Enabled: true, SMTP: SMTPConfig{Host: "smtp.example.com", TLSMode: "starttls-required"}}
+			},
+			errSub: "subscriptions.smtp.tls_mode",
 		},
 	}
 
