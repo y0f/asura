@@ -779,7 +779,7 @@ func TestShutdownDoesNotWaitForAnOutcomeForever(t *testing.T) {
 }
 
 func TestEscalationsAreUrgent(t *testing.T) {
-	if _, severity := pagerdutyAction(storage.EventIncidentEscalated); severity != "critical" {
+	if _, severity := pagerdutyAction(&Payload{EventType: storage.EventIncidentEscalated}); severity != "critical" {
 		t.Errorf("PagerDuty severity %q", severity)
 	}
 	if got := pushoverPriority(0, storage.EventIncidentEscalated); got != 1 {

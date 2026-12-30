@@ -48,7 +48,9 @@ func (s *OpsgenieSender) Send(ctx context.Context, channel *storage.Notification
 func opsgenieCreate(ctx context.Context, baseURL, apiKey, alias string, payload *Payload) error {
 	priority := "P1"
 	switch payload.EventType {
-	case "incident.reminder", "content.changed":
+	case "incident.created", "incident.reminder":
+		priority = opsgeniePriority(payload.severity())
+	case "content.changed":
 		priority = "P3"
 	case storage.EventMaintenanceStarted:
 		priority = "P5"
@@ -68,6 +70,17 @@ func opsgenieCreate(ctx context.Context, baseURL, apiKey, alias string, payload 
 	}
 
 	return opsgeniePost(ctx, baseURL+"/v2/alerts", apiKey, alert)
+}
+
+func opsgeniePriority(severity string) string {
+	switch severity {
+	case "major":
+		return "P2"
+	case "minor", "warning":
+		return "P3"
+	default:
+		return "P1"
+	}
 }
 
 func opsgenieAck(ctx context.Context, baseURL, apiKey, alias string) error {
