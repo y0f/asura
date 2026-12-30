@@ -234,7 +234,23 @@ func (c *Config) Validate() error {
 	if err := validateRolesAndAPIKeys(c.Auth.Roles, c.Auth.APIKeys); err != nil {
 		return err
 	}
+	if err := c.validateSubscriptions(); err != nil {
+		return err
+	}
 	return validateLogLevel(c.Logging.Level)
+}
+
+// validateSubscriptions refuses a mistyped tls_mode, which would otherwise
+// allow mail to be sent without encryption.
+func (c *Config) validateSubscriptions() error {
+	if !c.Subscriptions.Enabled {
+		return nil
+	}
+	switch c.Subscriptions.SMTP.TLSMode {
+	case "", "none", "starttls", "starttls_required", "smtps":
+		return nil
+	}
+	return fmt.Errorf("subscriptions.smtp.tls_mode must be none, starttls, starttls_required or smtps")
 }
 
 func (c *Config) validateAuth() error {
