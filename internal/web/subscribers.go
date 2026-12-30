@@ -83,6 +83,8 @@ func subscriptionRejection(subscription string, err error) string {
 	switch {
 	case errors.Is(err, storage.ErrSubscriberLimit):
 		return "This status page is not accepting new subscribers."
+	case errors.Is(err, app.ErrNoSubscriberEmail):
+		return "This status page does not send email. Use a webhook instead."
 	case kind == app.Unavailable:
 		return "Confirmation email unavailable. Try again later."
 	case kind != app.Invalid:

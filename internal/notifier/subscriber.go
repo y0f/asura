@@ -99,12 +99,13 @@ type subscriberIncident struct {
 	StartedAt string `json:"started_at"`
 }
 
-func (n *SubscriberNotifier) mailConfigured() bool { return n.smtp.Host != "" && n.smtp.From != "" }
+// MailConfigured reports whether there is a mail server to send email with.
+func (n *SubscriberNotifier) MailConfigured() bool { return n.smtp.Host != "" && n.smtp.From != "" }
 
 // QueueConfirmationEmail durably queues the message a new subscriber confirms
 // their address with.
 func (n *SubscriberNotifier) QueueConfirmationEmail(ctx context.Context, sub *storage.StatusPageSubscriber) error {
-	if !n.mailConfigured() {
+	if !n.MailConfigured() {
 		return errMailNotConfigured
 	}
 	return n.store.EnqueueSubscriberConfirmation(ctx, sub.ID)
@@ -174,7 +175,7 @@ func (n *SubscriberNotifier) sendConfirmationEmail(ctx context.Context, sub *sto
 }
 
 func (n *SubscriberNotifier) sendMail(ctx context.Context, message mailMessage) error {
-	if !n.mailConfigured() {
+	if !n.MailConfigured() {
 		return permanent(errMailNotConfigured)
 	}
 	relay := mailer{Host: n.smtp.Host, Port: n.smtp.Port, Username: n.smtp.Username,

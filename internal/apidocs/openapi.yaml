@@ -839,7 +839,7 @@ paths:
       operationId: subscribe
       tags: [subscribers]
       summary: Subscribe to a page
-      description: Email addresses receive a confirmation link first. Webhooks are active immediately. The page needs both `enabled` and `api_enabled`.
+      description: Email addresses receive a confirmation link first. Webhooks are active immediately. The page needs both `enabled` and `api_enabled`. Without a mail server in `subscriptions.smtp`, `email` is answered with 503.
       security: [{}, {PagePassword: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SubscriptionInput"}, examples: {
         Email: {value: {type: email, email: alerts@example.com}}, Webhook: {value: {type: webhook, webhook_url: "https://example.com/hook"}}}}}}

@@ -35,7 +35,9 @@ func (p PublicStatusPageParams) subscription() SubscriptionDraft {
 	if p.Subscription != nil {
 		draft = *p.Subscription
 	}
-	if draft.Type != "webhook" {
+	if !p.SendsEmail {
+		draft.Type = "webhook"
+	} else if draft.Type != "webhook" {
 		draft.Type = "email"
 	}
 	return draft
@@ -53,6 +55,7 @@ type PublicStatusPageParams struct {
 	Incidents            []*storage.Incident
 	HasIncidents         bool
 	SubscriptionsEnabled bool
+	SendsEmail           bool
 	Message              string
 	// Subscription is a rejected subscription, shown again in its form.
 	Subscription *SubscriptionDraft
