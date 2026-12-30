@@ -13,7 +13,7 @@
 
 ### Security
 
-- Changing the server or topic of an ntfy channel needs the passwords in its addresses again, except for super admins. Before, someone who may edit the channel could have a hidden password sent to a server of their own
+- Changing the server or topic of an ntfy channel, or the room of a Matrix channel, needs the passwords in its addresses again, except for super admins. Before, someone who may edit the channel could have a hidden password sent to a server of their own
 
 ## v4.1.2
 
