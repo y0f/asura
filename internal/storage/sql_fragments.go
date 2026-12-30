@@ -12,7 +12,8 @@ func (dialect sqlDialect) noCase(expression string) string {
 
 func (dialect sqlDialect) like(expression, pattern string) string {
 	if dialect == postgresDialect {
-		return expression + ` COLLATE "C" ILIKE ` + pattern
+		// Without ESCAPE, PostgreSQL gives a backslash a meaning SQLite does not.
+		return expression + ` COLLATE "C" ILIKE ` + pattern + ` ESCAPE ''`
 	}
 	return expression + " LIKE " + pattern
 }
