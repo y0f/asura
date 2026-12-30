@@ -71,6 +71,17 @@ func TestUptimeLeavesOutChecksDuringMaintenance(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		for _, maxPoints := range []int{1, 500} {
+			points, err := s.GetResponseTimeSeries(t.Context(), worked.ID, now.AddDate(0, 0, -30), now, maxPoints)
+			if err != nil || len(points) == 0 {
+				t.Errorf("%s: chart %+v, %v", source, points, err)
+			}
+			for _, point := range points {
+				if point.ResponseTime != 100 {
+					t.Errorf("%s: chart has %d ms, want only the checks at 100 ms", source, point.ResponseTime)
+				}
+			}
+		}
 		for _, tc := range []struct {
 			monitor         *Monitor
 			total, up, down int64
