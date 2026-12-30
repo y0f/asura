@@ -3,6 +3,7 @@ package checker
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -583,10 +584,33 @@ func TestHTTPCheckerMTLS(t *testing.T) {
 		if result.Status != "down" {
 			t.Fatalf("expected down, got %s", result.Status)
 		}
-		if !strings.Contains(result.Message, "mtls config failed") {
-			t.Errorf("expected mtls error message, got %q", result.Message)
+		if !strings.Contains(result.Message, "invalid TLS settings") {
+			t.Errorf("expected TLS error message, got %q", result.Message)
 		}
 	})
+}
+
+func TestHTTPCheckerPrivateCA(t *testing.T) {
+	target := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer target.Close()
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: target.Certificate().Raw}))
+
+	for _, tt := range []struct{ name, ca, status, message string }{
+		{"trusted", ca, "up", ""},
+		{"not set", "", "down", "unknown authority"},
+		{"unreadable", "not-a-cert", "down", "invalid TLS settings"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			settings, _ := json.Marshal(storage.HTTPSettings{MTLSCACert: tt.ca})
+			result, err := (&HTTPChecker{AllowPrivate: true}).Check(t.Context(), &storage.Monitor{Target: target.URL, Timeout: 5, Settings: settings})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Status != tt.status || !strings.Contains(result.Message, tt.message) {
+				t.Errorf("got %s %q, want %s %q", result.Status, result.Message, tt.status, tt.message)
+			}
+		})
+	}
 }
 
 func TestHTTPCheckerNoRedirects(t *testing.T) {

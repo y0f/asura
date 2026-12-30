@@ -80,7 +80,7 @@ var messageFields = []struct{ prefix, field string }{
 	{"oauth2 scopes", "settings_oauth2_scopes"},
 	{"oauth2 audience", "settings_oauth2_audience"},
 	{"mTLS client key", "settings_mtls_client_key"},
-	{"mTLS CA", "settings_mtls_ca_cert"},
+	{"CA certificate", "settings_mtls_ca_cert"},
 	{"mTLS", "settings_mtls_client_cert"},
 	{"unsupported DNS record", "settings_record_type"},
 	{"invalid TLS expiry", "settings_warn_days_before"},

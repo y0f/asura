@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"encoding/pem"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -164,6 +165,31 @@ func TestAssembleSettingsHTTPMaxRedirectsZero(t *testing.T) {
 
 	if s.FollowRedirects == nil || *s.FollowRedirects != false {
 		t.Error("follow_redirects should be false when max_redirects=0")
+	}
+}
+
+func TestMonitorFormTakesPrivateCAWithoutMTLS(t *testing.T) {
+	h, store := storeHandler(t)
+	post := func(ca string) string {
+		w := httptest.NewRecorder()
+		h.MonitorCreate(w, adminRequest("POST", "/monitors", httpMonitorForm("token", url.Values{"settings_mtls_ca_cert": {ca}})))
+		return w.Body.String()
+	}
+
+	if page := post("not-a-cert"); !strings.Contains(page, `data-field="settings_mtls_ca_cert"`) {
+		t.Error("the rejected form does not point at the CA certificate")
+	}
+	server := httptest.NewTLSServer(nil)
+	defer server.Close()
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+	post(ca)
+	saved, err := store.GetMonitor(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s storage.HTTPSettings
+	if err := json.Unmarshal(saved.Settings, &s); err != nil || s.MTLSCACert != ca || s.MTLSEnabled {
+		t.Errorf("settings = %s, %v", saved.Settings, err)
 	}
 }
 

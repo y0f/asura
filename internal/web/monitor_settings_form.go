@@ -122,8 +122,8 @@ func assembleHTTPSettings(r *http.Request) storage.HTTPSettings {
 	if s.MTLSEnabled {
 		s.MTLSClientCert = r.FormValue("settings_mtls_client_cert")
 		s.MTLSClientKey = r.FormValue("settings_mtls_client_key")
-		s.MTLSCACert = r.FormValue("settings_mtls_ca_cert")
 	}
+	s.MTLSCACert = r.FormValue("settings_mtls_ca_cert")
 	return s
 }
 

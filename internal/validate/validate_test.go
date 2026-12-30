@@ -811,7 +811,12 @@ func TestValidateHTTPSettingsMTLS(t *testing.T) {
 				MTLSClientKey:  keyPEM,
 				MTLSCACert:     "not-a-cert",
 			},
-			wantErr: "mTLS CA certificate is not valid PEM",
+			wantErr: "CA certificate is not valid PEM",
+		},
+		{
+			name:    "invalid CA cert without mtls",
+			s:       storage.HTTPSettings{MTLSCACert: "not-a-cert"},
+			wantErr: "CA certificate is not valid PEM",
 		},
 		{
 			name: "valid with cert and key",
