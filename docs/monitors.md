@@ -316,7 +316,9 @@ url=https://monitor.example.com/api/v1/heartbeat/YOUR_TOKEN
 if /usr/local/bin/backup; then
   curl --fail --silent "$url"
 else
+  status=$?
   curl --fail --silent "$url/fail"
+  exit $status
 fi
 ```
 

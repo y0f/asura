@@ -112,8 +112,14 @@ func (w *HeartbeatWatcher) resendIfNeeded(ctx context.Context, hb *storage.Heart
 	// reminders are disabled.
 	inc, err := w.store.GetOpenIncident(ctx, mon.ID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && inc == nil) {
+		status, err := w.store.GetMonitorStatus(ctx, mon.ID)
+		if err != nil {
+			w.logger.Error("heartbeat watcher: get status", "monitor_id", mon.ID, "error", err)
+			return
+		}
+		// A report goes down at the time of the ping, a missed one later.
 		cause := heartbeatMissed
-		if time.Since(*hb.LastPingAt) <= time.Duration(mon.Interval+hb.Grace)*time.Second {
+		if status.LastCheckAt != nil && hb.LastPingAt != nil && status.LastCheckAt.Equal(*hb.LastPingAt) {
 			cause = heartbeatFailed
 		}
 		w.pipeline.processFailure(ctx, mon, "down", cause)

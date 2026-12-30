@@ -259,6 +259,27 @@ func TestPausedHeartbeatFailureOpensNoIncident(t *testing.T) {
 	}
 }
 
+func TestLateRetryKeepsTheReportedCause(t *testing.T) {
+	base, _ := newCountingPipeline(t)
+	s := &failingIncidentStore{countingStore: base, failures: 1}
+	ctx := t.Context()
+	mon := createTestHeartbeat(t, s, &storage.Monitor{Interval: 86400}, &storage.Heartbeat{Token: "job"})
+	logger := discardLogger()
+	p := NewPipeline(s, checker.NewRegistry(), incident.NewManager(s, logger), 1, false, logger)
+	if err := p.ProcessHeartbeatPing(ctx, mon.ID, "job", "down"); err != nil {
+		t.Fatal(err)
+	}
+	// With a shorter interval, the reported failure is past its deadline too.
+	mon.Interval = -1
+	if err := s.UpdateMonitor(ctx, mon); err != nil {
+		t.Fatal(err)
+	}
+	NewHeartbeatWatcher(s, p, time.Second, logger).check(ctx)
+	if inc, err := s.GetOpenIncident(ctx, mon.ID); err != nil || inc.Cause != heartbeatFailed {
+		t.Fatalf("late retry opened %+v %v", inc, err)
+	}
+}
+
 type heldHeartbeatExpiryStore struct {
 	*storage.SQLStore
 	expired chan struct{}
