@@ -127,7 +127,7 @@ templ dashboardIncidents(p LayoutParams, incidents []*storage.Incident) {
 			<a href={ templ.SafeURL(p.BasePath + "/incidents") } class="text-link" aria-label="View all incidents">View all</a>
 		</div>
 		<div class="panel">
-			<table class="data-table">
+			<table class="data-table table-stacked">
 				<thead>
 					<tr>
 						<th scope="col">Monitor</th>
@@ -151,8 +151,8 @@ templ dashboardIncidents(p LayoutParams, incidents []*storage.Incident) {
 								}
 							</td>
 							<td class="w-full max-w-90 truncate" title={ p.incidentCause(inc) }>{ p.incidentCause(inc) }</td>
-							<td class="hidden text-right lg:table-cell">@Timestamp(inc.StartedAt, "minute")</td>
-							<td class="num text-right whitespace-nowrap">{ IncidentDuration(inc.StartedAt, inc.ResolvedAt) }</td>
+							<td class="hidden text-right lg:table-cell" data-label="Opened">@Timestamp(inc.StartedAt, "minute")</td>
+							<td class="num text-right whitespace-nowrap" data-label="Duration">{ IncidentDuration(inc.StartedAt, inc.ResolvedAt) }</td>
 						</tr>
 					}
 				</tbody>
@@ -162,7 +162,7 @@ templ dashboardIncidents(p LayoutParams, incidents []*storage.Incident) {
 }
 
 templ dashboardMonitors(p DashboardParams) {
-	<table class="data-table">
+	<table class="data-table table-stacked">
 		<thead>
 			<tr>
 				<th scope="col">Monitor</th>
@@ -182,9 +182,9 @@ templ dashboardMonitors(p DashboardParams) {
 						<a href={ templ.SafeURL(fmt.Sprintf("%s/monitors/%d", p.BasePath, m.ID)) } class="row-title">{ m.Name }</a>
 					</th>
 					<td>@StatusPill(m.Status)</td>
-					<td class={ "num text-right whitespace-nowrap", templ.KV(limitColor(p.ResponseTimes[m.ID], p.ResponseLimits[m.ID]), m.Status != "paused") }>{ p.responseTime(m) }</td>
-					<td class="num text-right">{ p.uptime(m).percent() }</td>
-					<td class="hidden lg:table-cell">@responseTimeLine(m, p.Hours[m.ID])</td>
+					<td class={ "num text-right whitespace-nowrap", templ.KV(limitColor(p.ResponseTimes[m.ID], p.ResponseLimits[m.ID]), m.Status != "paused") } data-label="Response">{ p.responseTime(m) }</td>
+					<td class="num text-right" data-label="Uptime 24h">{ p.uptime(m).percent() }</td>
+					<td class="hidden lg:table-cell" data-label="Response time 24h">@responseTimeLine(m, p.Hours[m.ID])</td>
 					<td class="hidden whitespace-nowrap text-muted lg:table-cell">{ TypeLabel(m.Type) }</td>
 					<td class="hidden max-w-70 truncate font-mono xl:table-cell" title={ monitorTargetLabel(m) }>
 						if target := monitorTargetLabel(m); target != "" {
@@ -193,7 +193,7 @@ templ dashboardMonitors(p DashboardParams) {
 							—
 						}
 					</td>
-					<td class="num hidden text-right text-muted md:table-cell">@LastCheck(m)</td>
+					<td class="num hidden text-right text-muted md:table-cell" data-label="Last check">@LastCheck(m)</td>
 				</tr>
 			}
 		</tbody>
