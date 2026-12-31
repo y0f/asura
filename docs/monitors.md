@@ -420,7 +420,7 @@ These checks do not count towards uptime and [SLA](sla.html#error-budget), wheth
 | --- | --- |
 | One time | From start to end |
 | Daily, weekly, monthly | From the first one on, at the same time and for as long. A month without the day of the first one uses its last day |
-| Cron expression | From each time the expression matches, for as long as start to end |
+| Cron expression | From each time the expression matches, for as long as you enter. In the API, that is the time from `start_time` to `end_time` |
 | Manual | While you have it switched on |
 
 Maintenance that repeats keeps its time of day in its **time zone**, also when daylight saving time begins or ends. Without a time zone, a cron expression follows the server's clock and the others follow UTC.

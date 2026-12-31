@@ -96,7 +96,7 @@ func formInt(r *http.Request, name string) int {
 func formSeconds(r *http.Request, name string) int {
 	amount := formInt(r, name)
 	unit := formInt(r, name+"_unit")
-	if unit <= 0 || amount > math.MaxInt/unit {
+	if unit <= 0 || amount < 0 || amount > math.MaxInt/unit {
 		return amount
 	}
 	return amount * unit
