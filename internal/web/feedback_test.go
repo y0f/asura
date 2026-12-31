@@ -103,6 +103,46 @@ func TestMonitorListPageSize(t *testing.T) {
 	}
 }
 
+func TestMonitorListStartsWithWhatIsDown(t *testing.T) {
+	h, store := storeHandler(t)
+	ctx := context.Background()
+	for i := range monitorsPerPage + 1 {
+		status := "up"
+		if i == monitorsPerPage {
+			status = "down"
+		}
+		mon := &storage.Monitor{Name: fmt.Sprintf("listed-%02d", i), Type: "manual", Target: "manual", Interval: 60, Timeout: 10, Enabled: true}
+		if err := store.CreateMonitor(ctx, mon); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.UpsertMonitorStatus(ctx, &storage.MonitorStatus{MonitorID: mon.ID, Status: status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string]struct {
+		first, next string
+		clear       bool
+	}{
+		"":             {"listed-15", "/monitors?page=2", false},
+		"?sort=status": {"listed-15", "/monitors?page=2", false},
+		"?sort=wrong":  {"listed-15", "/monitors?page=2", false},
+		"?sort=name":   {"listed-00", "/monitors?page=2&sort=name", true},
+	} {
+		w := httptest.NewRecorder()
+		h.Monitors(w, adminRequest("GET", "/monitors"+query, nil))
+		body := html.UnescapeString(w.Body.String())
+		if at := strings.Index(body, "listed-"); at < 0 || !strings.HasPrefix(body[at:], want.first) {
+			t.Errorf("%q does not start with %s", query, want.first)
+		}
+		if !strings.Contains(body, `"`+want.next+`"`) {
+			t.Errorf("%q: the next page is not %s", query, want.next)
+		}
+		if strings.Contains(body, `class="text-link">Clear</a>`) != want.clear {
+			t.Errorf("%q: Clear shown = %v, want %v", query, !want.clear, want.clear)
+		}
+	}
+}
+
 func TestMonitorFormKeepsRedirectsOff(t *testing.T) {
 	for settings, want := range map[string]int{
 		`{"follow_redirects":false}`:                   0,

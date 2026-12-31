@@ -118,7 +118,7 @@ func (p MonitorListParams) query() url.Values {
 	if p.StatusFilter != "" {
 		q.Set("status", p.StatusFilter)
 	}
-	if p.SortParam != "" {
+	if p.sorted() {
 		q.Set("sort", p.SortParam)
 	}
 	return q
@@ -130,13 +130,18 @@ func (p MonitorListParams) pageHref(page int) string {
 	return p.BasePath + "/monitors?" + q.Encode()
 }
 
+// sorted reports whether another order than the default, by status, was chosen.
+func (p MonitorListParams) sorted() bool {
+	return p.SortParam != "" && p.SortParam != "status"
+}
+
 func (p MonitorListParams) filtered() bool {
 	return p.Type != "" || p.Search != "" || p.TagFilter != nil || p.GroupFilter != nil || p.StatusFilter != ""
 }
 
 func (p MonitorListParams) filterCount() int {
 	count := 0
-	for _, active := range []bool{p.Type != "", p.TagFilter != nil, p.GroupFilter != nil, p.StatusFilter != "", p.SortParam != ""} {
+	for _, active := range []bool{p.Type != "", p.TagFilter != nil, p.GroupFilter != nil, p.StatusFilter != "", p.sorted()} {
 		if active {
 			count++
 		}

@@ -76,15 +76,15 @@ templ monitorFilters(p MonitorListParams) {
 					</select>
 				}
 				<select name="sort" class="form-select" aria-label="Sort by">
-					<option value="">Sort by name</option>
-					<option value="status" selected?={ p.SortParam == "status" }>Sort by status</option>
+					<option value="">Sort by status</option>
+					<option value="name" selected?={ p.SortParam == "name" }>Sort by name</option>
 					<option value="last_check" selected?={ p.SortParam == "last_check" }>Sort by last check</option>
 					<option value="response_time" selected?={ p.SortParam == "response_time" }>Sort by response time</option>
 				</select>
 				<button type="submit" class="btn-secondary">Apply</button>
 			</div>
 		</details>
-		if p.filtered() || p.SortParam != "" {
+		if p.filtered() || p.sorted() {
 			<a href={ templ.SafeURL(p.BasePath + "/monitors") } class="text-link">Clear</a>
 		}
 	</form>
