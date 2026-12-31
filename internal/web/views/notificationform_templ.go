@@ -28,9 +28,15 @@ func notificationField(kind, key, label, width, hint string, attrs templ.Attribu
 	return f
 }
 
+func optional(f Field) Field {
+	f.Optional = true
+	return f
+}
+
 // notificationSecret is a notificationField whose saved value is never shown.
 func notificationSecret(kind, key, label, width, example string, required bool) Field {
 	f := notificationField(kind, key, label, width, "", templ.Attributes{"autocomplete": "off", ":placeholder": "secretHint('" + key + "', '" + example + "')"})
+	f.Optional = !required
 	if required {
 		f.Attrs[":required"] = "needs('" + kind + "', '" + key + "')"
 	}
@@ -105,7 +111,7 @@ func removeSecret(key string) templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression("kept('" + key + "')").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 38, Col: 36}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 44, Col: 36}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 		if templ_7745c5c3_Err != nil {
@@ -118,7 +124,7 @@ func removeSecret(key string) templ.Component {
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(key).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 40, Col: 58}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 46, Col: 58}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 		if templ_7745c5c3_Err != nil {
@@ -131,7 +137,7 @@ func removeSecret(key string) templ.Component {
 		var templ_7745c5c3_Var6 string
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression("!kept('" + key + "')").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 40, Col: 118}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 46, Col: 118}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 		if templ_7745c5c3_Err != nil {
@@ -144,7 +150,7 @@ func removeSecret(key string) templ.Component {
 		var templ_7745c5c3_Var7 string
 		templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression("clearSecrets.includes('" + key + "')").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 43, Col: 52}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 49, Col: 52}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 		if templ_7745c5c3_Err != nil {
@@ -183,7 +189,7 @@ func removeURLPassword(key string) templ.Component {
 		var templ_7745c5c3_Var9 string
 		templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression("kept('" + key + "')").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 49, Col: 36}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 55, Col: 36}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
 		if templ_7745c5c3_Err != nil {
@@ -196,7 +202,7 @@ func removeURLPassword(key string) templ.Component {
 		var templ_7745c5c3_Var10 string
 		templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(key).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 52, Col: 58}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 58, Col: 58}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 		if templ_7745c5c3_Err != nil {
@@ -209,7 +215,7 @@ func removeURLPassword(key string) templ.Component {
 		var templ_7745c5c3_Var11 string
 		templ_7745c5c3_Var11, templ_7745c5c3_Err = templruntime.NewAttributeExpression("!kept('" + key + "')").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 52, Col: 118}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 58, Col: 118}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
 		if templ_7745c5c3_Err != nil {
@@ -274,7 +280,7 @@ func notificationSettings() templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = InputField("password", notificationSecret("webhook", "secret", "Secret", "", "Optional HMAC-SHA256 secret", false)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var14), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("password", notificationSecret("webhook", "secret", "Secret", "", "HMAC-SHA256 secret", false)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var14), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -348,7 +354,7 @@ func notificationSettings() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("text", notificationField("slack", "channel", "Channel", "half", "", templ.Attributes{"placeholder": "#alerts (optional)"})).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("text", optional(notificationField("slack", "channel", "Channel", "half", "", templ.Attributes{"placeholder": "#alerts"}))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -392,7 +398,7 @@ func notificationSettings() templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = InputField("url", notificationField("ntfy", "server_url", "Server URL", "half", "Leave blank for ntfy.sh.", templ.Attributes{"placeholder": "https://ntfy.sh"})).Render(templ.WithChildren(ctx, templ_7745c5c3_Var19), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("url", optional(notificationField("ntfy", "server_url", "Server URL", "half", "Leave blank for ntfy.sh.", templ.Attributes{"placeholder": "https://ntfy.sh"}))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var19), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -422,7 +428,7 @@ func notificationSettings() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("text", notificationField("ntfy", "tags", "Tags", "half", "", templ.Attributes{"placeholder": "warning, server"})).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("text", optional(notificationField("ntfy", "tags", "Tags", "half", "", templ.Attributes{"placeholder": "warning, server"}))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -444,7 +450,7 @@ func notificationSettings() templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = InputField("url", notificationField("ntfy", "click_url", "Click URL", "", "", templ.Attributes{"placeholder": "https://status.example.com"})).Render(templ.WithChildren(ctx, templ_7745c5c3_Var21), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("url", optional(notificationField("ntfy", "click_url", "Click URL", "", "", templ.Attributes{"placeholder": "https://status.example.com"}))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var21), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -654,7 +660,7 @@ func notificationSettings() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("number", notificationField("gotify", "priority", "Priority", "half", "Higher values are more urgent.", templ.Attributes{"min": "0", "step": "1"})).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("number", optional(notificationField("gotify", "priority", "Priority", "half", "Higher values are more urgent.", templ.Attributes{"min": "0", "step": "1"}))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -697,11 +703,11 @@ func notificationEmail() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = InputField("text", notificationField("email", "host", "SMTP host", "half", "", templ.Attributes{"required": true, "placeholder": "smtp.example.com"})).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("text", notificationField("email", "host", "SMTP host", "", "", templ.Attributes{"required": true, "placeholder": "smtp.example.com"})).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("number", notificationField("email", "port", "Port", "quarter", "", templ.Attributes{"placeholder": "587"})).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("number", optional(notificationField("email", "port", "Port", "half", "", templ.Attributes{"placeholder": "587"}))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -723,11 +729,11 @@ func notificationEmail() templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = SelectField(notificationField("email", "tls_mode", "Encryption", "quarter", "", nil)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var33), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = SelectField(notificationField("email", "tls_mode", "Encryption", "half", "", nil)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var33), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("text", notificationField("email", "username", "Username", "half", "", nil)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("text", optional(notificationField("email", "username", "Username", "half", "", nil))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -761,11 +767,11 @@ func notificationEmail() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("text", notificationField("email", "cc", "CC (optional)", "half", "", nil)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("text", optional(notificationField("email", "cc", "CC", "half", "", nil))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("text", notificationField("email", "bcc", "BCC (optional)", "half", "", nil)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("text", optional(notificationField("email", "bcc", "BCC", "half", "", nil))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -838,11 +844,11 @@ func notificationPushover() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("text", notificationField("pushover", "sound", "Sound", "half", "", templ.Attributes{"placeholder": "Default"})).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("text", optional(notificationField("pushover", "sound", "Sound", "half", "", templ.Attributes{"placeholder": "Default"}))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = InputField("text", notificationField("pushover", "device", "Device", "half", "", templ.Attributes{"placeholder": "All devices"})).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = InputField("text", optional(notificationField("pushover", "device", "Device", "half", "", templ.Attributes{"placeholder": "All devices"}))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -885,7 +891,7 @@ func notificationEvents() templ.Component {
 			var templ_7745c5c3_Var39 string
 			templ_7745c5c3_Var39, templ_7745c5c3_Err = templruntime.NewAttributeExpression(event).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 176, Col: 60}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 182, Col: 60}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var39)
 			if templ_7745c5c3_Err != nil {
@@ -898,7 +904,7 @@ func notificationEvents() templ.Component {
 			var templ_7745c5c3_Var40 string
 			templ_7745c5c3_Var40, templ_7745c5c3_Err = templ.JoinStringErrs(eventLabel(event))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 177, Col: 24}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/notificationform.templ`, Line: 183, Col: 24}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var40))
 			if templ_7745c5c3_Err != nil {

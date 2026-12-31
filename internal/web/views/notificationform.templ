@@ -19,9 +19,15 @@ func notificationField(kind, key, label, width, hint string, attrs templ.Attribu
 	return f
 }
 
+func optional(f Field) Field {
+	f.Optional = true
+	return f
+}
+
 // notificationSecret is a notificationField whose saved value is never shown.
 func notificationSecret(kind, key, label, width, example string, required bool) Field {
 	f := notificationField(kind, key, label, width, "", templ.Attributes{"autocomplete": "off", ":placeholder": "secretHint('" + key + "', '" + example + "')"})
+	f.Optional = !required
 	if required {
 		f.Attrs[":required"] = "needs('" + kind + "', '" + key + "')"
 	}
@@ -58,7 +64,7 @@ templ removeURLPassword(key string) {
 templ notificationSettings() {
 	@notificationType("webhook") {
 		@InputField("url", notificationSecret("webhook", "url", "URL", "", "https://example.com/webhook", true))
-		@InputField("password", notificationSecret("webhook", "secret", "Secret", "", "Optional HMAC-SHA256 secret", false)) {
+		@InputField("password", notificationSecret("webhook", "secret", "Secret", "", "HMAC-SHA256 secret", false)) {
 			@removeSecret("secret")
 		}
 	}
@@ -71,11 +77,11 @@ templ notificationSettings() {
 	}
 	@notificationType("slack") {
 		@InputField("url", notificationSecret("slack", "webhook_url", "Webhook URL", "", "https://hooks.slack.com/services/…", true))
-		@InputField("text", notificationField("slack", "channel", "Channel", "half", "", templ.Attributes{"placeholder": "#alerts (optional)"}))
+		@InputField("text", optional(notificationField("slack", "channel", "Channel", "half", "", templ.Attributes{"placeholder": "#alerts"})))
 	}
 	@notificationEmail()
 	@notificationType("ntfy") {
-		@InputField("url", notificationField("ntfy", "server_url", "Server URL", "half", "Leave blank for ntfy.sh.", templ.Attributes{"placeholder": "https://ntfy.sh"})) {
+		@InputField("url", optional(notificationField("ntfy", "server_url", "Server URL", "half", "Leave blank for ntfy.sh.", templ.Attributes{"placeholder": "https://ntfy.sh"}))) {
 			@removeURLPassword("server_url")
 		}
 		@InputField("text", notificationField("ntfy", "topic", "Topic", "half", "", templ.Attributes{"required": true, "placeholder": "asura-alerts"}))
@@ -86,8 +92,8 @@ templ notificationSettings() {
 			<option value="4">4, high</option>
 			<option value="5">5, urgent</option>
 		}
-		@InputField("text", notificationField("ntfy", "tags", "Tags", "half", "", templ.Attributes{"placeholder": "warning, server"}))
-		@InputField("url", notificationField("ntfy", "click_url", "Click URL", "", "", templ.Attributes{"placeholder": "https://status.example.com"})) {
+		@InputField("text", optional(notificationField("ntfy", "tags", "Tags", "half", "", templ.Attributes{"placeholder": "warning, server"})))
+		@InputField("url", optional(notificationField("ntfy", "click_url", "Click URL", "", "", templ.Attributes{"placeholder": "https://status.example.com"}))) {
 			@removeURLPassword("click_url")
 		}
 	}
@@ -120,28 +126,28 @@ templ notificationSettings() {
 			@removeURLPassword("server_url")
 		}
 		@InputField("password", notificationSecret("gotify", "app_token", "App token", "half", "Application token", true))
-		@InputField("number", notificationField("gotify", "priority", "Priority", "half", "Higher values are more urgent.", templ.Attributes{"min": "0", "step": "1"}))
+		@InputField("number", optional(notificationField("gotify", "priority", "Priority", "half", "Higher values are more urgent.", templ.Attributes{"min": "0", "step": "1"})))
 	}
 }
 
 templ notificationEmail() {
 	@notificationType("email") {
-		@InputField("text", notificationField("email", "host", "SMTP host", "half", "", templ.Attributes{"required": true, "placeholder": "smtp.example.com"}))
-		@InputField("number", notificationField("email", "port", "Port", "quarter", "", templ.Attributes{"placeholder": "587"}))
-		@SelectField(notificationField("email", "tls_mode", "Encryption", "quarter", "", nil)) {
+		@InputField("text", notificationField("email", "host", "SMTP host", "", "", templ.Attributes{"required": true, "placeholder": "smtp.example.com"}))
+		@InputField("number", optional(notificationField("email", "port", "Port", "half", "", templ.Attributes{"placeholder": "587"})))
+		@SelectField(notificationField("email", "tls_mode", "Encryption", "half", "", nil)) {
 			<option value="starttls">STARTTLS if offered</option>
 			<option value="starttls_required">STARTTLS required</option>
 			<option value="smtps">SMTPS</option>
 			<option value="none">None</option>
 		}
-		@InputField("text", notificationField("email", "username", "Username", "half", "", nil))
+		@InputField("text", optional(notificationField("email", "username", "Username", "half", "", nil)))
 		@InputField("password", notificationSecret("email", "password", "Password", "half", "", false)) {
 			@removeSecret("password")
 		}
 		@InputField("text", notificationField("email", "from", "From", "half", "", templ.Attributes{"required": true, "placeholder": "alerts@example.com"}))
 		@InputField("text", notificationField("email", "to", "To", "half", "Separate addresses with commas.", templ.Attributes{"required": true, "placeholder": "ops@example.com"}))
-		@InputField("text", notificationField("email", "cc", "CC (optional)", "half", "", nil))
-		@InputField("text", notificationField("email", "bcc", "BCC (optional)", "half", "", nil))
+		@InputField("text", optional(notificationField("email", "cc", "CC", "half", "", nil)))
+		@InputField("text", optional(notificationField("email", "bcc", "BCC", "half", "", nil)))
 	}
 }
 
@@ -156,8 +162,8 @@ templ notificationPushover() {
 			<option value="1">High</option>
 			<option value="2">Emergency</option>
 		}
-		@InputField("text", notificationField("pushover", "sound", "Sound", "half", "", templ.Attributes{"placeholder": "Default"}))
-		@InputField("text", notificationField("pushover", "device", "Device", "half", "", templ.Attributes{"placeholder": "All devices"}))
+		@InputField("text", optional(notificationField("pushover", "sound", "Sound", "half", "", templ.Attributes{"placeholder": "Default"})))
+		@InputField("text", optional(notificationField("pushover", "device", "Device", "half", "", templ.Attributes{"placeholder": "All devices"})))
 	}
 }
 

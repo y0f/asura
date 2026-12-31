@@ -112,7 +112,7 @@ templ EscalationPolicyListPage(p EscalationPolicyListParams) {
 						if p.Can("notifications.read") {
 							<input type="hidden" name="steps_present" value="1"/>
 							<template x-for="(step, idx) in form.steps" :key="idx">
-								@escalationStep(p.Channels)
+								@escalationStep(p)
 							</template>
 							<div>
 								<button type="button" @click="addStep()" class="btn-secondary btn-sm">Add step</button>
@@ -128,7 +128,7 @@ templ EscalationPolicyListPage(p EscalationPolicyListParams) {
 	}
 }
 
-templ escalationStep(channels []*storage.NotificationChannel) {
+templ escalationStep(p EscalationPolicyListParams) {
 	<fieldset class="condition-group">
 		<div class="condition-heading">
 			<span class="form-label" x-text="'Step ' + (idx + 1)"></span>
@@ -159,8 +159,11 @@ templ escalationStep(channels []*storage.NotificationChannel) {
 			<span class="form-hint">Below this level, skip the alert and continue to the next step.</span>
 		</label>
 		<span class="form-label">Notify</span>
+		if len(p.Channels) == 0 {
+			@noChannels(p.LayoutParams)
+		}
 		<div class="cluster">
-			for _, ch := range channels {
+			for _, ch := range p.Channels {
 				<label class="chip">
 					<input type="checkbox" data-id={ fmt.Sprint(ch.ID) } :checked="step.notification_channel_ids.includes(Number($el.dataset.id))" @change="toggleChannel(idx, Number($el.dataset.id))" class="form-checkbox"/>
 					{ ch.Name }

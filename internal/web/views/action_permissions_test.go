@@ -103,6 +103,11 @@ func TestOnCallAssignmentNeedsChannelReadButClearingDoesNot(t *testing.T) {
 		Rotations:    []*storage.OnCallRotation{{ID: 1, Name: "Primary", ChannelIDs: []int64{7}}},
 		Channels:     []*storage.NotificationChannel{{ID: 7, Name: "hidden-channel"}},
 	}
+	if namedControl(render(t, OnCallListPage(p)), "Clear override for Primary") {
+		t.Fatal("clearing is offered without an override")
+	}
+	channelID, until := int64(7), time.Now().Add(time.Hour)
+	p.Rotations[0].OverrideChannelID, p.Rotations[0].OverrideUntil = &channelID, &until
 	doc := render(t, OnCallListPage(p))
 	if namedControl(doc, "New rotation") || namedControl(doc, "Override for Primary") || !namedControl(doc, "Clear override for Primary") || strings.Contains(textOf(doc), "hidden-channel") {
 		t.Fatal("channel assignment/name leaked, or clearing was hidden")
@@ -225,6 +230,36 @@ func TestRelationSelectorsDistinguishOmittedAndClearedAssignments(t *testing.T) 
 				if markers[relation] != (assignment && relatedRead) {
 					t.Errorf("assign=%v read=%v relation=%s: unexpected submitted marker", assignment, relatedRead, relation)
 				}
+			}
+		}
+	}
+}
+
+func TestFormsSayWhenThereAreNoChannels(t *testing.T) {
+	const text, link = "No channels yet, so nobody is alerted.", "Create a channel"
+	pages := map[string]func(LayoutParams, []*storage.NotificationChannel) templ.Component{
+		"monitor": func(p LayoutParams, channels []*storage.NotificationChannel) templ.Component {
+			return MonitorFormPage(MonitorFormParams{LayoutParams: p, Monitor: &storage.Monitor{Type: "http"}, NotificationChannels: channels})
+		},
+		"rotation": func(p LayoutParams, channels []*storage.NotificationChannel) templ.Component {
+			return OnCallListPage(OnCallListParams{LayoutParams: p, Channels: channels})
+		},
+		"escalation policy": func(p LayoutParams, channels []*storage.NotificationChannel) templ.Component {
+			return EscalationPolicyListPage(EscalationPolicyListParams{LayoutParams: p, Channels: channels})
+		},
+	}
+	for name, page := range pages {
+		for _, canCreate := range []bool{false, true} {
+			p := LayoutParams{
+				Perms:  map[string]bool{"notifications.read": true, "notifications.create": canCreate, "on_call.create": true, "escalation_policies.create": true},
+				Access: testAccess{capabilities: map[string]bool{"monitors.assign": true}},
+			}
+			empty := render(t, page(p, nil))
+			if !strings.Contains(textOf(empty), text) || namedControl(empty, link) != canCreate {
+				t.Errorf("%s form, create=%v: missing text, or a link that does not match the permission", name, canCreate)
+			}
+			if strings.Contains(textOf(render(t, page(p, []*storage.NotificationChannel{{ID: 1, Name: "Hook", Type: "webhook"}}))), text) {
+				t.Errorf("%s form reports no channels although there is one", name)
 			}
 		}
 	}

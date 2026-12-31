@@ -243,7 +243,7 @@ func (p MonitorFormParams) hasAdvanced() bool {
 func (p MonitorFormParams) hasAlertFields() bool {
 	return (p.canAssign("groups") && len(p.Groups) > 0) ||
 		(p.canAssign("escalation_policies") && len(p.EscalationPolicies) > 0) ||
-		(p.canAssign("notifications") && len(p.NotificationChannels) > 0) ||
+		p.canAssign("notifications") ||
 		p.canAssign("tags")
 }
 
