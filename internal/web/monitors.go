@@ -126,6 +126,9 @@ func keepStoredMonitorFields(r *http.Request, mon, existing *storage.Monitor) ma
 	mon.Enabled = existing.Enabled
 	mon.CreatedAt = existing.CreatedAt
 	mon.Tags = existing.Tags
+	if len(mon.AgentIDs) == 0 && !existing.AgentEnabled {
+		mon.AgentIDs = existing.AgentIDs // the form shows unused agents unselected
+	}
 	for _, field := range []struct {
 		name   string
 		value  *int

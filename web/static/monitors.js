@@ -4,6 +4,8 @@
 
     const PASSIVE_TYPES = ['heartbeat', 'manual'];
 
+    const SERVER_ONLY_TYPES = [...PASSIVE_TYPES, 'docker', 'command'];
+
     // Their settings say what to check. The server fills in the target.
     const TARGET_IN_SETTINGS = ['command', 'http_multi'];
 
@@ -99,6 +101,7 @@
             proxyInvalid: false,
 
             get passive() { return PASSIVE_TYPES.includes(this.monitorType); },
+            get serverOnly() { return SERVER_ONLY_TYPES.includes(this.monitorType); },
             get targetInSettings() { return TARGET_IN_SETTINGS.includes(this.monitorType); },
             get hasSettings() { return !this.passive && this.monitorType !== 'icmp'; },
             get hasBody() { return config.has_body || ['POST', 'PUT', 'PATCH'].includes(this.httpMethod); },
