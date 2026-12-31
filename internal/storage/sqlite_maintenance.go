@@ -30,6 +30,13 @@ func (s *SQLStore) CreateMaintenanceWindow(ctx context.Context, mw *MaintenanceW
 	if err != nil {
 		return err
 	}
+	if mw.switchedOn() {
+		created := *mw
+		created.ID = id
+		if err := s.enqueueEvent(ctx, tx, maintenanceEvent(&created)); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}

@@ -203,8 +203,8 @@ func TestCronMaintenanceLastsExactlyAsLongAsItsWindow(t *testing.T) {
 
 func TestMaintenanceAlertsNameTheirWindow(t *testing.T) {
 	s := testStore(t)
-	newTestChannel(t, s, "webhook")
 	window := startMaintenance(t, s)
+	newTestChannel(t, s, "webhook")
 	other := &MaintenanceWindow{Name: "switched off", Recurring: "manual"}
 	if err := s.CreateMaintenanceWindow(t.Context(), other); err != nil {
 		t.Fatal(err)
@@ -225,7 +225,6 @@ func TestMaintenanceAlertsNameTheirWindow(t *testing.T) {
 func TestDeletingAMonitorEndsTheMaintenanceItTakesAlong(t *testing.T) {
 	s := testStore(t)
 	mon, other := newTestMonitor(t, s, "deleted"), newTestMonitor(t, s, "kept")
-	newTestChannel(t, s, "webhook")
 	var only *MaintenanceWindow
 	for _, mw := range []*MaintenanceWindow{
 		{Name: "only", Recurring: "manual", Active: true, MonitorIDs: []int64{mon.ID}},
@@ -239,6 +238,7 @@ func TestDeletingAMonitorEndsTheMaintenanceItTakesAlong(t *testing.T) {
 			only = mw
 		}
 	}
+	newTestChannel(t, s, "webhook")
 	if err := s.DeleteMonitor(t.Context(), mon.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -278,8 +278,8 @@ func TestMaintenanceEndWaitsForItsStart(t *testing.T) {
 
 func TestChangingARunningMaintenanceToAScheduleEndsIt(t *testing.T) {
 	s := testStore(t)
-	newTestChannel(t, s, "webhook")
 	window := startMaintenance(t, s)
+	newTestChannel(t, s, "webhook")
 	all := []MonitorAccess{{All: true}}
 	reschedule := func(recurring string) {
 		t.Helper()
@@ -355,12 +355,12 @@ func TestSwitchingMaintenanceThroughItsScheduleNeedsToggle(t *testing.T) {
 		{"daily", "weekly", true, false},
 	} {
 		s := testStore(t)
-		newTestChannel(t, s, "webhook")
 		start := time.Now()
 		window := &MaintenanceWindow{Name: "upgrade", Recurring: tc.from, Active: tc.active, StartTime: start, EndTime: start.Add(time.Hour)}
 		if err := s.CreateMaintenanceWindow(t.Context(), window); err != nil {
 			t.Fatal(err)
 		}
+		newTestChannel(t, s, "webhook")
 		update := func(toggle []MonitorAccess) error {
 			_, err := s.UpdateMaintenanceWindowWithActions(t.Context(), window.ID, func(current *MaintenanceWindow) (*MaintenanceWindow, error) {
 				current.Recurring = tc.to

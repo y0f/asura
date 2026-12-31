@@ -173,8 +173,8 @@ func TestMaintenanceConcurrentFlipsSerializeWithoutLosingTransitions(t *testing.
 
 func TestMaintenanceEditAlertsOnlyWhenItSwitchesTheWindow(t *testing.T) {
 	s := testStore(t)
-	newTestChannel(t, s, "webhook")
 	window := startMaintenance(t, s)
+	newTestChannel(t, s, "webhook")
 	all := []MonitorAccess{{All: true}}
 	edit := func(name string, active bool) {
 		t.Helper()
