@@ -97,8 +97,7 @@
                 setTimeout(() => { opened = dialog.querySelector('#form-error')?.checkVisibility() ? null : state(); });
                 if (dialog.querySelector('[autofocus]')) return;
                 Alpine.nextTick(() => {
-                    const fields = [...dialog.querySelectorAll(FIELDS)].filter(el => el.checkVisibility());
-                    (fields.find(el => el.matches('[aria-invalid="true"]')) ?? fields[0])?.focus();
+                    [...dialog.querySelectorAll(FIELDS)].find(el => el.checkVisibility())?.focus();
                 });
             }
         }));

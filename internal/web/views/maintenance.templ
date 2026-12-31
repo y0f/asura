@@ -225,7 +225,7 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 								@SwitchField(Field{ID: "all_monitors", Label: "All monitors", Hint: "Including monitors added later.", Attrs: templ.Attributes{"value": "true", "x-model": "form.all_monitors"}})
 							</div>
 						}
-						<fieldset class="field" x-show="!form.all_monitors" :disabled="form.all_monitors">
+						<fieldset id="mw-monitors" class="field" x-show="!form.all_monitors" :disabled="form.all_monitors">
 							<legend class="form-label">Monitors</legend>
 							@monitorPicker("monitor_ids", "form.monitor_ids", ToJSON(p.MonitorChoices))
 						</fieldset>

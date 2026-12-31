@@ -267,7 +267,7 @@ func DialogError(r Rejection) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		if r.Message != "" {
-			templ_7745c5c3_Err = ErrorNotice(r.Message, templ.Attributes{"id": "form-error", "data-field": r.Field, "x-data": "formError", "x-effect": "rejected ? mark() : unmark()", "x-show": "rejected"}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ErrorNotice(r.Message, templ.Attributes{"id": "form-error", "tabindex": "-1", "data-field": r.Field, "x-data": "formError", "x-effect": "rejected ? $nextTick(() => mark()) : unmark()", "x-show": "rejected"}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

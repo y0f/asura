@@ -342,7 +342,7 @@ func EscalationPolicyListPage(p EscalationPolicyListParams) templ.Component {
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</template><div><button type=\"button\" @click=\"addStep()\" class=\"btn-secondary btn-sm\">Add step</button></div>")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</template><div class=\"field\"><div><button type=\"button\" id=\"add-step\" @click=\"addStep()\" class=\"btn-secondary btn-sm\">Add step</button></div></div>")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
@@ -435,7 +435,7 @@ func escalationStep(p EscalationPolicyListParams) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</button></div></div><label class=\"field-row\">Wait <span class=\"input-unit\"><input type=\"number\" min=\"0\" required name=\"step_delay_minutes[]\" x-model.number=\"step.delay_minutes\" class=\"form-input num\"> <span>minutes</span></span></label> <label class=\"field\"><span class=\"form-label\">Minimum severity</span> <select class=\"form-select\" name=\"step_min_severity[]\" x-model=\"step.min_severity\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</button></div></div><div class=\"field\"><label class=\"field-row\">Wait <span class=\"input-unit\"><input type=\"number\" min=\"0\" required name=\"step_delay_minutes[]\" :id=\"`step-${idx + 1}-delay`\" x-model.number=\"step.delay_minutes\" class=\"form-input num\"> <span>minutes</span></span></label></div><label class=\"field\"><span class=\"form-label\">Minimum severity</span> <select class=\"form-select\" name=\"step_min_severity[]\" x-model=\"step.min_severity\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -443,7 +443,7 @@ func escalationStep(p EscalationPolicyListParams) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</select> <span class=\"form-hint\">Below this level, skip the alert and continue to the next step.</span></label> <span class=\"form-label\">Notify</span> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</select> <span class=\"form-hint\">Below this level, skip the alert and continue to the next step.</span></label><fieldset class=\"field\" :id=\"`step-${idx + 1}-channels`\"><legend class=\"form-label\">Notify</legend> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -465,7 +465,7 @@ func escalationStep(p EscalationPolicyListParams) templ.Component {
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprint(ch.ID)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/escalation_policies.templ`, Line: 168, Col: 55}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/escalation_policies.templ`, Line: 173, Col: 56}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 			if templ_7745c5c3_Err != nil {
@@ -478,7 +478,7 @@ func escalationStep(p EscalationPolicyListParams) templ.Component {
 			var templ_7745c5c3_Var15 string
 			templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(ch.Name)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/escalation_policies.templ`, Line: 169, Col: 14}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/views/escalation_policies.templ`, Line: 174, Col: 15}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 			if templ_7745c5c3_Err != nil {
@@ -489,7 +489,7 @@ func escalationStep(p EscalationPolicyListParams) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</div><input type=\"hidden\" name=\"step_channels[]\" :value=\"JSON.stringify(step.notification_channel_ids)\"></fieldset>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</div></fieldset><input type=\"hidden\" name=\"step_channels[]\" :value=\"JSON.stringify(step.notification_channel_ids)\"></fieldset>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

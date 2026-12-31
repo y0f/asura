@@ -114,8 +114,10 @@ templ EscalationPolicyListPage(p EscalationPolicyListParams) {
 							<template x-for="(step, idx) in form.steps" :key="idx">
 								@escalationStep(p)
 							</template>
-							<div>
-								<button type="button" @click="addStep()" class="btn-secondary btn-sm">Add step</button>
+							<div class="field">
+								<div>
+									<button type="button" id="add-step" @click="addStep()" class="btn-secondary btn-sm">Add step</button>
+								</div>
 							</div>
 						}
 						@DialogActions() {
@@ -144,13 +146,15 @@ templ escalationStep(p EscalationPolicyListParams) {
 				</button>
 			</div>
 		</div>
-		<label class="field-row">
-			Wait
-			<span class="input-unit">
-				<input type="number" min="0" required name="step_delay_minutes[]" x-model.number="step.delay_minutes" class="form-input num"/>
-				<span>minutes</span>
-			</span>
-		</label>
+		<div class="field">
+			<label class="field-row">
+				Wait
+				<span class="input-unit">
+					<input type="number" min="0" required name="step_delay_minutes[]" :id="`step-${idx + 1}-delay`" x-model.number="step.delay_minutes" class="form-input num"/>
+					<span>minutes</span>
+				</span>
+			</label>
+		</div>
 		<label class="field">
 			<span class="form-label">Minimum severity</span>
 			<select class="form-select" name="step_min_severity[]" x-model="step.min_severity">
@@ -158,18 +162,20 @@ templ escalationStep(p EscalationPolicyListParams) {
 			</select>
 			<span class="form-hint">Below this level, skip the alert and continue to the next step.</span>
 		</label>
-		<span class="form-label">Notify</span>
-		if len(p.Channels) == 0 {
-			@noChannels(p.LayoutParams)
-		}
-		<div class="cluster">
-			for _, ch := range p.Channels {
-				<label class="chip">
-					<input type="checkbox" data-id={ fmt.Sprint(ch.ID) } :checked="step.notification_channel_ids.includes(Number($el.dataset.id))" @change="toggleChannel(idx, Number($el.dataset.id))" class="form-checkbox"/>
-					{ ch.Name }
-				</label>
+		<fieldset class="field" :id="`step-${idx + 1}-channels`">
+			<legend class="form-label">Notify</legend>
+			if len(p.Channels) == 0 {
+				@noChannels(p.LayoutParams)
 			}
-		</div>
+			<div class="cluster">
+				for _, ch := range p.Channels {
+					<label class="chip">
+						<input type="checkbox" data-id={ fmt.Sprint(ch.ID) } :checked="step.notification_channel_ids.includes(Number($el.dataset.id))" @change="toggleChannel(idx, Number($el.dataset.id))" class="form-checkbox"/>
+						{ ch.Name }
+					</label>
+				}
+			</div>
+		</fieldset>
 		<input type="hidden" name="step_channels[]" :value="JSON.stringify(step.notification_channel_ids)"/>
 	</fieldset>
 }

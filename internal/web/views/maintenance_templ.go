@@ -672,7 +672,7 @@ func MaintenanceListPage(p MaintenanceListParams) templ.Component {
 							return templ_7745c5c3_Err
 						}
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "<fieldset class=\"field\" x-show=\"!form.all_monitors\" :disabled=\"form.all_monitors\"><legend class=\"form-label\">Monitors</legend>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "<fieldset id=\"mw-monitors\" class=\"field\" x-show=\"!form.all_monitors\" :disabled=\"form.all_monitors\"><legend class=\"form-label\">Monitors</legend>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
