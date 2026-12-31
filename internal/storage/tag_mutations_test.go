@@ -76,3 +76,44 @@ func TestTagConcurrentCreateReturnsNameConflict(t *testing.T) {
 		t.Fatalf("concurrent create: successes=%d conflicts=%d", success, conflict)
 	}
 }
+
+func TestGroupNamesAreUniqueFromNowOn(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	first, second := &MonitorGroup{Name: "Webshop"}, &MonitorGroup{Name: "Office"}
+	for _, g := range []*MonitorGroup{first, second} {
+		if err := s.CreateMonitorGroup(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := &MonitorGroup{Name: "Webshop"}
+	if err := s.CreateMonitorGroup(ctx, again); !errors.Is(err, ErrGroupNameConflict) || again.ID != 0 {
+		t.Fatalf("second group with the name: %+v, %v", again, err)
+	}
+	renamed := &MonitorGroup{ID: second.ID, Name: "Webshop"}
+	if err := s.UpdateMonitorGroup(ctx, renamed); !errors.Is(err, ErrGroupNameConflict) {
+		t.Fatalf("renamed to a name in use: %v", err)
+	}
+	if stored, err := s.GetMonitorGroup(ctx, second.ID); err != nil || stored.Name != "Office" {
+		t.Fatalf("refused rename was stored: %+v, %v", stored, err)
+	}
+
+	// An older version allowed this.
+	if _, err := s.writeDB.ExecContext(ctx, `UPDATE monitor_groups SET name='Webshop' WHERE id=?`, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	renamed.SortOrder = 3
+	for _, same := range []string{"Webshop", "Webshop\x00"} {
+		renamed.Name = same
+		if err := s.UpdateMonitorGroup(ctx, renamed); err != nil {
+			t.Fatalf("a duplicate can no longer be edited as %q: %v", same, err)
+		}
+	}
+	renamed.Name = "Office"
+	if err := s.UpdateMonitorGroup(ctx, renamed); err != nil {
+		t.Fatalf("a duplicate can no longer be renamed: %v", err)
+	}
+	if err := s.UpdateMonitorGroup(ctx, &MonitorGroup{ID: 999, Name: "Webshop"}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing group: %v", err)
+	}
+}

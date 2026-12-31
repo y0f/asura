@@ -23,6 +23,7 @@ var formMessages = map[string]views.Rejection{
 	"assertion groups/operator exceed supported limits":     {Field: "assertions_json", Message: fmt.Sprintf("Use at most %d groups of conditions.", assertion.MaxGroups)},
 	"assertion conditions/operator exceed supported limits": {Field: "assertions_json", Message: fmt.Sprintf("Use at most %d conditions in a group.", assertion.MaxConditions)},
 	"assertions must be a valid condition set object":       {Field: "assertions_json", Message: "The conditions must be an object with groups of conditions."},
+	storage.ErrGroupNameConflict.Error():                    {Field: "name", Message: "Another group already has this name."},
 	storage.ErrTagNameConflict.Error():                      {Field: "name", Message: "Another tag already has this name."},
 }
 
