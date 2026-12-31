@@ -98,13 +98,13 @@ templ monitorBulkActions(p MonitorListParams) {
 		<input type="hidden" name="action" :value="bulkAction"/>
 		<input type="hidden" name="group_id" :value="bulkGroup"/>
 		<span class="font-medium text-white" x-text="`${selected.length} selected`"></span>
-		if p.HasCapability("monitors.pause") {
+		if p.offersBulk("pause") {
 			<button type="button" :disabled="!can('pause')" @click="submit('pause')" class="btn-secondary btn-sm">Pause</button>
 		}
-		if p.HasCapability("monitors.resume") {
+		if p.offersBulk("resume") {
 			<button type="button" :disabled="!can('resume')" @click="submit('resume')" class="btn-secondary btn-sm">Resume</button>
 		}
-		if p.HasCapability("monitors.update") && p.HasCapability("monitors.assign") && p.Can("groups.read") && len(p.Groups) > 0 {
+		if p.offersBulk("assign") {
 			<select x-model="bulkGroup" :disabled="!can('assign')" aria-label="Group to move to" class="form-select">
 				<option value="">Move to group…</option>
 				if p.CanMonitor("monitors.update", 0, nil) && p.CanMonitor("monitors.assign", 0, nil) {
@@ -118,11 +118,11 @@ templ monitorBulkActions(p MonitorListParams) {
 			</select>
 			<button type="button" :disabled="!bulkGroup || !can('assign')" @click="submit('set_group')" class="btn-secondary btn-sm">Move</button>
 		}
-		if p.HasCapability("monitors.delete") {
+		if p.offersBulk("delete") {
 			<button type="button" :disabled="!can('delete')" @click="confirmDelete()" class="btn-danger btn-sm">Delete</button>
 		}
 		<button type="button" @click="selected = []" class="text-link">Clear selection</button>
-		<p class="basis-full text-xs text-muted">Actions require access to every selected monitor.</p>
+		<p x-show="Object.keys(allowed).some(action => !can(action))" class="basis-full text-xs text-muted">Actions require access to every selected monitor.</p>
 	</form>
 }
 
