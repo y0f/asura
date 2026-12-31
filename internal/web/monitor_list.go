@@ -50,13 +50,17 @@ func monitorListFilter(r *http.Request) storage.MonitorListFilter {
 		}
 		return ""
 	}
+	sort := known("sort", "name", "last_check", "response_time")
+	if sort == "" {
+		sort = "status" // what is down comes first
+	}
 	return storage.MonitorListFilter{
 		Type:    monitorTypeFilter(r),
 		Search:  strings.TrimSpace(query.Get("q")),
 		TagID:   optionalID(query.Get("tag")),
 		GroupID: optionalID(query.Get("group")),
 		Status:  known("status", "up", "down", "degraded", "paused"),
-		Sort:    known("sort", "name", "status", "last_check", "response_time"),
+		Sort:    sort,
 		Access:  actor(r).MonitorAccess("monitors.read"),
 	}
 }
