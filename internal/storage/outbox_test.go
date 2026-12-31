@@ -342,10 +342,32 @@ func TestMaintenanceKeepsIncidentNewsConsistent(t *testing.T) {
 	})
 }
 
-func TestMaintenanceToggleQueuesItsAlert(t *testing.T) {
+func TestCreatingMaintenanceThatIsOnQueuesItsAlert(t *testing.T) {
 	s := testStore(t)
 	newTestChannel(t, s, "webhook")
+	now := time.Now()
+	for _, mw := range []*MaintenanceWindow{
+		{Name: "off", Recurring: "manual"},
+		{Name: "once", Active: true, StartTime: now, EndTime: now.Add(time.Hour)},
+		{Name: "daily", Recurring: "daily", Active: true, StartTime: now, EndTime: now.Add(time.Hour)},
+	} {
+		if err := s.CreateMaintenanceWindow(t.Context(), mw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantOutboxEvents(t, s)
 	window := startMaintenance(t, s)
+	wantOutboxEvents(t, s, EventMaintenanceStarted)
+	got := claim(t, s, 1)
+	if len(got) != 1 || got[0].Payload.MaintenanceID != window.ID || got[0].Payload.Message != "[MAINTENANCE] maintenance started" {
+		t.Fatalf("claimed %+v", got)
+	}
+}
+
+func TestMaintenanceToggleQueuesItsAlert(t *testing.T) {
+	s := testStore(t)
+	window := startMaintenance(t, s)
+	newTestChannel(t, s, "webhook")
 	for range 2 {
 		if _, err := s.FlipMaintenanceWindow(t.Context(), window.ID, []MonitorAccess{{All: true}}); err != nil {
 			t.Fatal(err)

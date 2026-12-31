@@ -22,7 +22,7 @@ A channel receives every event unless you select some:
 | `content.changed` | A response changed. Needs the monitor's `track_changes` |
 | `cert.changed` | A certificate changed, as seen from one location |
 | `sla.breach` | An [error budget](sla.html#error-budget) is spent or nearly so |
-| `maintenance.started`, `maintenance.ended` | Someone switched a maintenance window on or off, or deleted one that was on |
+| `maintenance.started`, `maintenance.ended` | Someone switched a maintenance window on or off, created one that is on, or deleted one that was on |
 
 During [maintenance](monitors.html#maintenance), nothing is sent about incidents, except that one announced earlier is resolved.
 
