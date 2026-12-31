@@ -71,7 +71,7 @@ templ FormError(r Rejection) {
 // it once the dialog opens for something else.
 templ DialogError(r Rejection) {
 	if r.Message != "" {
-		@ErrorNotice(r.Message, templ.Attributes{"id": "form-error", "data-field": r.Field, "x-data": "formError", "x-effect": "rejected ? mark() : unmark()", "x-show": "rejected"})
+		@ErrorNotice(r.Message, templ.Attributes{"id": "form-error", "tabindex": "-1", "data-field": r.Field, "x-data": "formError", "x-effect": "rejected ? $nextTick(() => mark()) : unmark()", "x-show": "rejected"})
 	}
 }
 

@@ -293,7 +293,9 @@ textarea.form-input { padding-block: var(--space-2); }
 .form-page > .form-actions { position: sticky; bottom: 0; z-index: 10; padding-block: var(--space-3) max(var(--space-3), env(safe-area-inset-bottom)); }
 .form-page > .form-actions[data-stuck]::before { content: ""; position: absolute; inset: 0 -100vmax; z-index: -1; border-top: 1px solid var(--color-line); background: var(--color-surface); }
 .form-status { margin-right: auto; color: var(--color-muted); }
-.form-page :is(input, select, textarea, button) { scroll-margin-block: max(6rem, calc(4lh + var(--space-8))); }
+/* Keeps the focused control and its label clear of the bars at the top and bottom. */
+html:has(.form-page) { scroll-padding-top: 6rem; }
+html:has(.form-page > .form-actions) { scroll-padding-bottom: 7rem; }
 .condition-group { display: grid; gap: var(--space-2); }
 .condition-group + .condition-group { padding-top: var(--space-2); border-top: 1px solid var(--color-line); }
 .condition-heading > :first-child { min-width: 0; }
@@ -407,7 +409,7 @@ textarea.form-input { padding-block: var(--space-2); }
 .popover { border: 1px solid var(--color-line); border-radius: var(--radius-card); background: var(--color-surface-100); box-shadow: var(--shadow-popover); }
 .modal-dialog { width: calc(100% - 2rem); max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 0; overflow: visible; background: transparent; color: inherit; }
 .modal-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
-.modal-body { display: grid; gap: var(--space-4); overflow-y: auto; padding: var(--space-5); }
+.modal-body { display: grid; gap: var(--space-4); overflow-y: auto; scroll-padding-bottom: 5rem; padding: var(--space-5); }
 .modal-body .form-actions { position: sticky; bottom: calc(-1 * var(--space-5)); margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5)); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--color-line); background: var(--color-surface-100); }
 .modal-panel { display: flex; flex-direction: column; max-height: calc(100dvh - 2rem); overflow: hidden; }
 .modal-panel > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--color-line); }

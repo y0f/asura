@@ -83,7 +83,7 @@ func (h *Handler) rejectPolicy(w http.ResponseWriter, r *http.Request, id int64,
 	if input.Steps != nil {
 		draft.Steps = *input.Steps
 	}
-	h.renderEscalationPolicies(w, r, draft, rejection(err))
+	h.renderEscalationPolicies(w, r, draft, stepRejection(err))
 }
 
 func parseEscalationPolicyForm(r *http.Request) (app.EscalationPolicyInput, error) {

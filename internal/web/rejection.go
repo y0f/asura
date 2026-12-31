@@ -59,6 +59,21 @@ func rejection(err error) views.Rejection {
 	return views.Rejection{Message: sentence(strings.TrimSpace(fieldName(field) + " " + rest)), Field: field}
 }
 
+var stepNumber = regexp.MustCompile(`\bstep (\d+)`)
+
+// stepRejection points at the wait or the channels of an escalation step.
+func stepRejection(err error) views.Rejection {
+	rejected := rejection(err)
+	if step := stepNumber.FindStringSubmatch(app.AsError(err).Message); step != nil {
+		part := "channels"
+		if strings.Contains(rejected.Message, "minutes") {
+			part = "delay"
+		}
+		rejected.Field = "step-" + step[1] + "-" + part
+	}
+	return rejected
+}
+
 // conditionMessages words what is wrong with a condition, and names its input.
 var conditionMessages = map[string]struct{ field, message string }{
 	"unknown assertion type":                                 {"type", "has an unknown type."},
@@ -83,7 +98,7 @@ func conditionRejection(err *assertion.ConditionError, asJSON bool) views.Reject
 // invalidObject is how some services introduce what is wrong.
 var invalidObject = regexp.MustCompile(`^invalid [a-z -]+: `)
 
-// messageFields names the field of messages that do not start with it.
+// messageFields names the field, or the fieldset, of messages that do not start with it.
 var messageFields = []struct{ prefix, field string }{
 	{"invalid cron expression", "cron_expr"},
 	{"heartbeat grace", "heartbeat_grace"},
@@ -113,6 +128,13 @@ var messageFields = []struct{ prefix, field string }{
 	{"socket path", "settings_socket_path"},
 	{"SLA target", "sla_target"},
 	{"position", "sort_order"},
+	{"MQTT expected message requires", "settings_mqtt_topic"},
+	{"MQTT topic", "settings_mqtt_topic"},
+	{"at least one step", "add-step"},
+	{"at least one channel", "rot-channels"},
+	{"unknown notification channel", "rot-channels"},
+	{"choose at least one monitor", "mw-monitors"},
+	{"choose only monitors", "mw-monitors"},
 }
 
 // fieldWords are the parts of an API field that are not plain words.

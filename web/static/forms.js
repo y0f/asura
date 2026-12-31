@@ -54,7 +54,6 @@
                     ask(() => event.target.requestSubmit(event.submitter));
                 }, options);
                 window.addEventListener('pageshow', () => { leaving = false; }, options);
-                form.addEventListener('focusin', event => revealField(event.target, bar), options);
                 this.observer = new IntersectionObserver(([entry]) => { this.stuck = entry.intersectionRatio < 1; }, { rootMargin: '0px 0px -1px', threshold: 1 });
                 this.observer.observe(bar);
                 window.addEventListener('beforeunload', event => {
@@ -73,16 +72,6 @@
                 this.observer.disconnect();
             },
         };
-    }
-
-    // Keeps a focused field clear of the sticky save bar.
-    function revealField(field, bar) {
-        if (!field.matches('input, select, textarea')) return;
-        requestAnimationFrame(() => {
-            const box = field.getBoundingClientRect();
-            const top = bar.getBoundingClientRect().top;
-            if (box.bottom > top && box.top < top) window.scrollBy({ top: box.bottom - top + 16, behavior: 'instant' });
-        });
     }
 
     // Two editors of the same settings, as a form and as JSON. flag is the
@@ -106,7 +95,8 @@
         };
     }
 
-    // Puts the reason that a form came back at the field at fault.
+    // Puts the reason that a form came back at the field at fault, or at
+    // the fieldset with that ID.
     function formError() {
         const { field: name, removals } = this.$el.dataset;
         let field, hint;
@@ -114,10 +104,13 @@
         return {
             mark() {
                 const named = this.$root.closest('form').elements[name];
-                field = named instanceof HTMLElement ? named : null;
+                const group = named instanceof HTMLFieldSetElement && named.checkVisibility();
+                const controls = group ? [...named.querySelectorAll('input, button, a')] : [named];
+                field = controls.find(el => el instanceof HTMLElement && el.checkVisibility());
+                if (group) named.querySelector('legend').after(this.$root);
+                else field?.closest('.field')?.append(this.$root);
                 if (field) {
                     hint = field.getAttribute('aria-describedby');
-                    field.closest('.field')?.append(this.$root);
                     field.setAttribute('aria-invalid', 'true');
                     field.setAttribute('aria-describedby', hint ? `${hint} ${this.$root.id}` : this.$root.id);
                 }
@@ -125,8 +118,12 @@
                     const box = this.$root.closest('form').querySelector(`[name="clear_secrets"][value="${CSS.escape(key)}"]`);
                     if (box) box.checked = true;
                 }
-                // A dialog focuses its field itself when it opens.
-                if (!this.$root.closest('dialog')) this.$nextTick(() => (field ?? this.$root).focus());
+                // Without a part at fault, a dialog keeps the focus on its first field.
+                if (!field && !group && this.$root.closest('dialog')) return;
+                this.$nextTick(() => {
+                    (field ?? this.$root).focus();
+                    this.$root.scrollIntoView({ block: 'nearest' });
+                });
             },
             unmark() {
                 field?.removeAttribute('aria-invalid');

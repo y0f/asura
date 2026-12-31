@@ -207,7 +207,7 @@ templ OnCallListPage(p OnCallListParams) {
 
 // rotationChannels posts the chosen channels in the order they were chosen.
 templ rotationChannels(p OnCallListParams) {
-	<fieldset class="field">
+	<fieldset id="rot-channels" class="field">
 		<legend class="form-label">Channels in the rotation</legend>
 		<input type="hidden" name="channels_present" value="1"/>
 		<template x-for="id in form.channel_ids" :key="id">

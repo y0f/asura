@@ -109,6 +109,48 @@ func TestRejectedDialogsComeBackWithWhatWasTyped(t *testing.T) {
 	}
 }
 
+func TestRejectionPointsAtThePartOfTheForm(t *testing.T) {
+	h, store := storeHandler(t)
+	if err := store.CreateNotificationChannel(context.Background(), &storage.NotificationChannel{Name: "Mail", Type: "webhook", Settings: []byte(`{"url":"https://hooks.example.test"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	policy := func(delays, channels []string) url.Values {
+		return url.Values{"name": {"Policy"}, "steps_present": {"1"}, "step_delay_minutes[]": delays, "step_channels[]": channels}
+	}
+	window := url.Values{"name": {"Window"}, "monitors_present": {"1"}, "start_time": {"2030-01-02T10:00"}, "end_time": {"2030-01-02T11:00"}}
+	unknown := maps.Clone(window)
+	unknown.Set("monitor_ids", "999")
+	for name, tc := range map[string]struct {
+		submit http.HandlerFunc
+		form   url.Values
+		field  string
+		// part is how the page names what is at fault.
+		part string
+	}{
+		"step without channel": {h.EscalationPolicyCreate, policy([]string{"0", "5"}, []string{"[1]", "[]"}), "step-2-channels", ":id=\"`step-${idx + 1}-channels`\""},
+		"step without wait":    {h.EscalationPolicyCreate, policy([]string{"0", ""}, []string{"[1]", "[1]"}), "step-2-delay", ":id=\"`step-${idx + 1}-delay`\""},
+		"step with long wait":  {h.EscalationPolicyCreate, policy([]string{"999999999999999"}, []string{"[1]"}), "step-1-delay", ":id=\"`step-${idx + 1}-delay`\""},
+		"no steps":             {h.EscalationPolicyCreate, policy(nil, nil), "add-step", `id="add-step"`},
+		"rotation":             {h.OnCallCreate, url.Values{"name": {"Rotation"}, "period": {"daily"}, "channels_present": {"1"}}, "rot-channels", `<fieldset id="rot-channels"`},
+		"deleted channel":      {h.OnCallCreate, url.Values{"name": {"Rotation"}, "period": {"daily"}, "channel_ids[]": {"999"}}, "rot-channels", `<fieldset id="rot-channels"`},
+		"maintenance":          {h.MaintenanceCreate, window, "mw-monitors", `<fieldset id="mw-monitors"`},
+		"unknown monitor":      {h.MaintenanceCreate, unknown, "mw-monitors", `<fieldset id="mw-monitors"`},
+		"MQTT without topic": {h.MonitorCreate, url.Values{
+			"name": {"Broker"}, "type": {"mqtt"}, "target": {"mqtt.example.test:1883"}, "interval": {"60"}, "timeout": {"10"}, "settings_mqtt_expect": {"up"},
+		}, "settings_mqtt_topic", `id="settings_mqtt_topic"`},
+		"MQTT with a wrong topic": {h.MonitorCreate, url.Values{
+			"name": {"Broker"}, "type": {"mqtt"}, "target": {"mqtt.example.test:1883"}, "interval": {"60"}, "timeout": {"10"}, "settings_mqtt_topic": {"home/#/door"},
+		}, "settings_mqtt_topic", `id="settings_mqtt_topic"`},
+	} {
+		w := httptest.NewRecorder()
+		tc.submit(w, adminRequest("POST", "/", tc.form))
+		body := html.UnescapeString(w.Body.String())
+		if w.Code != http.StatusOK || !strings.Contains(body, `data-field="`+tc.field+`"`) || !strings.Contains(body, tc.part) {
+			t.Errorf("%s: %d, want the reason at %s", name, w.Code, tc.field)
+		}
+	}
+}
+
 func TestEditingARotationKeepsTheCurrentTurn(t *testing.T) {
 	for _, tc := range []struct {
 		channels []int64

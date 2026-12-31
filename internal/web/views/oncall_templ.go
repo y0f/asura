@@ -654,7 +654,7 @@ func rotationChannels(p OnCallListParams) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "<fieldset class=\"field\"><legend class=\"form-label\">Channels in the rotation</legend> <input type=\"hidden\" name=\"channels_present\" value=\"1\"><template x-for=\"id in form.channel_ids\" :key=\"id\"><input type=\"hidden\" name=\"channel_ids[]\" :value=\"id\"></template><div class=\"cluster\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "<fieldset id=\"rot-channels\" class=\"field\"><legend class=\"form-label\">Channels in the rotation</legend> <input type=\"hidden\" name=\"channels_present\" value=\"1\"><template x-for=\"id in form.channel_ids\" :key=\"id\"><input type=\"hidden\" name=\"channel_ids[]\" :value=\"id\"></template><div class=\"cluster\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

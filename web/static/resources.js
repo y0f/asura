@@ -50,10 +50,15 @@
         return {
             ...editor(this.$el, () => ({ name: '', description: '', enabled: true, repeat: false, steps: [step()] })),
             addStep() { this.form.steps.push(step()); },
-            removeStep(index) { this.form.steps.splice(index, 1); },
+            // Rows are reused, so an error would stay behind at another step.
+            removeStep(index) {
+                this.form.steps.splice(index, 1);
+                this.rejected = false;
+            },
             moveStep(index, offset) {
                 const [moved] = this.form.steps.splice(index, 1);
                 this.form.steps.splice(index + offset, 0, moved);
+                this.rejected = false;
             },
             toggleChannel(index, id) {
                 const current = this.form.steps[index];
