@@ -41,13 +41,20 @@
         return inputValue(new Date(date - date.getTimezoneOffset() * 60000));
     }
 
-    function utcTime(value) {
-        return !value || inUTC() ? value : inputValue(new Date(value));
+    // When the clock goes back, one hour happens twice, and new Date takes the
+    // first. given is the UTC time the field was filled with: if that was in the
+    // second, so is the time that replaces it.
+    function utcTime(value, given) {
+        if (!value || inUTC()) return value;
+        const first = new Date(value);
+        const shift = given ? new Date(given + 'Z') - new Date(wallTime(given)) : 0;
+        const second = inputValue(new Date(+first + shift));
+        return +new Date(wallTime(second)) === +first ? second : inputValue(first);
     }
 
     function postInUTC(event) {
         for (const input of event.target.querySelectorAll('[data-wall-time]')) {
-            if (event.formData.has(input.name)) event.formData.set(input.name, utcTime(input.value));
+            if (event.formData.has(input.name)) event.formData.set(input.name, utcTime(input.value, input.dataset.utc));
         }
     }
 

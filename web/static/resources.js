@@ -72,8 +72,10 @@
 
         return {
             ...dialog,
+            given: {},
             timeZones: Intl.supportedValuesOf?.('timeZone') ?? [],
             open(record) {
+                this.given = record;
                 // A window that repeats keeps its zone, even if it is empty.
                 const repeats = record.recurring && record.recurring !== 'manual';
                 dialog.open.call(this, { ...record, time_zone: repeats ? record.time_zone : shownTimeZone(), start_time: wallTime(record.start_time), end_time: wallTime(record.end_time) });
@@ -91,6 +93,7 @@
             overrideURL: '',
             overrideChannel: '',
             overrideUntil: '',
+            givenUntil: '',
             init() {
                 rotation.init.call(this);
                 if (!override) return;
@@ -102,6 +105,7 @@
                 this.overrideURL = url;
                 this.overrideChannel = channel;
                 this.overrideUntil = wallTime(until);
+                this.givenUntil = until;
                 this.rejected = false;
                 this.showOverride = true;
             },

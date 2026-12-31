@@ -600,11 +600,11 @@ func MaintenanceListPage(p MaintenanceListParams) templ.Component {
 							}()
 						}
 						ctx = templ.InitializeContext(ctx)
-						templ_7745c5c3_Err = DateTimeField(Field{ID: "start_time", Label: "Start", Width: "half", Attrs: templ.Attributes{"x-model": "form.start_time", "required": true}}).Render(ctx, templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = DateTimeField(Field{ID: "start_time", Label: "Start", Width: "half", Attrs: templ.Attributes{"x-model": "form.start_time", ":data-utc": "given.start_time", "required": true}}).Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						templ_7745c5c3_Err = DateTimeField(Field{ID: "end_time", Label: "End", Width: "half", Attrs: templ.Attributes{"x-model": "form.end_time", "required": true}}).Render(ctx, templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = DateTimeField(Field{ID: "end_time", Label: "End", Width: "half", Attrs: templ.Attributes{"x-model": "form.end_time", ":data-utc": "given.end_time", "required": true}}).Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}

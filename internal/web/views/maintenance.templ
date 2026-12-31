@@ -204,8 +204,8 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 							@InputField("text", Field{ID: "cron_expr", Label: "Cron expression", Hint: "minute hour day-of-month month day-of-week", Attrs: templ.Attributes{"x-model": "form.cron_expr", "required": true, "placeholder": "0 2 * * *"}})
 						}
 						@fieldsWhen("form.recurring !== 'manual'") {
-							@DateTimeField(Field{ID: "start_time", Label: "Start", Width: "half", Attrs: templ.Attributes{"x-model": "form.start_time", "required": true}})
-							@DateTimeField(Field{ID: "end_time", Label: "End", Width: "half", Attrs: templ.Attributes{"x-model": "form.end_time", "required": true}})
+							@DateTimeField(Field{ID: "start_time", Label: "Start", Width: "half", Attrs: templ.Attributes{"x-model": "form.start_time", ":data-utc": "given.start_time", "required": true}})
+							@DateTimeField(Field{ID: "end_time", Label: "End", Width: "half", Attrs: templ.Attributes{"x-model": "form.end_time", ":data-utc": "given.end_time", "required": true}})
 						}
 						@fieldsWhen("form.recurring && form.recurring !== 'manual'") {
 							@InputField("text", Field{ID: "time_zone", Label: "Repeats in time zone", Hint: "Keeps the time there when the clocks change. Empty is UTC, or the server's time zone for a cron expression.", Optional: true, Attrs: templ.Attributes{"x-model": "form.time_zone", "list": "time-zones", "autocomplete": "off", "spellcheck": "false"}}) {
