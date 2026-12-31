@@ -6,7 +6,7 @@ permalink: "/monitors.html"
 
 # Monitors {#monitors}
 
-A monitor is one thing Asura watches. Click **New monitor**, choose a type and enter a target. This page lists the types and their settings, under the names the [API](api.html) uses.
+A monitor is one thing Asura watches. Click **New monitor**, choose a type and enter what to check. This page lists the types and their settings, under the names the [API](api.html) uses.
 
 To watch something on your own network, first set [`allow_private_targets`](configuration.html#monitor-settings).
 
@@ -15,7 +15,7 @@ To watch something on your own network, first set [`allow_private_targets`](conf
 | Type | Target | Up when |
 | --- | --- | --- |
 | [`http`](#http) | URL | The response has the expected status |
-| [`http_multi`](#http-multi-step) | URL, for display | Every request in a sequence succeeds |
+| [`http_multi`](#http-multi-step) | URL, for display. The form takes it from the first step | Every request in a sequence succeeds |
 | [`tcp`](#tcp) | `host:port` | The port accepts a connection |
 | [`udp`](#udp) | `host:port` | The datagram was sent, or the expected reply came back |
 | `icmp` | Host | The host answers a ping |
@@ -30,7 +30,7 @@ To watch something on your own network, first set [`allow_private_targets`](conf
 | [`redis`](#redis) | `host` or `host:port` | The server answers `PING` |
 | [`postgresql`](#postgresql) | `host` or `host:port` | The server accepts clients |
 | [`docker`](#docker) | Container | The container runs |
-| [`command`](#command) | Any text | The program exits with 0 |
+| [`command`](#command) | Any text. The form uses the command | The program exits with 0 |
 | [`heartbeat`](#heartbeat-monitoring) | None | Your job reports success in time |
 | [`manual`](#manual-monitoring) | None | You say so |
 

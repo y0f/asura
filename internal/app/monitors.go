@@ -126,6 +126,9 @@ func validateMonitor(m, current *storage.Monitor) error {
 	if err := validate.ValidateMonitor(m); err != nil {
 		return err
 	}
+	if err := validate.ValidateMonitorTargetChange(m, current); err != nil {
+		return err
+	}
 	return validate.ValidateMonitorSLAChange(m, current)
 }
 

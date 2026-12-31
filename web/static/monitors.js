@@ -4,15 +4,16 @@
 
     const PASSIVE_TYPES = ['heartbeat', 'manual'];
 
+    // Their settings say what to check. The server fills in the target.
+    const TARGET_IN_SETTINGS = ['command', 'http_multi'];
+
     const TARGET_EXAMPLES = {
         http: 'https://example.com',
-        http_multi: 'https://example.com',
         tcp: 'host:port',
         dns: 'example.com',
         icmp: '8.8.8.8',
         tls: 'example.com:443',
         websocket: 'wss://example.com/ws',
-        command: '/usr/bin/check',
         docker: 'container-name',
         domain: 'example.com',
         grpc: 'host:port',
@@ -98,6 +99,7 @@
             proxyInvalid: false,
 
             get passive() { return PASSIVE_TYPES.includes(this.monitorType); },
+            get targetInSettings() { return TARGET_IN_SETTINGS.includes(this.monitorType); },
             get hasSettings() { return !this.passive && this.monitorType !== 'icmp'; },
             get hasBody() { return config.has_body || ['POST', 'PUT', 'PATCH'].includes(this.httpMethod); },
             get targetLabel() { return this.monitorType === 'docker' ? 'Container name or ID' : 'Target'; },

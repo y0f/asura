@@ -1294,7 +1294,7 @@ components:
       properties: &monitorWrite
         name: {type: string, maxLength: 255, description: Display name., examples: [Checkout API]}
         type: {$ref: "#/components/schemas/MonitorType", description: What to check.}
-        target: {type: string, maxLength: 2048, description: "URL, `host:port`, domain or address. Not needed for `heartbeat` and `manual`.", examples: ["https://shop.example.com/health"]}
+        target: {type: string, maxLength: 2048, description: "URL, `host:port`, domain or address. A new `tcp` or `udp` target needs a port. Not needed for `heartbeat` and `manual`.", examples: ["https://shop.example.com/health"]}
         description: {type: string, maxLength: 5000, description: Notes in Markdown., examples: [Payment path]}
         interval: {type: integer, minimum: 5, maximum: 86400, description: Seconds between checks., examples: [60]}
         timeout: {type: integer, minimum: 1, maximum: 300, description: Seconds before a check fails., examples: [10]}

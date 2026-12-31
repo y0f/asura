@@ -130,6 +130,21 @@ func ValidateMonitor(m *storage.Monitor) error {
 	return validateMonitorLimits(m)
 }
 
+// ValidateMonitorTargetChange refuses a new TCP or UDP target without a port.
+// Earlier versions saved those, and such a monitor can still be edited.
+func ValidateMonitorTargetChange(next, previous *storage.Monitor) error {
+	if next.Type != "tcp" && next.Type != "udp" {
+		return nil
+	}
+	if previous != nil && previous.Type == next.Type && previous.Target == next.Target {
+		return nil
+	}
+	if _, port, err := net.SplitHostPort(next.Target); err != nil || port == "" || strings.Contains(port, "/") {
+		return fmt.Errorf("target must include a port, such as example.com:443")
+	}
+	return nil
+}
+
 func validateMonitorLimits(m *storage.Monitor) error {
 	if m.Interval < 5 {
 		return fmt.Errorf("interval must be at least 5 seconds")

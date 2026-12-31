@@ -181,6 +181,23 @@ func TestMonitorPrivateStepsReorderAndAmbiguity(t *testing.T) {
 	if settings.Steps[0].URL != "https://example.test/private-two" || settings.Steps[0].Body != "private-body-two" || settings.Steps[0].Headers["x-key"] != "private-key-two" {
 		t.Fatal("reorder attached another step's URL, body or header")
 	}
+	// The web form names the target after the first step.
+	old.Settings = json.RawMessage(`{"steps":[{"name":"one","url":"https://example.test"},{"name":"two","url":"https://other.test/private-two"}]}`)
+	next = &storage.Monitor{Type: old.Type, Target: "https://other.test", Settings: json.RawMessage(`{"steps":[{"name":"two","url":"https://other.test"},{"name":"one","url":"https://example.test"}]}`)}
+	if err := MergeMonitorEdit(next, old, nil, nil, false); err != nil {
+		t.Fatalf("a target that no step uses refused a reorder: %v", err)
+	}
+	old.Target = "https://example.test/private-label"
+	old.Settings = json.RawMessage(`{"steps":[{"name":"one","url":"https://example.test"}]}`)
+	proxy, edited := int64(2), json.RawMessage(`{"steps":[{"name":"one","url":"https://example.test/health"}]}`)
+	next = &storage.Monitor{Type: old.Type, ProxyID: &proxy, Settings: edited}
+	if err := MergeMonitorEdit(next, old, nil, nil, false); err != nil || next.Target != old.Target {
+		t.Fatalf("a kept target that no step uses refused an edit: %v", err)
+	}
+	next = &storage.Monitor{Type: old.Type, AgentEnabled: true, AgentIDs: []int64{1}, Settings: edited}
+	if err := MergeMonitorEdit(next, old, nil, nil, false); err == nil {
+		t.Fatal("a new agent received the hidden target")
+	}
 	old.Settings = json.RawMessage(`{"steps":[{"name":"same","url":"https://example.test/private-one"},{"name":"same","url":"https://example.test/private-two"}]}`)
 	next = Monitor(old)
 	next.Settings = json.RawMessage(`{"steps":[{"name":"same","url":"https://example.test"}]}`)

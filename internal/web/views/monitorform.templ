@@ -31,9 +31,9 @@ templ monitorGeneral(p MonitorFormParams) {
 				</optgroup>
 			}
 		}
-		<div class="field" x-show="!passive">
+		<div class="field" x-show="!passive && !targetInSettings">
 			<label class="form-label" for="target" x-text="targetLabel">Target</label>
-			<input id="target" type="text" name="target" value={ p.Monitor.Target } :placeholder="targetExample" class="form-input"/>
+			<input id="target" type="text" name="target" value={ p.Monitor.Target } :placeholder="targetExample" :disabled="targetInSettings" class="form-input"/>
 			if p.SecretsStored["target"] {
 				if p.hasURLTarget() {
 					@savedURL("target")

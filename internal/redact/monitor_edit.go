@@ -131,7 +131,10 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	proxyChanged := !sameID(prepared.ProxyID, old.ProxyID)
 	hostChanged := requestHost(&prepared, input, prev, clear) != requestHost(old, prev, nil, nil)
 	agentGained := gainsAgent(&prepared, old)
-	if retainedTarget && (proxyChanged || hostChanged || agentGained) && !canRetarget {
+	// Only the steps of a multi-step check say where it sends credentials,
+	// but an agent also receives its target.
+	usesTarget := next.Type != "http_multi"
+	if retainedTarget && (agentGained || usesTarget && (proxyChanged || hostChanged)) && !canRetarget {
 		return credentialDestinationError()
 	}
 	oldOAuth, err := settingString(prev, "oauth2_token_url")
@@ -155,8 +158,8 @@ func MergeMonitorEdit(next, old *storage.Monitor, secretKeys []string, clear map
 	if retainedOAuth && (proxyChanged || hostChanged || agentGained || prepared.Target != old.Target) && !canRetarget {
 		return credentialDestinationError()
 	}
-	changed := prepared.Target != old.Target || proxyChanged || hostChanged || resolvedOAuth != oldOAuth
-	merge := monitorPrivateMerge{clear: clear, canRetarget: canRetarget, retainedPrivate: retainedTarget || retainedOAuth, agentGained: agentGained}
+	changed := usesTarget && prepared.Target != old.Target || proxyChanged || hostChanged || resolvedOAuth != oldOAuth
+	merge := monitorPrivateMerge{clear: clear, canRetarget: canRetarget, retainedPrivate: usesTarget && retainedTarget || retainedOAuth, agentGained: agentGained}
 	for _, key := range secretKeys {
 		if err := merge.stringField(input, prev, key, key, omitted, changed); err != nil {
 			return err

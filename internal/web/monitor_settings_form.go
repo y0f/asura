@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -84,6 +85,42 @@ func monitorSettings(r *http.Request, monitorType string) any {
 		return map[string]int{"grace": formSeconds(r, "heartbeat_grace")}
 	default:
 		return nil
+	}
+}
+
+// targetInSettings reports whether the settings of a type say what to check,
+// so that the form does not ask for a target.
+func targetInSettings(monitorType string) bool {
+	return monitorType == "command" || monitorType == "http_multi"
+}
+
+func settingsTarget(m *storage.Monitor) string {
+	if m.Type == "command" {
+		var s storage.CommandSettings
+		_ = json.Unmarshal(m.Settings, &s)
+		return strings.TrimSpace(s.Command)
+	}
+	var s storage.MultiStepHTTPSettings
+	if _ = json.Unmarshal(m.Settings, &s); len(s.Steps) == 0 {
+		return ""
+	}
+	return redact.URLOrigin(s.Steps[0].URL)
+}
+
+// fillTarget sets the target that the form does not ask for. A saved one that
+// does not come from the settings stays, because it may be a label.
+func fillTarget(m, saved *storage.Monitor) {
+	if m.Target != "" || !targetInSettings(m.Type) {
+		return
+	}
+	target := settingsTarget(m)
+	if saved == nil || saved.Type != m.Type {
+		// The type passes for a target, so that the error is about the settings.
+		m.Target = cmp.Or(target, m.Type)
+		return
+	}
+	if from := settingsTarget(saved); from == saved.Target || from == redact.URLOrigin(saved.Target) {
+		m.Target = target
 	}
 }
 

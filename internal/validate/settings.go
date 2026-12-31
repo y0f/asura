@@ -85,7 +85,10 @@ func validateMonitorConfiguration(m *storage.Monitor) error {
 	}
 	switch s := settings.(type) {
 	case *storage.HTTPSettings:
-		if _, err := http.NewRequest(s.Method, m.Target, nil); err != nil || !validURL(m.Target, "http", "https") {
+		if !validURL(m.Target, "http", "https") {
+			return fmt.Errorf("HTTP target must be a full address, starting with https:// or http://")
+		}
+		if _, err := http.NewRequest(s.Method, m.Target, nil); err != nil {
 			return fmt.Errorf("HTTP target and method must form a valid HTTP(S) request")
 		}
 		if s.ExpectedStatus < 0 || s.ExpectedStatus > 599 || s.ExpectedStatus > 0 && s.ExpectedStatus < 100 || s.MaxRedirects < 0 || s.MaxRedirects > 100 {
