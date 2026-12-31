@@ -186,8 +186,8 @@ templ InputField(kind string, f Field) {
 }
 
 // DateTimeField takes a time in the visitor's zone, which it names. The form
-// posts it in UTC; see wallTime in web/static/times.js. Any step lets a saved
-// time keep its seconds.
+// posts it in UTC; see wallTime in web/static/times.js. Bind data-utc to the time
+// it is filled with. Any step lets a saved time keep its seconds.
 templ DateTimeField(f Field) {
 	@InputField("datetime-local", f.withAttr("data-wall-time", true).withAttr("step", "any")) {
 		<p class="form-hint" data-time-zone>UTC</p>

@@ -971,8 +971,8 @@ func InputField(kind string, f Field) templ.Component {
 }
 
 // DateTimeField takes a time in the visitor's zone, which it names. The form
-// posts it in UTC; see wallTime in web/static/times.js. Any step lets a saved
-// time keep its seconds.
+// posts it in UTC; see wallTime in web/static/times.js. Bind data-utc to the time
+// it is filled with. Any step lets a saved time keep its seconds.
 func DateTimeField(f Field) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

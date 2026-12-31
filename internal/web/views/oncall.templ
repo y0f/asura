@@ -174,7 +174,7 @@ templ OnCallListPage(p OnCallListParams) {
 									@Option(fmt.Sprint(ch.ID), ch.Name, false)
 								}
 							}
-							@DateTimeField(Field{ID: "override_until", Label: "Until", Attrs: templ.Attributes{"x-model": "overrideUntil", ":disabled": "!overrideChannel", ":required": "!!overrideChannel"}})
+							@DateTimeField(Field{ID: "override_until", Label: "Until", Attrs: templ.Attributes{"x-model": "overrideUntil", ":data-utc": "givenUntil", ":disabled": "!overrideChannel", ":required": "!!overrideChannel"}})
 						} else {
 							<input type="hidden" name="override_channel_id" value=""/>
 							<p>Clear the current override and return to the rotation.</p>
