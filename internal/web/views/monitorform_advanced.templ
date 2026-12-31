@@ -21,9 +21,6 @@ templ monitorAdvanced(p MonitorFormParams) {
 			<div class="switch-list">
 				@SwitchField(Field{ID: "track_changes", Label: "Track changes", Hint: "Record when the response content changes.", Attrs: templ.Attributes{"checked": p.Monitor.TrackChanges}})
 				@SwitchField(Field{ID: "upside_down", Label: "Upside-down mode", Hint: "Treat a failed check as up and a successful one as down.", Attrs: templ.Attributes{"checked": p.Monitor.UpsideDown}})
-				if p.canAssign("agents") {
-					@SwitchField(Field{ID: "agent_enabled", Label: "Run on agents", Hint: "Let the agents selected below run this check.", Attrs: templ.Attributes{"checked": p.Monitor.AgentEnabled}})
-				}
 			</div>
 			if p.canAssign("agents") {
 				@monitorAgents(p)
@@ -76,7 +73,7 @@ templ monitorProxy(p MonitorFormParams) {
 }
 
 templ monitorAgents(p MonitorFormParams) {
-	<fieldset class="field">
+	<fieldset x-show="!serverOnly" class="field">
 		<legend class="form-label">Agents</legend>
 		<input type="hidden" name="relation_fields" value="agents"/>
 		<div class="cluster">
@@ -87,7 +84,7 @@ templ monitorAgents(p MonitorFormParams) {
 		if len(p.Agents) == 0 {
 			<p class="form-hint">No agents yet.</p>
 		} else {
-			<p class="form-hint">The agents that may run this monitor. No selection means no agent jobs.</p>
+			<p class="form-hint">Selected agents check this monitor in addition to the server, unless it uses a proxy, password, token or certificate.</p>
 		}
 	</fieldset>
 }

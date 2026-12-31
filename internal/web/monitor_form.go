@@ -42,6 +42,9 @@ func (h *Handler) editMonitorForm(r *http.Request, m *storage.Monitor) (*views.M
 	if m.AgentIDs, err = h.store.GetMonitorAgentIDs(ctx, m.ID, access...); err != nil {
 		return nil, err
 	}
+	if !m.AgentEnabled {
+		m.AgentIDs = nil // the form selects only agents that are in use
+	}
 	form := storedMonitorFormData(m, actor(r).Key.AllowsMonitor("diagnostics.read", m.ID, m.GroupID))
 	if form.SelectedChannelIDs, err = h.store.GetMonitorNotificationChannelIDs(ctx, m.ID, access...); err != nil {
 		return nil, err
@@ -102,7 +105,7 @@ func monitorRelationFields(r *http.Request) storage.MonitorRelationChanges {
 		Group: r.Form.Has("group_id"), Proxy: r.Form.Has("proxy_id"), EscalationPolicy: r.Form.Has("escalation_policy_id"),
 		Notifications: r.Form.Has("notification_channel_ids[]") || slices.Contains(fields, "notifications"),
 		Tags:          r.Form.Has("tag_ids[]") || slices.Contains(fields, "tags"),
-		Agents:        r.Form.Has("agent_ids[]") || r.Form.Has("agent_enabled") || slices.Contains(fields, "agents"),
+		Agents:        r.Form.Has("agent_ids[]") || slices.Contains(fields, "agents"),
 	}
 }
 
@@ -190,7 +193,6 @@ func parseMonitorForm(r *http.Request) *storage.Monitor {
 		Enabled:            true,
 		TrackChanges:       formOn(r, "track_changes"),
 		UpsideDown:         formOn(r, "upside_down"),
-		AgentEnabled:       formOn(r, "agent_enabled"),
 		FailureThreshold:   formInt(r, "failure_threshold"),
 		SuccessThreshold:   formInt(r, "success_threshold"),
 		RetryInterval:      formInt(r, "retry_interval"),
@@ -222,6 +224,7 @@ func parseMonitorForm(r *http.Request) *storage.Monitor {
 	}
 	mon.NotificationChannelIDs = parseIDList(r.Form["notification_channel_ids[]"])
 	mon.AgentIDs = parseIDList(r.Form["agent_ids[]"])
+	mon.AgentEnabled = len(mon.AgentIDs) > 0
 	return mon
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,6 +102,69 @@ func TestMonitorFormAgentAssignment(t *testing.T) {
 	}
 }
 
+// Agents that are saved but not in use show unselected. Saving another change
+// keeps them that way, and selecting one uses only that one.
+func TestMonitorFormKeepsUnusedAgents(t *testing.T) {
+	h, store := storeHandler(t)
+	ctx := context.Background()
+	a1 := &storage.Agent{Name: "eu", Enabled: true}
+	a2 := &storage.Agent{Name: "us", Enabled: true}
+	for _, a := range []*storage.Agent{a1, a2} {
+		if err := store.CreateAgent(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mon := &storage.Monitor{Name: "API", Type: "http", Target: "https://example.com", Interval: 60, Timeout: 10,
+		Enabled: true, FailureThreshold: 1, SuccessThreshold: 1}
+	if err := store.CreateMonitor(ctx, mon); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetMonitorAgentIDs(ctx, mon.ID, []int64{a1.ID, a2.ID}); err != nil {
+		t.Fatal(err)
+	}
+	id := strconvI(mon.ID)
+
+	w := httptest.NewRecorder()
+	r := adminRequest("GET", "/monitors/"+id+"/edit", nil)
+	r.SetPathValue("id", id)
+	h.MonitorForm(w, r)
+	_, agents, found := strings.Cut(w.Body.String(), `value="agents"`)
+	agents, _, _ = strings.Cut(agents, "</fieldset>")
+	if !found || !strings.Contains(agents, "agent_ids[]") || strings.Contains(agents, "checked") {
+		t.Errorf("agents that are not in use show as selected: %s", agents)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		selected []string
+		stored   []int64
+		used     bool
+	}{
+		{"another change", nil, []int64{a1.ID, a2.ID}, false},
+		{"one selected", []string{strconvI(a2.ID)}, []int64{a2.ID}, true},
+		{"none selected any more", nil, nil, false},
+	} {
+		form := httpMonitorForm("", url.Values{"relation_fields": {"agents"}, "agent_ids[]": tc.selected})
+		w := httptest.NewRecorder()
+		r := adminRequest("POST", "/monitors/"+id, form)
+		r.SetPathValue("id", id)
+		h.MonitorUpdate(w, r)
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("%s: update returned %d: %s", tc.name, w.Code, w.Body.String())
+		}
+		ids, err := store.GetMonitorAgentIDs(ctx, mon.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(ids, tc.stored) {
+			t.Errorf("%s: stored agents %v, want %v", tc.name, ids, tc.stored)
+		}
+		if used := runsOn(t, store, a2.ID, mon.ID); used != tc.used || runsOn(t, store, a1.ID, mon.ID) {
+			t.Errorf("%s: second agent used = %v, want %v, and the first never", tc.name, used, tc.used)
+		}
+	}
+}
+
 // failingAgentStore injects failure at the new complete mutation boundary.
 type failingAgentStore struct{ *storage.SQLStore }
 
@@ -123,7 +187,7 @@ func TestMonitorCreateAgentAssignmentFailure(t *testing.T) {
 	}
 	h.useStore(failingAgentStore{store})
 	w := httptest.NewRecorder()
-	h.MonitorCreate(w, adminRequest("POST", "/monitors", httpMonitorForm("", url.Values{"agent_enabled": {"on"}, "agent_ids[]": {strconvI(a.ID)}})))
+	h.MonitorCreate(w, adminRequest("POST", "/monitors", httpMonitorForm("", url.Values{"agent_ids[]": {strconvI(a.ID)}})))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Failed to create monitor") {
 		t.Fatalf("missing failure response: %d %s", w.Code, w.Body.String())
 	}
@@ -136,8 +200,8 @@ func TestMonitorCreateAgentAssignmentFailure(t *testing.T) {
 	}
 }
 
-// With a working store, the assigned monitor is created with agent checks on.
-func TestMonitorCreateAgentAssignmentKeepsAgentEnabled(t *testing.T) {
+// With a working store, an agent that is selected in the form checks the monitor.
+func TestMonitorCreateUsesSelectedAgent(t *testing.T) {
 	h, store := storeHandler(t)
 	ctx := context.Background()
 	a := &storage.Agent{Name: "eu", Enabled: true}
@@ -145,7 +209,7 @@ func TestMonitorCreateAgentAssignmentKeepsAgentEnabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	h.MonitorCreate(w, adminRequest("POST", "/monitors", httpMonitorForm("", url.Values{"agent_enabled": {"on"}, "agent_ids[]": {strconvI(a.ID)}})))
+	h.MonitorCreate(w, adminRequest("POST", "/monitors", httpMonitorForm("", url.Values{"agent_ids[]": {strconvI(a.ID)}})))
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("create returned %d: %s", w.Code, w.Body.String())
 	}
@@ -198,7 +262,7 @@ func TestMonitorUpdateAgentAssignmentFailure(t *testing.T) {
 
 	id := strconvI(mon.ID)
 	w := httptest.NewRecorder()
-	r := adminRequest("POST", "/monitors/"+id, httpMonitorForm("", url.Values{"agent_enabled": {"on"}, "agent_ids[]": {strconvI(assigned.ID)}}))
+	r := adminRequest("POST", "/monitors/"+id, httpMonitorForm("", url.Values{"agent_ids[]": {strconvI(assigned.ID)}}))
 	r.SetPathValue("id", id)
 	h.MonitorUpdate(w, r)
 	if w.Code != http.StatusOK {
@@ -218,7 +282,7 @@ func TestMonitorUpdateAgentAssignmentFailure(t *testing.T) {
 	// With a working store the assignment is saved and agent checks are on.
 	h.useStore(store)
 	w = httptest.NewRecorder()
-	r = adminRequest("POST", "/monitors/"+id, httpMonitorForm("", url.Values{"agent_enabled": {"on"}, "agent_ids[]": {strconvI(assigned.ID)}}))
+	r = adminRequest("POST", "/monitors/"+id, httpMonitorForm("", url.Values{"agent_ids[]": {strconvI(assigned.ID)}}))
 	r.SetPathValue("id", id)
 	h.MonitorUpdate(w, r)
 	if !runsOn(t, store, assigned.ID, mon.ID) || runsOn(t, store, other.ID, mon.ID) {
