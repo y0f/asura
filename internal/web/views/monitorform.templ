@@ -151,16 +151,20 @@ templ monitorAlerts(p MonitorFormParams) {
 					}
 				}
 			}
-			if p.canAssign("notifications") && len(p.NotificationChannels) > 0 {
+			if p.canAssign("notifications") {
 				<fieldset class="field">
 					<legend class="form-label">Notification channels</legend>
-					<input type="hidden" name="relation_fields" value="notifications"/>
-					<div class="cluster">
-						for _, ch := range p.NotificationChannels {
-							@choiceChip("notification_channel_ids[]", fmt.Sprint(ch.ID), ch.Name, channelTypeLabel(ch.Type), InSlice(ch.ID, p.SelectedChannelIDs))
-						}
-					</div>
-					<p class="form-hint">Leave all unchecked to notify every channel.</p>
+					if len(p.NotificationChannels) == 0 {
+						@noChannels(p.LayoutParams)
+					} else {
+						<input type="hidden" name="relation_fields" value="notifications"/>
+						<div class="cluster">
+							for _, ch := range p.NotificationChannels {
+								@choiceChip("notification_channel_ids[]", fmt.Sprint(ch.ID), ch.Name, channelTypeLabel(ch.Type), InSlice(ch.ID, p.SelectedChannelIDs))
+							}
+						</div>
+						<p class="form-hint">Leave all unchecked to notify every channel.</p>
+					}
 				</fieldset>
 			}
 			if p.canAssign("tags") {

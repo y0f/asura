@@ -232,6 +232,32 @@ func TestEmailTLSModeOptions(t *testing.T) {
 	}
 }
 
+func TestChannelInputsAreRequiredOrMarkedOptional(t *testing.T) {
+	doc := render(t, NotificationListPage(NotificationListParams{LayoutParams: testLayout("Notifications", true)}))
+	required, optional := map[string]bool{}, map[string]bool{}
+	var collect func(*html.Node)
+	collect = func(n *html.Node) {
+		if id, _ := attr(n, "id"); n.Data == "input" && strings.HasPrefix(id, "notif_") {
+			_, required[id] = attr(n, ":required")
+		}
+		if id, _ := attr(n, "for"); n.Data == "label" {
+			optional[id] = strings.Contains(textOf(n), "(optional)")
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			collect(c)
+		}
+	}
+	collect(doc)
+	if len(required) == 0 {
+		t.Fatal("no channel inputs found")
+	}
+	for id := range required {
+		if required[id] == optional[id] {
+			t.Errorf("%s: required=%v, marked optional=%v", id, required[id], optional[id])
+		}
+	}
+}
+
 // The "Public JSON API" toggle explains what it does: an enabled page always
 // serves its JSON, the toggle adds it for non-public pages and API subscribe.
 func TestStatusPageAPIToggleHint(t *testing.T) {

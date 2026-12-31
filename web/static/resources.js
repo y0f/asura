@@ -91,6 +91,7 @@
             ...rotation,
             showOverride: false,
             overrideURL: '',
+            overridden: false,
             overrideChannel: '',
             overrideUntil: '',
             givenUntil: '',
@@ -101,8 +102,9 @@
                 this.rejected = true;
             },
             override(control) { this.openOverride(control.dataset); },
-            openOverride({ url, channel = '', until = '' }) {
+            openOverride({ url, overridden = false, channel = '', until = '' }) {
                 this.overrideURL = url;
+                this.overridden = Boolean(overridden);
                 this.overrideChannel = channel;
                 this.overrideUntil = wallTime(until);
                 this.givenUntil = until;

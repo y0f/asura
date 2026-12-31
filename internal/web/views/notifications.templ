@@ -207,6 +207,16 @@ templ NotificationListPage(p NotificationListParams) {
 	}
 }
 
+// noChannels stands in for the choice of channels.
+templ noChannels(p LayoutParams) {
+	<p>
+		No channels yet, so nobody is alerted.
+		if p.Can("notifications.create") {
+			<a href={ templ.SafeURL(p.BasePath + "/notifications") } class="text-link underline">Create a channel</a>
+		}
+	</p>
+}
+
 templ minimumSeverityOptions() {
 	<option value="warning">Warning (all incidents)</option>
 	<option value="minor">Minor</option>

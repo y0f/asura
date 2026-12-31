@@ -286,10 +286,17 @@ func TestOverrideDialogHoldsTheCurrentOverride(t *testing.T) {
 	h.OnCallOverride(httptest.NewRecorder(), r)
 	w := httptest.NewRecorder()
 	h.OnCallRotations(w, adminRequest("GET", "/on-call", nil))
-	for _, want := range []string{`data-channel="` + strconvI(channel.ID) + `"`, `data-until="` + until.Format("2006-01-02T15:04:05") + `"`} {
+	for _, want := range []string{`data-overridden="true"`, `data-channel="` + strconvI(channel.ID) + `"`, `data-until="` + until.Format("2006-01-02T15:04:05") + `"`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("the page does not hold %s", want)
 		}
+	}
+	r = adminRequest("POST", "/on-call/1/override", url.Values{"override_channel_id": {strconvI(channel.ID)}, "override_until": {"2001-01-02T03:04"}})
+	r.SetPathValue("id", strconvI(rotation.ID))
+	w = httptest.NewRecorder()
+	h.OnCallOverride(w, r)
+	if !strings.Contains(w.Body.String(), "&#34;overridden&#34;:true") {
+		t.Error("the rejected form does not offer to clear the current override")
 	}
 }
 
