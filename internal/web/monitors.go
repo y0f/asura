@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/y0f/asura/v4/internal/app"
+	"github.com/y0f/asura/v4/internal/assertion"
 	"github.com/y0f/asura/v4/internal/redact"
 	"github.com/y0f/asura/v4/internal/storage"
 	"github.com/y0f/asura/v4/internal/web/views"
@@ -96,6 +97,12 @@ func (h *Handler) rejectMonitor(w http.ResponseWriter, r *http.Request, title st
 	}
 	if r.FormValue("settings_mode") == "json" && strings.HasPrefix(rejected.Field, "settings_") {
 		rejected.Field = "settings_json"
+	}
+	conditionsAsJSON := r.FormValue("assertions_mode") == "json"
+	if invalid, ok := errors.AsType[*assertion.ConditionError](err); ok {
+		rejected = conditionRejection(invalid, conditionsAsJSON)
+	} else if rejected.Field == "assertions_json" && !conditionsAsJSON {
+		rejected.Field = "" // that editor is hidden
 	}
 	if errors.Is(err, storage.ErrInvalidMonitorRelation) {
 		rejected = views.Rejection{Message: "A selected related resource no longer exists. Review the selections and try again."}

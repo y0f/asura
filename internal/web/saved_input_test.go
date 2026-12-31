@@ -314,3 +314,41 @@ func TestUntypedHeaderValuesNeedNoReentry(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectedConditionNamesItsInput(t *testing.T) {
+	h, store := storeHandler(t)
+	saved := savedMonitor(t, store, nil)
+	tooMany := url.Values{"group_count": {"1"}, "group_0_count": {"101"}}
+	for i := range 101 {
+		tooMany.Set(fmt.Sprintf("group_0_type_%d", i), "body_contains")
+	}
+	form := func(kind, operator, target, value string) url.Values {
+		return url.Values{
+			"group_count": {"2"}, "group_0_count": {"0"}, "group_1_count": {"2"},
+			"group_1_type_0": {"status_code"}, "group_1_operator_0": {"eq"}, "group_1_value_0": {"200"},
+			"group_1_type_1": {kind}, "group_1_operator_1": {operator}, "group_1_target_1": {target}, "group_1_value_1": {value},
+		}
+	}
+	for _, tc := range []struct {
+		form           url.Values
+		field, message string
+	}{
+		// The form comes back without the empty first group.
+		{form("response_time", "lt", "", ""), "group_0_value_1", "This condition needs a whole number."},
+		{form("body_regex", "matches", "", "("), "group_0_value_1", "This condition has an invalid pattern."},
+		{form("body_regex", "matches", "", strings.Repeat("(.?){1000}", 40)), "group_0_value_1", "This condition makes the patterns too large together."},
+		{form("header", "exists", "", ""), "group_0_target_1", "This condition needs a header name or JSON path."},
+		{form("json_path", "gt", "load", "high"), "group_0_value_1", "This condition needs a number."},
+		{form("dns_record", "neq", "", "a"), "group_0_operator_1", "This condition cannot use this operator."},
+		{form("ping", "eq", "", "a"), "group_0_type_1", "This condition has an unknown type."},
+		// Not at the JSON editor, which is hidden.
+		{tooMany, "", "Use at most 100 conditions in a group."},
+		{url.Values{"assertions_mode": {"json"}, "assertions_json": {`{"groups":[{},{"conditions":[{"type":"status_code"}]}]}`}}, "assertions_json", "Condition 1 of group 2 needs a whole number."},
+		{url.Values{"assertions_mode": {"json"}, "assertions_json": {`{"groups":7}`}}, "assertions_json", "The conditions must be an object with groups of conditions."},
+	} {
+		body := submitMonitor(h, saved.ID, httpMonitorForm("", tc.form)).Body.String()
+		if !strings.Contains(body, tc.message) || !strings.Contains(body, `data-field="`+tc.field+`"`) {
+			t.Errorf("the form does not say %q at %s", tc.message, tc.field)
+		}
+	}
+}

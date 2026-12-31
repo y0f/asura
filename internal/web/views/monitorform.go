@@ -141,6 +141,7 @@ type monitorFormConfig struct {
 	WSHeaders          json.RawMessage     `json:"ws_headers"`
 	Conditions         json.RawMessage     `json:"conditions"`
 	Operators          map[string][]string `json:"operators"`
+	ConditionTypes     []conditionType     `json:"condition_types"`
 	DNSServer          string              `json:"dns_server"`
 	SLATarget          string              `json:"sla_target"`
 	SavedSLA           float64             `json:"saved_sla"`
@@ -171,6 +172,7 @@ func (p MonitorFormParams) config() string {
 		WSHeaders:          rawJSON(p.WsHeadersJSON, "[]"),
 		Conditions:         rawJSON(p.AssertionsJSON, `{"operator":"and","groups":[]}`),
 		Operators:          assertion.Operators,
+		ConditionTypes:     conditionTypes,
 		DNSServer:          p.DNS.Server,
 		SLATarget:          p.slaTargetValue(),
 		SavedSLA:           p.Monitor.SLATarget,
@@ -187,6 +189,25 @@ func rawJSON(value, fallback string) json.RawMessage {
 		return json.RawMessage(fallback)
 	}
 	return json.RawMessage(value)
+}
+
+type conditionType struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+	// MonitorTypes have a checker that fills what the condition looks at when
+	// the target is up. Without any, all do.
+	MonitorTypes []string `json:"monitor_types"`
+}
+
+var conditionTypes = []conditionType{
+	{"status_code", "Status code", []string{"http", "http_multi", "grpc", "command"}},
+	{"body_contains", "Body contains", []string{"http", "command", "domain"}},
+	{"body_regex", "Body matches regex", []string{"http", "command", "domain"}},
+	{"json_path", "JSON path", []string{"http", "command", "domain"}},
+	{"header", "Header", []string{"http"}},
+	{"response_time", "Response time (ms)", nil},
+	{"cert_expiry", "Certificate expiry (days)", []string{"http", "tls"}},
+	{"dns_record", "DNS record", []string{"dns"}},
 }
 
 type tagChoice struct {

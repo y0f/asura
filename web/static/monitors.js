@@ -31,6 +31,11 @@
         exists: 'exists',
     };
 
+    const COMPARISONS = ['gt', 'lt', 'gte', 'lte'];
+    const NUMERIC_TYPES = ['status_code', 'response_time', 'cert_expiry'];
+    // Other types start with the first operator, which one saved without means.
+    const START_OPERATORS = { response_time: 'lt', cert_expiry: 'gt' };
+
     function monitorList() {
         return {
             allowed: {},
@@ -144,14 +149,28 @@
                 input.setCustomValidity(conflict ? 'Set the SLA target to 0 before changing to a manual or heartbeat monitor.' : '');
             },
 
-            newCondition() { return { type: 'status_code', operator: 'eq', target: '', value: '', degraded: false }; },
+            // A saved condition keeps its type, even one that this monitor type cannot fill.
+            typesFor(current) {
+                return config.condition_types.filter(type => type.value === current || !type.monitor_types || type.monitor_types.includes(this.monitorType));
+            },
+            newCondition() {
+                const condition = { type: this.typesFor()[0].value, target: '', value: '', degraded: false };
+                this.changeType(condition, condition.type);
+                return condition;
+            },
             addConditionGroup() { this.conditions.groups.push({ operator: 'and', conditions: [this.newCondition()] }); },
             operatorsFor(type) { return config.operators[type].map(operator => [operator, OPERATORS[operator]]); },
-            // Keeps the operator if the condition's new type has it too.
-            changeType(condition, type) {
-                if (!config.operators[type].includes(condition.operator)) [condition.operator] = config.operators[type];
+            changeType(condition, type) { condition.operator = START_OPERATORS[type] ?? config.operators[type][0]; },
+            // Rows are reused, so an error would stay behind at another condition.
+            remove(list, index) {
+                list.splice(index, 1);
+                const error = this.$root.querySelector('.condition-group #form-error');
+                if (!error) return;
+                Alpine.$data(error).unmark();
+                error.remove();
             },
             needsTarget(type) { return type === 'json_path' || type === 'header'; },
+            needsNumber({ type, operator }) { return NUMERIC_TYPES.includes(type) || COMPARISONS.includes(operator); },
             needsValue(operator) { return operator !== 'exists'; },
         };
     }
