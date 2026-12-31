@@ -688,6 +688,7 @@ paths:
         <<: *query
         "413": {$ref: "#/components/responses/TooLarge"}
         "201": {description: The created group., content: {application/json: {schema: {$ref: "#/components/schemas/Group"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/groups/{id}:
     parameters: [{$ref: "#/components/parameters/GroupID"}]
     put:
@@ -701,6 +702,7 @@ paths:
         <<: *object
         "413": {$ref: "#/components/responses/TooLarge"}
         "200": {description: The updated group., content: {application/json: {schema: {$ref: "#/components/schemas/Group"}}}}
+        "409": {$ref: "#/components/responses/Conflict"}
     delete:
       operationId: deleteGroup
       tags: [monitor-groups]

@@ -60,6 +60,7 @@ var sentinels = []struct {
 	detailed bool
 }{
 	{storage.ErrGroupNotEmpty, Conflict, false},
+	{storage.ErrGroupNameConflict, Conflict, false},
 	{storage.ErrTagNameConflict, Conflict, false},
 	{storage.ErrIncidentConflict, Conflict, false},
 	{storage.ErrStatusPageSlugConflict, Conflict, false},

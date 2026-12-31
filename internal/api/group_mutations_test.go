@@ -37,3 +37,12 @@ func TestGroupDeleteRequiresEmptyGroupAPI(t *testing.T) {
 		t.Fatalf("empty delete: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestGroupNameInUseIsAConflict(t *testing.T) {
+	env := newTestEnv(t, nil, false, nil)
+	for i, want := range []int{http.StatusCreated, http.StatusConflict} {
+		if w := env.do("POST", "/api/v1/groups", `{"name":"Webshop"}`, admin); w.Code != want {
+			t.Errorf("create %d: %d %s, want %d", i+1, w.Code, w.Body.String(), want)
+		}
+	}
+}

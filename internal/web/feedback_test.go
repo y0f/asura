@@ -64,6 +64,20 @@ func TestRejectedGroupKeepsItsInput(t *testing.T) {
 	}
 }
 
+func TestGroupNameInUseComesBackAtTheName(t *testing.T) {
+	h, _ := storeHandler(t)
+	w := httptest.NewRecorder()
+	for range 2 {
+		w = httptest.NewRecorder()
+		h.GroupCreate(w, adminRequest("POST", "/groups", url.Values{"name": {"Webshop"}, "sort_order": {"7"}}))
+	}
+	body := html.UnescapeString(w.Body.String())
+	if w.Code != http.StatusOK || !strings.Contains(body, "Another group already has this name.") || !strings.Contains(body, `data-field="name"`) ||
+		!strings.Contains(body, `data-draft="{"id":0,"name":"Webshop","sort_order":7`) {
+		t.Fatalf("%d, input or reason lost", w.Code)
+	}
+}
+
 func TestRejectedNotificationKeepsItsInputWithoutSecrets(t *testing.T) {
 	h, _ := storeHandler(t)
 	w := httptest.NewRecorder()
