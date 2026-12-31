@@ -69,14 +69,26 @@ func (p MonitorListParams) monitors() []*storage.Monitor {
 }
 
 func (p MonitorListParams) hasBulkActions() bool {
-	return p.HasCapability("monitors.pause") || p.HasCapability("monitors.resume") || p.HasCapability("monitors.delete") || (p.HasCapability("monitors.update") && p.HasCapability("monitors.assign") && p.Can("groups.read"))
+	return p.offersBulk("pause") || p.offersBulk("resume") || p.offersBulk("assign") || p.offersBulk("delete")
+}
+
+func (p MonitorListParams) offersBulk(action string) bool {
+	if action == "assign" && (!p.HasCapability("monitors.update") || !p.Can("groups.read") || len(p.Groups) == 0) {
+		return false
+	}
+	return p.HasCapability("monitors." + action)
 }
 
 func (p MonitorListParams) bulkPermissions() string {
-	allowed := map[string][]int64{"pause": {}, "resume": {}, "delete": {}, "assign": {}}
+	allowed := map[string][]int64{}
+	for _, action := range []string{"pause", "resume", "assign", "delete"} {
+		if p.offersBulk(action) {
+			allowed[action] = []int64{}
+		}
+	}
 	for _, monitor := range p.monitors() {
 		for action := range allowed {
-			if action == "assign" && (!p.Can("groups.read") || !p.CanMonitor("monitors.update", monitor.ID, monitor.GroupID)) {
+			if action == "assign" && !p.CanMonitor("monitors.update", monitor.ID, monitor.GroupID) {
 				continue
 			}
 			if p.CanMonitor("monitors."+action, monitor.ID, monitor.GroupID) {

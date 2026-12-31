@@ -546,19 +546,19 @@ func monitorBulkActions(p MonitorListParams) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if p.HasCapability("monitors.pause") {
+		if p.offersBulk("pause") {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 52, "<button type=\"button\" :disabled=\"!can('pause')\" @click=\"submit('pause')\" class=\"btn-secondary btn-sm\">Pause</button> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		if p.HasCapability("monitors.resume") {
+		if p.offersBulk("resume") {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 53, "<button type=\"button\" :disabled=\"!can('resume')\" @click=\"submit('resume')\" class=\"btn-secondary btn-sm\">Resume</button> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		if p.HasCapability("monitors.update") && p.HasCapability("monitors.assign") && p.Can("groups.read") && len(p.Groups) > 0 {
+		if p.offersBulk("assign") {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 54, "<select x-model=\"bulkGroup\" :disabled=\"!can('assign')\" aria-label=\"Group to move to\" class=\"form-select\"><option value=\"\">Move to group…</option> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -608,13 +608,13 @@ func monitorBulkActions(p MonitorListParams) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		if p.HasCapability("monitors.delete") {
+		if p.offersBulk("delete") {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 60, "<button type=\"button\" :disabled=\"!can('delete')\" @click=\"confirmDelete()\" class=\"btn-danger btn-sm\">Delete</button> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 61, "<button type=\"button\" @click=\"selected = []\" class=\"text-link\">Clear selection</button><p class=\"basis-full text-xs text-muted\">Actions require access to every selected monitor.</p></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 61, "<button type=\"button\" @click=\"selected = []\" class=\"text-link\">Clear selection</button><p x-show=\"Object.keys(allowed).some(action => !can(action))\" class=\"basis-full text-xs text-muted\">Actions require access to every selected monitor.</p></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

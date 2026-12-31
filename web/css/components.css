@@ -182,7 +182,9 @@ a.row-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.125rem; }
 .pager { position: sticky; left: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 2.75rem; padding: var(--space-1) var(--space-4); border-top: 1px solid var(--color-line); color: var(--color-muted); }
 .pager nav { display: flex; gap: var(--space-1); }
-.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); }
+/* Shown below the list, so that the list stays in place, but first in the tab order, next to its "select all". */
+.bulk-bar { order: 1; position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom)); background: var(--color-surface); }
+html:has(.bulk-bar) { scroll-padding-bottom: 11rem; }
 
 /* Filters */
 .filter-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
@@ -411,7 +413,7 @@ textarea.form-input { padding-block: var(--space-2); }
 .modal-panel > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--color-line); }
 .toast { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 60; display: flex; align-items: center; gap: 0.625rem; width: calc(100% - 2rem); max-width: 24rem; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); color: var(--color-white); animation: fade-in 120ms ease-out; }
 .toast-message { flex: 1; overflow-wrap: anywhere; }
-.page:has(.form-page) > .toast { bottom: 5.5rem; }
+.page:has(.form-page, .bulk-bar) > .toast { bottom: 5.5rem; }
 .palette { margin-top: 12vh; }
 .palette-input { display: flex; align-items: center; gap: var(--space-3); padding-inline: var(--space-4); border-bottom: 1px solid var(--color-line); color: var(--color-muted); }
 .palette-list { max-height: 22rem; overflow-y: auto; padding: var(--space-1); }
@@ -473,6 +475,9 @@ textarea.form-input { padding-block: var(--space-2); }
   .form-input, .form-select { min-height: 2.75rem; }
   .status-footer a, .daily-uptime summary { min-height: 2.75rem; }
   .long-text summary { padding-block: 0.75rem; }
+  .data-table .select-cell { position: relative; height: 2.75rem; padding-right: 0.75rem; }
+  .data-table .select-cell + * { padding-left: 0; }
+  .select-cell .form-checkbox::after { content: ""; position: absolute; inset: 0; }
 }
 
 @media print {

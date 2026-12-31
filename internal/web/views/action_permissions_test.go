@@ -186,6 +186,9 @@ func TestScopedRowsAndBulkPermissionsStaySeparate(t *testing.T) {
 	if len(allowed["pause"]) != 1 || allowed["pause"][0] != 1 || len(allowed["delete"]) != 1 || allowed["delete"][0] != 2 || len(allowed["assign"]) != 0 {
 		t.Fatalf("bulk permissions expanded or mixed independent grants: %v", allowed)
 	}
+	if len(allowed) != 2 {
+		t.Fatalf("bulk permissions name actions that the bar does not offer: %v", allowed)
+	}
 	if p.HomePath() != "/" || !p.CanVisit("/monitors") || p.Can("monitors.read") {
 		t.Fatal("scoped navigation must work without claiming global monitor access")
 	}
