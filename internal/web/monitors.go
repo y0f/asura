@@ -29,17 +29,19 @@ func (h *Handler) MonitorCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	submitted := parseMonitorForm(r)
+	created := *submitted
+	fillTarget(&created, nil)
 	err := validateMonitorForm(r)
 	var heartbeat *storage.Heartbeat
 	if err == nil {
-		heartbeat, err = h.app.Monitors.Create(r.Context(), actor(r), submitted)
+		heartbeat, err = h.app.Monitors.Create(r.Context(), actor(r), &created)
 	}
 	if err != nil {
 		h.rejectMonitor(w, r, "New monitor", submitted, nil, err)
 		return
 	}
 	if heartbeat != nil {
-		h.renderPingURL(w, r, "Heartbeat monitor created", submitted, heartbeat.Token)
+		h.renderPingURL(w, r, "Heartbeat monitor created", &created, heartbeat.Token)
 		return
 	}
 	h.done(w, r, "Monitor created", "/monitors")
@@ -65,6 +67,7 @@ func (h *Handler) MonitorUpdate(w http.ResponseWriter, r *http.Request) {
 				candidate.SLATarget = current.SLATarget
 			}
 			storedSecrets = keepStoredMonitorFields(r, candidate, current)
+			fillTarget(candidate, current)
 			return validateMonitorForm(r)
 		},
 		SecretKeys: func(candidate, current *storage.Monitor) []string {
@@ -94,6 +97,10 @@ func (h *Handler) rejectMonitor(w http.ResponseWriter, r *http.Request, title st
 		rejected = views.Rejection{Message: "Enter between 5 seconds and 24 hours.", Field: "heartbeat_interval"}
 	case rejected.Field == "heartbeat_grace":
 		rejected.Message = "The grace period can be at most a year."
+	case rejected.Field == "target" && targetInSettings(submitted.Type):
+		rejected.Field = "settings_command"
+	case rejected.Field == "settings_container_name" && r.FormValue("settings_mode") != "json" && r.FormValue("settings_container_name") == "":
+		rejected.Field = "target"
 	}
 	if r.FormValue("settings_mode") == "json" && strings.HasPrefix(rejected.Field, "settings_") {
 		rejected.Field = "settings_json"

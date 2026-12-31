@@ -141,3 +141,35 @@ func TestRotationsNeedTheirPermissions(t *testing.T) {
 		t.Fatalf("a rename: %v", err)
 	}
 }
+
+func TestTCPAndUDPTargetsNeedAPort(t *testing.T) {
+	services, store := newTestApp(t)
+	ctx := context.Background()
+	for _, kind := range []string{"tcp", "udp"} {
+		for _, target := range []string{"db.example.test", "db.example.test:", "https://db.example.test", "2001:db8::1"} {
+			_, err := services.Monitors.Create(ctx, admin, &storage.Monitor{Name: "port", Type: kind, Target: target})
+			rejected(t, err, Invalid)
+		}
+		if _, err := services.Monitors.Create(ctx, admin, &storage.Monitor{Name: "port", Type: kind, Target: "[2001:db8::1]:53"}); err != nil {
+			t.Errorf("%s with a port: %v", kind, err)
+		}
+	}
+
+	old := &storage.Monitor{Name: "old", Type: "tcp", Target: "db.example.test", Interval: 60, Timeout: 10, FailureThreshold: 1, SuccessThreshold: 1}
+	if err := store.CreateMonitorWithRelations(ctx, old, storage.MonitorCreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(target string) error {
+		in := MonitorUpdate{Monitor: *old}
+		in.Monitor.Name, in.Monitor.Target = "renamed", target
+		_, err := services.Monitors.Update(ctx, admin, old.ID, in)
+		return err
+	}
+	rejected(t, edit("other.example.test"), Invalid)
+	if err := edit(old.Target); err != nil {
+		t.Errorf("an edit that keeps the target: %v", err)
+	}
+	if err := validateImportedConfiguration(&storage.ConfigurationSnapshot{Monitors: []*storage.Monitor{old}}); err != nil {
+		t.Errorf("an import: %v", err)
+	}
+}

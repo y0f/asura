@@ -41,7 +41,9 @@ templ monitorCommandSettings(p MonitorFormParams) {
 
 templ monitorDockerSettings(p MonitorFormParams) {
 	@monitorTypeFields("docker") {
-		@InputField("text", Field{ID: "settings_container_name", Label: "Container name or ID", Hint: "Overrides the target.", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.Docker.ContainerName}})
+		if p.Docker.ContainerName != "" && p.Docker.ContainerName != p.Monitor.Target {
+			@InputField("text", Field{ID: "settings_container_name", Label: "Container name or ID", Hint: "Used instead of the one above.", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.Docker.ContainerName}})
+		}
 		@InputField("text", Field{ID: "settings_socket_path", Label: "Docker socket path", Width: "half", Optional: true, Attrs: templ.Attributes{"value": p.Docker.SocketPath, "placeholder": "/var/run/docker.sock"}})
 		<div class="switch-list">
 			@SwitchField(Field{ID: "settings_check_health", Label: "Check container health", Hint: "Use the container's own health status.", Attrs: templ.Attributes{"checked": p.Docker.CheckHealth}})
