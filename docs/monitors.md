@@ -362,6 +362,19 @@ Conditions can turn a passing check into down or degraded, but never a failing o
 | `header` | A response header | The same as `json_path` |
 | `dns_record` | DNS records | `contains` `eq` |
 
+Every monitor type has a response time. The form offers the other types only where the check fills them:
+
+| Monitor type | Also |
+| --- | --- |
+| `http` | All except `dns_record`. `cert_expiry` needs HTTPS |
+| `http_multi`, `grpc` | `status_code` |
+| `command` | `status_code`, which is the exit code, and `body_contains`, `body_regex`, `json_path` on the output |
+| `domain` | `body_contains`, `body_regex`, `json_path` on the registry's answer |
+| `tls` | `cert_expiry` |
+| `dns` | `dns_record` |
+
+The API accepts the others too, but they then compare with an empty value and usually fail.
+
 `json_path` and `header` name the value in `target`. Only the first 1 MiB of a response is read, and nothing of one to `TRACE`, which repeats the request with its credentials.
 
 - A header that is sent more than once, such as `Set-Cookie`, matches when one of its values does. `neq` and `not_contains` need all of them to differ.

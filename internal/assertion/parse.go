@@ -35,6 +35,14 @@ var (
 	}
 )
 
+// ConditionError says which condition is invalid, counting from 0.
+type ConditionError struct {
+	Group, Condition int
+	Message          string
+}
+
+func (e *ConditionError) Error() string { return e.Message }
+
 // Parse validates the complete configuration before evaluation. Invalid rules
 // cannot be hidden by a passing sibling in an OR group. Writes and runtime
 // checks share the same limits and schema, including legacy stored input.
@@ -58,19 +66,20 @@ func validateConditions(set ConditionSet) error {
 		return fmt.Errorf("assertion groups/operator exceed supported limits")
 	}
 	patterns := 0
-	for _, group := range set.Groups {
+	for g, group := range set.Groups {
 		if !validLogic(group.Operator) || len(group.Conditions) > MaxConditions {
 			return fmt.Errorf("assertion conditions/operator exceed supported limits")
 		}
-		for _, condition := range group.Conditions {
+		for c, condition := range group.Conditions {
+			invalid := func(message string) error { return &ConditionError{Group: g, Condition: c, Message: message} }
 			operators, known := Operators[condition.Type]
 			if !known {
-				return fmt.Errorf("unknown assertion type")
+				return invalid("unknown assertion type")
 			}
 			switch condition.Type {
 			case "status_code", "response_time", "cert_expiry":
 				if _, err := strconv.ParseInt(condition.Value, 10, 64); err != nil {
-					return fmt.Errorf("numeric assertion requires an integer value")
+					return invalid("numeric assertion requires an integer value")
 				}
 			case "body_regex":
 				pattern, err := compileRegex(condition.Value)
@@ -78,24 +87,24 @@ func validateConditions(set ConditionSet) error {
 					patterns += pattern.size
 				}
 				if errors.Is(err, errPatternSize) || patterns > maxPatternSize {
-					return fmt.Errorf("assertion regular expressions are too large")
+					return invalid("assertion regular expressions are too large")
 				}
 				if err != nil {
-					return fmt.Errorf("invalid assertion regular expression")
+					return invalid("invalid assertion regular expression")
 				}
 			case "header", "json_path":
 				if condition.Target == "" {
-					return fmt.Errorf("header/JSON assertion target is required")
+					return invalid("header/JSON assertion target is required")
 				}
 				if slices.Contains([]string{"gt", "lt", "gte", "lte"}, condition.Operator) {
 					value, err := strconv.ParseFloat(condition.Value, 64)
 					if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-						return fmt.Errorf("numeric header/JSON assertion requires a finite number")
+						return invalid("numeric header/JSON assertion requires a finite number")
 					}
 				}
 			}
 			if condition.Operator != "" && !slices.Contains(operators, condition.Operator) {
-				return fmt.Errorf("unsupported assertion operator")
+				return invalid("unsupported assertion operator")
 			}
 		}
 	}

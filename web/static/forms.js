@@ -108,14 +108,15 @@
 
     // Puts the reason that a form came back at the field at fault.
     function formError() {
-        const named = this.$el.closest('form').elements[this.$el.dataset.field];
-        const field = named instanceof HTMLElement ? named : null;
-        const hint = field?.getAttribute('aria-describedby');
-        const { removals } = this.$el.dataset;
+        const { field: name, removals } = this.$el.dataset;
+        let field, hint;
 
         return {
             mark() {
+                const named = this.$root.closest('form').elements[name];
+                field = named instanceof HTMLElement ? named : null;
                 if (field) {
+                    hint = field.getAttribute('aria-describedby');
                     field.closest('.field')?.append(this.$root);
                     field.setAttribute('aria-invalid', 'true');
                     field.setAttribute('aria-describedby', hint ? `${hint} ${this.$root.id}` : this.$root.id);

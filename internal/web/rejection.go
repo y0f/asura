@@ -22,6 +22,7 @@ var formMessages = map[string]views.Rejection{
 	storage.ErrStatusPageSlugConflict.Error():               {Field: "slug", Message: "Another status page already uses this URL."},
 	"assertion groups/operator exceed supported limits":     {Field: "assertions_json", Message: fmt.Sprintf("Use at most %d groups of conditions.", assertion.MaxGroups)},
 	"assertion conditions/operator exceed supported limits": {Field: "assertions_json", Message: fmt.Sprintf("Use at most %d conditions in a group.", assertion.MaxConditions)},
+	"assertions must be a valid condition set object":       {Field: "assertions_json", Message: "The conditions must be an object with groups of conditions."},
 	storage.ErrTagNameConflict.Error():                      {Field: "name", Message: "Another tag already has this name."},
 }
 
@@ -56,6 +57,27 @@ func rejection(err error) views.Rejection {
 		return views.Rejection{Message: sentence(rest), Field: name}
 	}
 	return views.Rejection{Message: sentence(strings.TrimSpace(fieldName(field) + " " + rest)), Field: field}
+}
+
+// conditionMessages words what is wrong with a condition, and names its input.
+var conditionMessages = map[string]struct{ field, message string }{
+	"unknown assertion type":                                 {"type", "has an unknown type."},
+	"unsupported assertion operator":                         {"operator", "cannot use this operator."},
+	"header/JSON assertion target is required":               {"target", "needs a header name or JSON path."},
+	"numeric assertion requires an integer value":            {"value", "needs a whole number."},
+	"numeric header/JSON assertion requires a finite number": {"value", "needs a number."},
+	"invalid assertion regular expression":                   {"value", "has an invalid pattern."},
+	"assertion regular expressions are too large":            {"value", "makes the patterns too large together."},
+}
+
+// conditionRejection points at the input of a condition. In JSON, where there
+// is none, it says which condition it is.
+func conditionRejection(err *assertion.ConditionError, asJSON bool) views.Rejection {
+	known := conditionMessages[err.Message]
+	if asJSON {
+		return views.Rejection{Field: "assertions_json", Message: fmt.Sprintf("Condition %d of group %d %s", err.Condition+1, err.Group+1, known.message)}
+	}
+	return views.Rejection{Field: fmt.Sprintf("group_%d_%s_%d", err.Group, known.field, err.Condition), Message: "This condition " + known.message}
 }
 
 // invalidObject is how some services introduce what is wrong.

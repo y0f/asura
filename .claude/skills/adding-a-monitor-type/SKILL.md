@@ -18,7 +18,7 @@ description: Adds or changes a monitor type (check protocol) or a notification c
 | `internal/model/proxy.go` | Whether it can use a proxy |
 | `internal/api/agent_protocol.go` | Whether agents can run it |
 | `internal/web/monitor_form_data.go`, `monitor_settings_form.go` | Filling and reading the form |
-| `internal/web/views` | `TypeLabel` in `helpers.go`, the lists in `monitors.go` and `monitorform.go`, the fields in `monitorform_types.templ` |
+| `internal/web/views` | `TypeLabel` in `helpers.go`, the lists in `monitors.go` and `monitorform.go`, with the conditions it can fill in `conditionTypes`, the fields in `monitorform_types.templ` |
 | `web/static/monitors.js` | An example target in `TARGET_EXAMPLES` |
 | `internal/apidocs/openapi.yaml` | The type and its settings |
 | `docs/monitors.md` | What it checks, its settings and an example |

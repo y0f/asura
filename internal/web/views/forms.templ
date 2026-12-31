@@ -59,10 +59,11 @@ func (r Rejection) Reenter(credentials []string) Rejection {
 	return r
 }
 
-// FormError heads a form that came back, and moves to the field at fault.
+// FormError heads a form that came back, and moves to the field at fault once
+// Alpine has drawn the form.
 templ FormError(r Rejection) {
 	if r.Message != "" {
-		@ErrorNotice(r.Message, templ.Attributes{"id": "form-error", "tabindex": "-1", "data-field": r.Field, "data-removals": ToJSON(r.Removals), "x-data": "formError", "x-init": "mark()"})
+		@ErrorNotice(r.Message, templ.Attributes{"id": "form-error", "tabindex": "-1", "data-field": r.Field, "data-removals": ToJSON(r.Removals), "x-data": "formError", "x-init": "$nextTick(() => mark())"})
 	}
 }
 
