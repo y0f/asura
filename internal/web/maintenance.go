@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -176,8 +177,10 @@ func (h *Handler) rejectMaintenance(w http.ResponseWriter, r *http.Request, id i
 		return
 	}
 	window.ID = id
-	window.StartTime, _ = formTime(r, "start_time")
-	window.EndTime, _ = formTime(r, "end_time")
+	if window.Recurring == "manual" {
+		window.StartTime, _ = formTime(r, "start_time")
+		window.EndTime, _ = formTime(r, "end_time")
+	}
 	draft := &views.MaintenanceDraft{MaintenanceWindow: window, AllMonitors: allMonitors(r)}
 	h.renderMaintenance(w, r, draft, rejection(err))
 }
@@ -218,7 +221,22 @@ func (h *Handler) parseMaintenanceForm(r *http.Request) (*storage.MaintenanceWin
 		window.EndTime = window.StartTime.Add(time.Hour)
 	}
 	var err error
-	if window.MonitorIDs, err = maintenanceMonitorIDs(r); err != nil {
+	// For a cron expression, only the time between them counts.
+	if window.Recurring == "cron" && r.Form.Has("lasts") {
+		if window.StartTime.IsZero() {
+			window.StartTime = time.Now().UTC().Truncate(time.Second)
+		}
+		seconds := formSeconds(r, "lasts")
+		if seconds < 1 || int64(seconds) > int64(math.MaxInt64/time.Second) {
+			seconds, err = 0, app.InvalidInput("lasts must be between 1 second and 292 years")
+		}
+		window.EndTime = window.StartTime.Add(time.Duration(seconds) * time.Second)
+	}
+	var idsErr error
+	if window.MonitorIDs, idsErr = maintenanceMonitorIDs(r); err == nil {
+		err = idsErr
+	}
+	if err != nil {
 		return window, err
 	}
 	all := allMonitors(r)

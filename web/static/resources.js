@@ -73,7 +73,7 @@
     }
 
     function maintenanceEditor() {
-        const dialog = editor(this.$el, () => ({ name: '', recurring: '', cron_expr: '', time_zone: '', start_time: '', end_time: '', monitor_ids: [], all_monitors: false, show_on_status_pages: false }));
+        const dialog = editor(this.$el, () => ({ name: '', recurring: '', cron_expr: '', time_zone: '', start_time: '', end_time: '', lasts: 1, lasts_unit: 3600, monitor_ids: [], all_monitors: false, show_on_status_pages: false }));
 
         return {
             ...dialog,

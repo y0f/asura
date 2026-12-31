@@ -40,9 +40,10 @@ func maintenanceRecord(w *storage.MaintenanceWindow, allMonitors bool) string {
 		}
 		return t.UTC().Format("2006-01-02T15:04:05")
 	}
+	amount, unit := splitDuration(int(w.EndTime.Sub(w.StartTime).Seconds()))
 	return ToJSON(map[string]any{
 		"id": w.ID, "name": w.Name, "recurring": w.Recurring, "cron_expr": w.CronExpr, "time_zone": w.TimeZone,
-		"start_time": input(w.StartTime), "end_time": input(w.EndTime), "monitor_ids": w.MonitorIDs,
+		"start_time": input(w.StartTime), "end_time": input(w.EndTime), "lasts": amount, "lasts_unit": unit.seconds, "monitor_ids": w.MonitorIDs,
 		"all_monitors": allMonitors, "show_on_status_pages": w.ShowOnStatusPages,
 	})
 }
@@ -201,9 +202,10 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 							<option value="monthly">Monthly</option>
 						}
 						@fieldsWhen("form.recurring === 'cron'") {
-							@InputField("text", Field{ID: "cron_expr", Label: "Cron expression", Hint: "minute hour day-of-month month day-of-week", Attrs: templ.Attributes{"x-model": "form.cron_expr", "required": true, "placeholder": "0 2 * * *"}})
+							@InputField("text", Field{ID: "cron_expr", Label: "Cron expression", Width: "half", Hint: "minute hour day-of-month month day-of-week", Attrs: templ.Attributes{"x-model": "form.cron_expr", "required": true, "placeholder": "0 2 * * *"}})
+							@DurationField(Field{ID: "lasts", Label: "Lasts", Width: "half", Attrs: templ.Attributes{"x-model": "form.lasts", "min": "1"}}, 0)
 						}
-						@fieldsWhen("form.recurring !== 'manual'") {
+						@fieldsWhen("!['manual', 'cron'].includes(form.recurring)") {
 							@DateTimeField(Field{ID: "start_time", Label: "Start", Width: "half", Attrs: templ.Attributes{"x-model": "form.start_time", ":data-utc": "given.start_time", "required": true}})
 							@DateTimeField(Field{ID: "end_time", Label: "End", Width: "half", Attrs: templ.Attributes{"x-model": "form.end_time", ":data-utc": "given.end_time", "required": true}})
 						}
@@ -214,10 +216,10 @@ templ MaintenanceListPage(p MaintenanceListParams) {
 								</datalist>
 							}
 						}
-						<template x-if="form.recurring === 'manual'">
+						<template x-if="['manual', 'cron'].includes(form.recurring)">
 							<div>
-								<input type="hidden" name="start_time" :value="form.start_time"/>
-								<input type="hidden" name="end_time" :value="form.end_time"/>
+								<input type="hidden" name="start_time" :value="given.start_time ?? ''"/>
+								<input type="hidden" name="end_time" :value="given.end_time ?? ''"/>
 							</div>
 						</template>
 						if p.Can("maintenance.create") || p.Can("maintenance.update") {

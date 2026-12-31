@@ -196,19 +196,28 @@ templ DateTimeField(f Field) {
 }
 
 // DurationField is a number of seconds, entered in the unit people think in.
-// The unit is posted as its length in seconds, under the name plus "_unit".
+// The unit is posted as its length in seconds, under the name plus "_unit". An
+// x-model gets the same suffix for it.
 templ DurationField(f Field, seconds int) {
 	{{ amount, unit := splitDuration(seconds) }}
 	@field(f) {
 		<div class="input-group">
 			<input type="number" class="form-input num" value={ fmt.Sprint(amount) } required { f.control()... }/>
-			<select name={ f.ID + "_unit" } class="form-select" aria-label={ f.Label + ", unit" }>
+			<select name={ f.ID + "_unit" } class="form-select" aria-label={ f.Label + ", unit" } { f.unitModel()... }>
 				for _, u := range durationUnits {
 					@Option(fmt.Sprint(u.seconds), u.label, u == unit)
 				}
 			</select>
 		</div>
 	}
+}
+
+func (f Field) unitModel() templ.Attributes {
+	model, ok := f.Attrs["x-model"].(string)
+	if !ok {
+		return nil
+	}
+	return templ.Attributes{"x-model": model + "_unit"}
 }
 
 type durationUnit struct {

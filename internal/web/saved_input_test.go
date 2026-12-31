@@ -218,6 +218,49 @@ func TestMaintenanceFormKeepsTimes(t *testing.T) {
 	}
 }
 
+func TestCronMaintenanceAsksHowLongItLasts(t *testing.T) {
+	h, store := storeHandler(t)
+	start := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	window := &storage.MaintenanceWindow{Name: "Backup", Recurring: "cron", CronExpr: "0 2 * * *", StartTime: start, EndTime: start.Add(90 * time.Second)}
+	if err := store.CreateMaintenanceWindow(t.Context(), window); err != nil {
+		t.Fatal(err)
+	}
+	page := httptest.NewRecorder()
+	h.Maintenance(page, adminRequest("GET", "/maintenance", nil))
+	if want := `&#34;lasts&#34;:90,&#34;lasts_unit&#34;:1,`; !strings.Contains(page.Body.String(), want) {
+		t.Errorf("the dialog does not hold %s", want)
+	}
+	form := func(lasts, unit string) url.Values {
+		return url.Values{"name": {"Backup"}, "recurring": {"cron"}, "cron_expr": {"0 2 * * *"}, "all_monitors": {"true"}, "lasts": {lasts}, "lasts_unit": {unit}}
+	}
+
+	edit := form("2", "3600")
+	edit.Set("start_time", "2030-01-02T03:04:05")
+	edit.Set("end_time", "2030-01-02T03:05:35")
+	r := adminRequest("POST", "/maintenance/1", edit)
+	r.SetPathValue("id", strconvI(window.ID))
+	h.MaintenanceUpdate(httptest.NewRecorder(), r)
+	if saved, err := store.GetMaintenanceWindow(t.Context(), window.ID); err != nil || !saved.StartTime.Equal(start) || saved.EndTime.Sub(saved.StartTime) != 2*time.Hour {
+		t.Errorf("edited: %+v %v", saved, err)
+	}
+
+	h.MaintenanceCreate(httptest.NewRecorder(), adminRequest("POST", "/maintenance", form("45", "60")))
+	if saved, err := store.GetMaintenanceWindow(t.Context(), window.ID+1); err != nil || saved.EndTime.Sub(saved.StartTime) != 45*time.Minute {
+		t.Errorf("created: %+v %v", saved, err)
+	}
+
+	for _, lasts := range []string{"0", "-5", "", "9223372036854775807", "-9223372036854775807"} {
+		wrong := form(lasts, "60")
+		wrong.Del("all_monitors")
+		wrong.Set("monitor_ids", "4,5")
+		w := httptest.NewRecorder()
+		h.MaintenanceCreate(w, adminRequest("POST", "/maintenance", wrong))
+		if body := w.Body.String(); !strings.Contains(body, `data-field="lasts"`) || !strings.Contains(body, `&#34;monitor_ids&#34;:[4,5]`) {
+			t.Errorf("%q: %d, want the reason at the length and the chosen monitors", lasts, w.Code)
+		}
+	}
+}
+
 func TestMaintenanceFormSetsWhatVisitorsSee(t *testing.T) {
 	h, store := storeHandler(t)
 	window := &storage.MaintenanceWindow{Name: "By hand", Recurring: "manual"}
